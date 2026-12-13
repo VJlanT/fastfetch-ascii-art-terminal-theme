@@ -45,6 +45,7 @@ function fish_greeting
     set -l i (math "$idx % $n + 1")
     echo (math "$i % $n") > $idxfile
     echo $files[$i] > ~/.cache/fastfetch-logo-current-name   # used by logo-name / logo-drop
+    set -gx __logo_current $files[$i]                        # this terminal's own logo (others may show another)
     __logo_apply_palette $files[$i]                          # prompt + typed text + output take the logo's colours
     # fastfetch reads a single $ followed by a digit as a colour code, so double every $
     set -l tmp ~/.cache/fastfetch-logo-current.txt

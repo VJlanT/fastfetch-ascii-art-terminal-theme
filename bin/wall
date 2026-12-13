@@ -257,7 +257,8 @@ def main():
     elif cmd == "shell":
         need_on(st)
         try:
-            name = os.path.basename(open(SHELL_LOGO).read().strip())[:-4]
+            path = os.environ.get("__logo_current") or open(SHELL_LOGO).read().strip()
+            name = os.path.basename(path)[:-4]
         except OSError:
             sys.exit("wall: no logo shown in a terminal yet")
         if name not in pictures():

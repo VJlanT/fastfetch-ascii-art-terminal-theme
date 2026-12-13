@@ -412,6 +412,26 @@ logo-restore zz-t-a >/dev/null
 has "${A[@]}" "${P[@]}" "${W[@]}" && ! grep -q zz-t-a "$DESKJ" && ok "logo-restore: the terminal logo is back too" || bad "logo-restore after wall restore" "wrong files"
 ffish "logo-drop zz-t-nosuch" >/dev/null 2>&1; [ $? -ne 0 ] && ok "dropping an unknown name fails cleanly" || bad "drop unknown" "returned success"
 
+while read -r line; do case "$line" in PASS*) ok "${line#PASS  }";; *) bad "${line#FAIL  }" "default target";; esac; done < <(python3 -I - <<'EOF'
+import importlib.machinery, os, sys
+m = importlib.machinery.SourceFileLoader("ad", os.path.expanduser("~/.local/bin/art-drop")).load_module()
+L = m.LOGOS
+def t(where, shell, desk, want, text):
+    os.environ["__logo_current"] = f"{L}/{shell}.txt" if shell else ""
+    m.desk_current = lambda: (desk, None if desk else "the desktop is not showing a logo wallpaper")
+    try: got = m.default_name(where)
+    except SystemExit as e: got = "ERR:" + str(e)
+    ok = got.startswith(want) if want.startswith("ERR") else got == want
+    print(("PASS  " if ok else "FAIL  ") + text + ("" if ok else f" (got {got})"))
+t("shell", "zz-t-a", "zz-t-ab", "zz-t-a", "no name: logo-drop takes this terminal's logo")
+t("shell", "zz-t-gone", None, "ERR:The logo in this terminal (zz-t-gone) is already removed", "no name: logo-drop says when this terminal's logo is already gone")
+t("desk", "zz-t-a", "zz-t-a", "zz-t-a", "no name: wall drop takes what Plasma really shows")
+t("desk", "zz-t-a", None, "ERR:Cannot tell which wallpaper", "no name: wall drop refuses when the desktop is not a logo wallpaper")
+t("both", "zz-t-a", "zz-t-a", "zz-t-a", "no name: drop-both when terminal and desktop agree")
+t("both", "zz-t-a", "zz-t-ab", "ERR:This terminal shows zz-t-a but the desktop shows zz-t-ab", "no name: drop-both refuses to guess when they differ")
+t("both", "zz-t-a", None, "zz-t-a", "no name: drop-both with the slideshow off takes the terminal's logo")
+EOF
+)
 cp "$COLOURED_LOGO" "$OUT/zz-t-b.txt"; cp "$SQUARE" "$DONE/zz-t-b.jpg"
 ffish "drop-both zz-t-a" >/dev/null
 ffish "drop-both zz-t-b" >/dev/null       # undo would now only bring back b

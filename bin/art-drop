@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 HOME = os.path.expanduser("~")
 LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
@@ -72,18 +73,76 @@ def name_of(arg):
     return base[:-4] if base.endswith(".txt") else base[:-4] if base.endswith(".png") else base
 
 
-def default_name(where):
+def shell_current():
+    """The logo of THIS terminal (each fish shell exports its own), else the one shown last."""
+    path = os.environ.get("__logo_current")
+    if not path:
+        try:
+            with open(SHELL_LOGO, encoding="utf-8") as f:
+                path = f.read().strip()
+        except OSError:
+            path = ""
+    return name_of(path) if path else None
+
+
+def desk_current():
+    """What Plasma really shows: (name, None) for a logo wallpaper, or (None, reason)."""
+    wall = importlib.machinery.SourceFileLoader("wall_cmd", os.path.join(BIN, "wall")).load_module()
     try:
-        if where == "desk":
-            with open(os.path.join(HOME, ".local", "state", "logo-wall", "state.json"), encoding="utf-8") as f:
-                st = json.load(f)
-            if st.get("on") and st.get("current"):
-                return st["current"]
-            sys.exit("No wallpaper on screen (wall is off): give a name, e.g. wall drop NAME")
-        with open(SHELL_LOGO, encoding="utf-8") as f:
-            return name_of(f.read())
-    except OSError:
-        sys.exit("Nothing to remove: no logo shown yet, give a name.")
+        out = wall.plasma("""
+for (const d of desktops()) {
+    d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
+    print(d.wallpaperPlugin + "\\t" + (d.readConfig("Image") || "") + "\\n");
+}""")
+    except SystemExit as e:
+        return None, f"cannot ask Plasma what is on screen ({e})"
+    shown = set()
+    for line in out.strip().splitlines():
+        plugin, _, image = line.partition("\t")
+        path = urllib.parse.unquote(image[7:] if image.startswith("file://") else image)
+        if plugin != "org.kde.image" or os.path.dirname(path) != PICS:
+            return None, "the desktop is not showing a logo wallpaper (start it with: wall on)"
+        shown.add(name_of(path))
+    if len(shown) != 1:
+        return None, "your screens show different wallpapers: " + ", ".join(sorted(shown))
+    return shown.pop(), None
+
+
+def choose(question, options):
+    """Ask in the terminal; without one, refuse and say how to name it."""
+    if not sys.stdin.isatty():
+        sys.exit(question + " Give the name, e.g. drop-both " + options[0])
+    print(question)
+    for i, o in enumerate(options, 1):
+        print(f"  {i}) {o}")
+    ans = input("Which one? (number, Enter = cancel) ").strip()
+    if ans.isdigit() and 1 <= int(ans) <= len(options):
+        return options[int(ans) - 1]
+    sys.exit("Cancelled, nothing removed.")
+
+
+def default_name(where):
+    shell = shell_current()
+    if where == "shell":
+        if not shell:
+            sys.exit("No logo shown in this terminal yet: give a name, e.g. logo-drop NAME")
+        if not os.path.isfile(os.path.join(LOGOS, shell + ".txt")):
+            sys.exit(f"The logo in this terminal ({shell}) is already removed from the terminal. "
+                     "Give a name to remove another one.")
+        return shell
+    desk, why = desk_current()
+    if where == "desk":
+        if not desk:
+            sys.exit(f"Cannot tell which wallpaper to remove: {why}. Give a name: wall drop NAME")
+        if not os.path.isfile(os.path.join(PICS, desk + ".png")):
+            sys.exit(f"The wallpaper on screen ({desk}) is already removed; it changes within a minute.")
+        return desk
+    # both: the terminal and the desktop may show different images
+    if shell and desk and shell != desk:
+        return choose(f"This terminal shows {shell} but the desktop shows {desk}.", [shell, desk])
+    if shell or desk:
+        return shell or desk
+    sys.exit("Nothing shown in this terminal or on the desktop: give a name, e.g. drop-both NAME")
 
 
 def refresh():

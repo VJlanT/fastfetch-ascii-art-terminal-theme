@@ -44,8 +44,8 @@ Open a new terminal after installing.
 | Next / previous logo | `logo-next`, `logo-prev` |
 | Look through all logos | `logo-browse` (Enter = next, `d` = remove, `q` = quit) |
 | Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
-| Remove a logo from the terminal only (its wallpaper stays) | `logo-drop [NAME]` (default: the logo shown last) |
-| Remove from the terminal and the desktop | `drop-both [NAME]` |
+| Remove a logo from the terminal only (its wallpaper stays) | `logo-drop [NAME]` (default: the logo of this terminal) |
+| Remove from the terminal and the desktop | `drop-both [NAME]` (no name: asks if this terminal and the desktop show different images) |
 | Undo the last removal (any kind) | `logo-undo` |
 | Bring back any removed logo | `logo-restore NAME` (`logo-restore` alone lists them) |
 | Convert a photo by hand | `logo-convert photo.jpg` |
