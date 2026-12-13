@@ -195,6 +195,11 @@ fish -c "__logo_apply_palette $COLOURED_LOGO" | grep -q $'\e]' && bad "no codes 
 printf 'plain\n' > "$OUT/zz-t-plain.txt"
 script -qc "fish -i -c '__logo_apply_palette $OUT/zz-t-plain.txt'" /dev/null | grep -q $'\e]110' \
   && ok "logo without colours resets the terminal text colour" || bad "terminal colour reset" "no OSC 110 code"
+err=$(fish -c "__logo_apply_palette $COLOURED_LOGO; __logo_apply_palette $COLOURED_LOGO" 2>&1 >/dev/null)
+[ -z "$err" ] && ok "palette runs without error messages (first and repeated run)" || bad "palette error messages" "$err"
+res=$(fish -c "__logo_apply_palette $COLOURED_LOGO; git -C $HERE/.. -c color.ui=always log -1 --oneline --decorate; set -n | string match -r 'GIT_CONFIG_\w+' | count; __logo_apply_palette $OUT/zz-t-plain.txt; set -n | string match -r 'GIT_CONFIG_\w+' | count" 2>&1)
+echo "$res" | grep -q "38;2;$r1" && [ "$(echo "$res" | tail -2 | head -1)" -gt 1 ] && [ "$(echo "$res" | tail -1)" = 0 ] \
+  && ok "git uses logo colours, and a logo without colours removes them" || bad "git colours" "$res"
 rm -f "$OUT/zz-t-plain.txt"
 
 # only colours from the image: every colour code printed must be a palette colour
@@ -202,12 +207,20 @@ T=$(mktemp -d)
 ( cd "$T" && mkdir dir && git init -q && git config user.email t@t && git config user.name t \
   && echo 'print(1)' > a.py && echo '{}' > package.json && printf '[package]\nname="x"\n' > Cargo.toml \
   && touch img.png arc.zip && echo x > run.sh && chmod +x run.sh && ln -s a.py link && ln -s nowhere broken \
-  && mkfifo pipe && git add a.py && git commit -qm x && echo y >> a.py )
+  && mkfifo pipe && git add a.py && git commit -qm x && git tag v1 && git checkout -qb side && echo s > s.txt && git add s.txt \
+  && git commit -qm side && git checkout -q - && echo m > m.txt && git add m.txt && git commit -qm main \
+  && git merge -q --no-edit side && git stash -q -u 2>/dev/null; printf 'y \n' >> a.py && echo new > staged.txt && git add staged.txt \
+  && echo u > untracked.txt && git update-ref refs/remotes/origin/main HEAD~1 && git branch -q -u origin/main )
+G="git -C $T -c color.ui=always"
 for what in "eza -al --color=always --group-directories-first --icons=always $T" "eza -al --git --color=always $T" \
             "command ls -la --color=always $T" "grep -rn --color=always print $T" \
-            "cd $T; env STARSHIP_SHELL=fish starship prompt --status 0" "cd $T; env STARSHIP_SHELL=fish starship prompt --status 1 --cmd-duration 5000"; do
+            "cd $T; env STARSHIP_SHELL=fish starship prompt --status 0" "cd $T; env STARSHIP_SHELL=fish starship prompt --status 1 --cmd-duration 5000" \
+            "$G status" "$G status -sb" "$G diff" "$G diff --cached --stat" "$G diff HEAD~2 --color-moved --word-diff" \
+            "$G log --graph --decorate --all --oneline" "$G log -p -1" "$G branch -avv" "$G grep -n -p print" "$G show --stat v1" \
+            "$G stash list" "$G blame a.py"; do
   r=$(ffish "__logo_apply_palette $COLOURED_LOGO; $what" | python3 -I "$CHECK" $pal)
-  [ "$r" = OK ] && ok "only image colours: ${what%% $T*}" || bad "only image colours: ${what%% $T*}" "$r"
+  name=${what//$T/DIR}; name=${name/git -C DIR -c color.ui=always/git}; name=${name%% DIR*}
+  [ "$r" = OK ] && ok "only image colours: $name" || bad "only image colours: $name" "$r"
 done
 rm -rf "$T"
 r=$(ffish "__logo_apply_palette $COLOURED_LOGO; for v in (set -n | string match -r '^fish_(pager_)?color_.*'); echo \$\$v; end" \

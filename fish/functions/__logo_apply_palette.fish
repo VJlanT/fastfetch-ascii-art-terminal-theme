@@ -22,6 +22,7 @@ function __logo_apply_palette --description 'Colour the prompt, typed commands a
         # logo without colours: go back to the normal look
         set -e -g $fishvars
         set -e -g STARSHIP_CONFIG EZA_COLORS LS_COLORS GREP_COLORS
+        set -e -g GIT_CONFIG_COUNT (set -n | string match -r '^GIT_CONFIG_(KEY|VALUE)_\d+$')
         rm -f $cfg
         test $tty = 1; and printf '\e]110\a'      # Konsole: default text colour back to normal
         return
@@ -99,6 +100,50 @@ function __logo_apply_palette --description 'Colour the prompt, typed commands a
 
     # --- grep ---------------------------------------------------------------------
     set -gx GREP_COLORS "ms=1;$c1:mc=1;$c1:sl=:cx=:fn=$c2:ln=$c3:bn=$c3:se=$c3"
+
+    # --- git: every colour git uses, passed as environment settings ---------------
+    # (GIT_CONFIG_COUNT/KEY/VALUE act like `git -c`, so ~/.gitconfig is not touched)
+    set -l g1 "#$pal[1]"
+    set -l g2 "#$pal[2]"
+    set -l g3 "#$pal[3]"
+    set -l git \
+        color.diff.context normal         color.diff.meta "$g3 bold"       color.diff.frag $g3 \
+        color.diff.func $g3                color.diff.old $g2               color.diff.new $g1 \
+        color.diff.commit $g2              color.diff.whitespace "$g2 reverse" \
+        color.diff.oldMoved "$g2 bold"     color.diff.newMoved "$g1 bold" \
+        color.diff.oldMovedAlternative "$g2 ul"       color.diff.newMovedAlternative "$g1 ul" \
+        color.diff.oldMovedDimmed "$g2 dim"           color.diff.newMovedDimmed "$g1 dim" \
+        color.diff.oldMovedAlternativeDimmed "$g2 dim ul" color.diff.newMovedAlternativeDimmed "$g1 dim ul" \
+        color.diff.contextDimmed "normal dim" color.diff.oldDimmed "$g2 dim" color.diff.newDimmed "$g1 dim" \
+        color.diff.contextBold "normal bold"  color.diff.oldBold "$g2 bold" color.diff.newBold "$g1 bold" \
+        color.status.header normal         color.status.added $g1           color.status.updated $g1 \
+        color.status.changed $g2           color.status.untracked $g3       color.status.branch "$g1 bold" \
+        color.status.nobranch "$g2 bold"   color.status.localBranch $g1     color.status.remoteBranch $g3 \
+        color.status.unmerged "$g2 bold" \
+        color.branch.current "$g1 bold"    color.branch.local normal        color.branch.remote $g3 \
+        color.branch.upstream $g3          color.branch.plain normal \
+        color.decorate.branch "$g1 bold"   color.decorate.remoteBranch "$g3 bold" color.decorate.tag "$g2 bold" \
+        color.decorate.stash $g3           color.decorate.HEAD "$g1 bold"   color.decorate.grafted $g3 \
+        color.decorate.symbol $g3 \
+        color.grep.context normal          color.grep.filename $g2          color.grep.function $g3 \
+        color.grep.lineNumber $g3          color.grep.column $g3            color.grep.match "$g1 bold" \
+        color.grep.matchContext "$g1 bold" color.grep.matchSelected "$g1 bold" color.grep.selected normal \
+        color.grep.separator $g3 \
+        color.interactive.prompt "$g1 bold" color.interactive.header "$g3 bold" color.interactive.help $g3 \
+        color.interactive.error "$g2 bold" \
+        color.remote.hint $g3              color.remote.warning $g2         color.remote.success $g1 \
+        color.remote.error "$g2 bold"      color.push.error "$g2 bold"      color.transport.rejected "$g2 bold" \
+        color.advice.hint $g3              color.blame.repeatedLines $g3    color.blame.highlightRecent $g3 \
+        log.graphColors "$g1,$g2,$g3"
+    set -l old (set -n | string match -r '^GIT_CONFIG_(KEY|VALUE)_\d+$')
+    set -q old[1]; and set -e -g $old
+    set -l n 0
+    for i in (seq 1 2 (count $git))
+        set -gx GIT_CONFIG_KEY_$n $git[$i]
+        set -gx GIT_CONFIG_VALUE_$n $git[(math $i + 1)]
+        set n (math $n + 1)
+    end
+    set -gx GIT_CONFIG_COUNT $n
 
     # --- prompt: a Starship config for this shell only ----------------------------
     # The standard colour names are redefined as logo colours, so every Starship

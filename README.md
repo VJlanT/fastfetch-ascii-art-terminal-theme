@@ -6,7 +6,7 @@ colours of that logo.
 
 Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatically.
 
-![Konsole with a synthwave logo, and the prompt, ls and grep in the logo's colours](docs/screenshot.png)
+![Konsole with a synthwave logo, and the prompt, ls, grep and git in the logo's colours](docs/screenshot.png)
 
 <sub>The picture in the screenshot is original, drawn by `docs/make-demo-image.py`.</sub>
 
@@ -54,7 +54,8 @@ Watcher log: `journalctl --user -u logo-convert.service`.
 - **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, centred.
 - **Colours** (`bin/logo-palette`, `fish/functions/__logo_apply_palette.fish`): the 3
   most common readable colours of the logo are used for the prompt (Starship), typed
-  commands, the Tab menu, `ls`/`eza`, `grep`, and the terminal's normal text colour.
+  commands, the Tab menu, `ls`/`eza`, `grep`, `git` (status, diff, log, branch...),
+  and the terminal's normal text colour.
   No colour outside the logo is used.
 
 ## Where things are
