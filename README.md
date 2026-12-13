@@ -13,7 +13,7 @@ ASCII art automatically (image to ASCII, like online ASCII art generators, but l
 Works on Linux with fish, fastfetch, Konsole or any truecolor terminal, and was made
 on CachyOS / Arch Linux with KDE Plasma.
 
-![Konsole with a synthwave logo, and the prompt, ls, grep and git in the logo's colours](docs/screenshot.png)
+![Konsole with a synthwave ASCII art logo, system information beside it, and the prompt, ls, grep and git, all in the logo's colours](docs/screenshot.png)
 
 <sub>The picture in the screenshot is original, drawn by `docs/make-demo-image.py`.</sub>
 
