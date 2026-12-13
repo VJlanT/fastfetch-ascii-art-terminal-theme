@@ -43,6 +43,7 @@ Open a new terminal after installing.
 | Name of the logo on screen | `logo-name` |
 | Next / previous logo | `logo-next`, `logo-prev` |
 | Look through all logos | `logo-browse` (Enter = next, `d` = remove, `q` = quit) |
+| Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
 | Remove the logo on screen | `logo-drop` (logo and photo go to the Trash) |
 | Undo the last removal | `logo-undo` |
 | Bring back any removed logo | `logo-restore NAME` (`logo-restore` alone lists them) |

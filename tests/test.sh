@@ -253,6 +253,36 @@ res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; 
 
 out=$(echo q | ffish logo-browse 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
 echo "$out" | grep -q "\[1/$n\]" && ok "logo-browse shows [1/$n] and quits on q" || bad "logo-browse" "no counter in output"
+# logo-browse --since / --last: test logos with known ages
+for a in "10 minutes" "5 hours" "3 days" "20 days"; do
+  f="$OUT/zz-t-age-${a// /}.txt"; echo "$a" > "$f"; touch -d "$a ago" "$f"
+done
+shown(){ (yes '' | head -200) | ffish "logo-browse $1" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | sed 's/^\[[0-9]*\/[0-9]*\] //'; }
+want(){ got=$(shown "$1" | grep '^zz-t-age-' | tr '\n' ' '); [ "$got" = "$2" ] && ok "logo-browse $1 -> $3" || bad "logo-browse $1" "got '$got', wanted '$2'"; }
+want "--since 30m" "zz-t-age-10minutes " "minutes"
+want "--since 1h"  "zz-t-age-10minutes " "an hour"
+want "--since 6h"  "zz-t-age-10minutes zz-t-age-5hours " "hours, newest first"
+want "--since 4d"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "days"
+want "--since 2w"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "weeks"
+want "--since '4 days ago'" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "date words"
+want "--since $(date -d '10 days ago' +%F)" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "a calendar date"
+newest=$(ls -t "$OUT"/*.txt | head -3 | xargs -n1 basename | sed 's/\.txt$//' | tr '\n' ' ')
+got=$(shown "--last 3" | tr '\n' ' ')
+[ "$got" = "$newest" ] && ok "logo-browse --last 3 -> the 3 newest logos, newest first" || bad "logo-browse --last 3" "got '$got', wanted '$newest'"
+got=$(shown "--since 30d --last 3" | tr '\n' ' ')
+[ "$got" = "$newest" ] && ok "logo-browse --since and --last together" || bad "logo-browse --since 30d --last 3" "got '$got'"
+older=$(shown "--since 6h" | grep -c -x 'zz-t-age-20days')
+[ "$older" = 0 ] && ok "logo-browse --since leaves out older logos" || bad "logo-browse --since 6h" "20-day-old logo shown"
+out=$(echo q | ffish "logo-browse --since 1h" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
+echo "$out" | grep -q -E 'added (just now|[0-9]+ min ago)' && ok "logo-browse --since shows when each logo was added" || bad "added time" "no 'added ...' line"
+for badarg in "--since soon-ish" "--last 0" "--last x"; do
+  ffish "logo-browse $badarg" >/dev/null 2>&1 </dev/null; rc=$?
+  [ $rc = 2 ] && ok "logo-browse $badarg is refused with a message" || bad "logo-browse $badarg" "exit $rc"
+done
+out=$(ffish "logo-browse --since tomorrow" 2>&1 </dev/null); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q 'No logos added' && ok "logo-browse with nothing in the time range says so" || bad "empty range" "exit $rc: $out"
+ffish "logo-browse --help" </dev/null | grep -q -- '--since 2h' && ok "logo-browse --help explains the flags" || bad "logo-browse --help" "no usage text"
+rm -f "$OUT"/zz-t-age-*.txt
 
 echo "== drop, undo, restore"
 cp "$COLOURED_LOGO" "$OUT/zz-t-a.txt"; cp "$SQUARE" "$DONE/zz-t-a.jpg"; cp "$SQUARE" "$DONE/zz-t-a-1.jpg"
