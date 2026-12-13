@@ -115,6 +115,17 @@ check(len(after["tall"]) <= m.MAX_ROWS, f"--refit redraws a too-tall logo from i
 check(after["band"] == before[:20], "--refit removes empty rows of a logo without a photo, the rest identical")
 check(len(after["lonely"]) == len(tall80), "--refit leaves a too-tall logo alone when its photo is missing")
 check(all(abs(os.stat(f"{m.OUT_DIR}/{k}.txt").st_mtime - times[k]) < 1 for k in names), "--refit keeps each logo's 'added' time")
+# keep list: a too-tall logo named in "keep" is never refitted
+put("kept", tall80, pole)
+with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False) as f:
+    f.write("keep = Other, kept\n")
+saved_conf = m.CONF
+m.CONF = f.name
+m.load_settings()
+m.refit(dry_run=False)
+check(open(f"{m.OUT_DIR}/kept.txt").read().rstrip("\n").split("\n") == tall80, "--refit never changes a logo in the keep list")
+os.unlink(f.name)
+m.CONF, m.KEEP = saved_conf, set()
 bk = sorted(f for _, _, fs in os.walk(m.BACKUP_DIR) for f in fs)
 check(bk == ["band.txt", "tall.txt"], f"--refit saved the old versions it replaced: {bk}")
 shutil.rmtree(d)

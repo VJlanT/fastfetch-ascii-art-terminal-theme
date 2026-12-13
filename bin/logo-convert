@@ -16,6 +16,7 @@ borders that fits in MAX_ROWS gives exactly the same logo as before):
 Settings in ~/.config/logo-convert.conf, for example:
     max_rows = 45
     trim = yes
+    keep = KurapikaHand, PiccoloMoon     # logos --refit never changes
 
   logo-convert                    convert every photo waiting in ~/Pictures/logos-in
   logo-convert PHOTO...           convert these photos
@@ -33,6 +34,7 @@ import time
 COLS = 80
 MAX_ROWS = 45          # default; see ~/.config/logo-convert.conf
 TRIM = True
+KEEP = set()           # logo names that --refit leaves alone
 EMPTY = 0.02           # a border row/column with less than 2% printed characters counts as empty
 MIN_BORDER = 0.10      # crop only when the empty border is at least 10% of the height or width
 CONTRAST = 1.10
@@ -51,7 +53,7 @@ BACKUP_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal
 
 def load_settings():
     """Read max_rows and trim from ~/.config/logo-convert.conf, if it exists."""
-    global MAX_ROWS, TRIM
+    global MAX_ROWS, TRIM, KEEP
     if not os.path.isfile(CONF):
         return
     for line in open(CONF, encoding="utf-8"):
@@ -63,6 +65,10 @@ def load_settings():
             MAX_ROWS = int(value)
         elif key == "trim":
             TRIM = value in ("yes", "true", "on", "1")
+        elif key == "keep":
+            # names keep their case, so read them from the original line
+            names = line.split("=", 1)[1]
+            KEEP |= {n.strip().removesuffix(".txt") for n in names.split(",") if n.strip()}
 
 
 def log(msg):
@@ -228,6 +234,10 @@ def plan(path):
             cols -= 1
         narrowed = True
     lines, _ = render(raw, w, box, cols)
+    if TRIM:                           # narrowing can leave empty rows at the edges
+        kept = trim_rows(lines)
+        trimmed = trimmed or len(kept) < len(lines)
+        lines = kept
     return lines, cols, len(lines), trimmed, narrowed
 
 
@@ -320,6 +330,10 @@ def refit(dry_run):
         if not name.endswith(".txt"):
             continue
         logo = os.path.join(OUT_DIR, name)
+        if name[:-4] in KEEP:
+            log(f"kept {name[:-4]} (in the keep list of {CONF})")
+            unchanged += 1
+            continue
         old = open(logo, encoding="utf-8", errors="replace").read()
         old_lines = old.rstrip("\n").split("\n")
         if len(old_lines) <= MAX_ROWS:

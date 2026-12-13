@@ -69,7 +69,10 @@ Watcher log: `journalctl --user -u logo-convert.service`.
   ```
   max_rows = 45   # tallest logo, in rows
   trim = yes      # remove empty borders
+  keep = KurapikaHand, PiccoloMoon   # logos --refit must never change
   ```
+  Narrowing suits big solid shapes; fine line art can lose detail when it gets
+  narrower, so put those logos in `keep` (or restore them from the backup).
   `logo-convert --refit` applies the same rules to logos you already have: a logo that
   fits only loses its empty rows (everything else stays character for character), and
   only too-tall logos are redrawn from their photo in `done/`. Replaced logos are saved
