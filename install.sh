@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install fish-photo-logo-theme for the current user.
+# Install fastfetch-ascii-art-terminal-theme for the current user.
 #
 #   ./install.sh              install (files are linked to this folder, so `git pull` updates them)
 #   ./install.sh --copy       copy the files instead of linking them
@@ -8,7 +8,7 @@
 #   ./install.sh --no-logos   do not copy the logos/ and photos/ folders of this repo
 #
 # Safe to run again. Any existing file it replaces is moved to
-# ~/.local/share/fish-photo-logo-theme/backups/<date>/ (same path as in your home folder).
+# ~/.local/share/fastfetch-ascii-art-terminal-theme/backups/<date>/ (same path as in your home folder).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +24,7 @@ for a in "$@"; do
   esac
 done
 STAMP=$(date +%Y%m%d-%H%M%S)
-BACKUP="$HOME/.local/share/fish-photo-logo-theme/backups/$STAMP"
+BACKUP="$HOME/.local/share/fastfetch-ascii-art-terminal-theme/backups/$STAMP"
 backup() {  # move (or copy, with "keep") a file into the backup folder, same relative path
   local f="$1" rel="${1#"$HOME"/}"
   mkdir -p "$BACKUP/$(dirname "$rel")"
@@ -76,14 +76,14 @@ place "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fi
 place "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
 
-# load fish-photo-logo-theme from config.fish (once)
+# load fastfetch-ascii-art-terminal-theme from config.fish (once)
 CONFIG="$HOME/.config/fish/config.fish"
 mkdir -p "$(dirname "$CONFIG")"; touch "$CONFIG"
 if grep -q 'photo-logo-theme.fish' "$CONFIG"; then
-  say "ok       $CONFIG already loads fish-photo-logo-theme"
+  say "ok       $CONFIG already loads fastfetch-ascii-art-terminal-theme"
 else
   backup "$CONFIG" keep
-  printf '\n# fish-photo-logo-theme\nsource ~/.config/fish/photo-logo-theme.fish\n' >> "$CONFIG"
+  printf '\n# fastfetch-ascii-art-terminal-theme\nsource ~/.config/fish/photo-logo-theme.fish\n' >> "$CONFIG"
   say "added    'source ~/.config/fish/photo-logo-theme.fish' to $CONFIG"
 fi
 # the converter scripts live in ~/.local/bin: make sure fish can find them

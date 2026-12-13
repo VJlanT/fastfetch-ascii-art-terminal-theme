@@ -1,4 +1,4 @@
-# fish-photo-logo-theme: shows a logo from ~/.config/fastfetch/logos each time a fish shell
+# fastfetch-ascii-art-terminal-theme: shows a logo from ~/.config/fastfetch/logos each time a fish shell
 # opens, and colours the prompt, typed commands and output with the logo's colours.
 # Loaded from ~/.config/fish/config.fish (install.sh adds the line).
 

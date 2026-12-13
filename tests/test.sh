@@ -7,7 +7,7 @@
 # Uses only zz-t-* names, removes everything it creates (Trash entries included),
 # and puts back the rotation position and last-drop record afterwards.
 # Test photos are generated with ffmpeg, so this runs on any machine where
-# fish-photo-logo-theme is installed (run ./install.sh first).
+# fastfetch-ascii-art-terminal-theme is installed (run ./install.sh first).
 IN=~/Pictures/logos-in
 DONE=$IN/done
 FAILED=$IN/failed

@@ -1,10 +1,17 @@
-# fish-photo-logo-theme
+# fastfetch-ascii-art-terminal-theme
 
-Every time you open a fish terminal, a coloured ASCII logo made from one of your
-photos is shown, and the prompt, the commands you type and their output take the
-colours of that logo.
+**Turn your photos into coloured ASCII art fastfetch logos, and theme your whole
+terminal with the colours of the picture.**
 
-Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatically.
+Every time you open a fish shell terminal, a coloured ASCII art logo made from one
+of your images is shown with fastfetch. The Starship prompt, the commands you type,
+and the output of `ls` (eza), `grep` and `git` all use the colours of that logo,
+so each new terminal gets a matching colour scheme.
+
+Drop a `.jpg` into `~/Pictures/logos-in` and it is converted to 80-column coloured
+ASCII art automatically (image to ASCII, like online ASCII art generators, but local).
+Works on Linux with fish, fastfetch, Konsole or any truecolor terminal, and was made
+on CachyOS / Arch Linux with KDE Plasma.
 
 ![Konsole with a synthwave logo, and the prompt, ls, grep and git in the logo's colours](docs/screenshot.png)
 
@@ -13,8 +20,8 @@ Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatica
 ## Install
 
 ```sh
-git clone https://github.com/VJlanT/fish-photo-logo-theme.git ~/fish-photo-logo-theme
-cd ~/fish-photo-logo-theme
+git clone https://github.com/VJlanT/fastfetch-ascii-art-terminal-theme.git ~/fastfetch-ascii-art-terminal-theme
+cd ~/fastfetch-ascii-art-terminal-theme
 ./install.sh            # add --konsole to make Konsole start fish
 ```
 
@@ -24,7 +31,7 @@ On Arch / CachyOS: `sudo pacman -S --needed fish fastfetch python ffmpeg starshi
 
 The installer links the files to this folder, so `git pull` updates them.
 Use `./install.sh --copy` to copy them instead. It is safe to run again; any file it
-replaces is moved to `~/.local/share/fish-photo-logo-theme/backups/<date>/`.
+replaces is moved to `~/.local/share/fastfetch-ascii-art-terminal-theme/backups/<date>/`.
 
 Open a new terminal after installing.
 

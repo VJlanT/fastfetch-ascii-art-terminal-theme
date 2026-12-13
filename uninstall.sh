@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Remove fish-photo-logo-theme. Your logos (~/.config/fastfetch/logos), photos
+# Remove fastfetch-ascii-art-terminal-theme. Your logos (~/.config/fastfetch/logos), photos
 # (~/Pictures/logos-in) and the backups made by install.sh
-# (~/.local/share/fish-photo-logo-theme/backups) are kept.
+# (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { printf '%s\n' "$*"; }
@@ -24,10 +24,10 @@ remove "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.f
 remove "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 
 CONFIG="$HOME/.config/fish/config.fish"
-if [ -f "$CONFIG" ] && grep -q 'fish-photo-logo-theme' "$CONFIG"; then
-  mkdir -p "$HOME/.local/share/fish-photo-logo-theme/backups"
-  cp "$CONFIG" "$HOME/.local/share/fish-photo-logo-theme/backups/config.fish.before-uninstall"
-  sed -i '/^# fish-photo-logo-theme/d; /photo-logo-theme\.fish/d' "$CONFIG"
-  say "removed  fish-photo-logo-theme lines from $CONFIG"
+if [ -f "$CONFIG" ] && grep -q 'fastfetch-ascii-art-terminal-theme' "$CONFIG"; then
+  mkdir -p "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/backups"
+  cp "$CONFIG" "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/backups/config.fish.before-uninstall"
+  sed -i '/^# fastfetch-ascii-art-terminal-theme/d; /photo-logo-theme\.fish/d' "$CONFIG"
+  say "removed  fastfetch-ascii-art-terminal-theme lines from $CONFIG"
 fi
 say "Done. Logos, photos and backups were kept."
