@@ -72,6 +72,7 @@ place() {  # place SOURCE TARGET [copy]
 step "Installing files ($MODE)"
 for f in "$REPO"/bin/*; do chmod +x "$f"; place "$f" "$HOME/.local/bin/$(basename "$f")"; done
 for f in "$REPO"/fish/functions/*.fish; do place "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
+for f in "$REPO"/fish/completions/*.fish; do place "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 place "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 place "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
@@ -121,6 +122,8 @@ if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload
   systemctl --user enable --now logo-convert.path >/dev/null 2>&1
   systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
+  systemctl --user enable --now wall.timer >/dev/null 2>&1
+  systemctl --user is-active --quiet wall.timer && say "desktop slideshow ready (start it with: wall on)" || say "WARNING: wall.timer did not start"
   if python3 -c 'import cairo' 2>/dev/null; then
     systemctl --user enable --now logo-wallpapers.path >/dev/null 2>&1
     systemctl --user start logo-wallpapers.service >/dev/null 2>&1 || true

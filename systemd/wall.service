@@ -1,0 +1,7 @@
+[Unit]
+Description=Change the logo wallpaper if it is time (see: wall)
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/wall tick

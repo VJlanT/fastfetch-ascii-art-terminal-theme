@@ -201,6 +201,12 @@ else
   echo "SKIP  wallpapers (pycairo not installed)"
 fi
 
+echo "== desktop slideshow (wall), without touching the desktop"
+while read -r line; do
+  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
+done < <(python3 -I "$HERE/wall.py" 2>&1)
+systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "wall.timer" "not active"
+
 echo "== palette"
 pal=$(logo-palette "$COLOURED_LOGO")
 python3 -I - $pal <<'EOF' && ok "palette: 3 distinct, readable colours" || bad "palette" "got: $pal"

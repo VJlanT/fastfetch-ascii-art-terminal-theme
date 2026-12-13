@@ -1,0 +1,9 @@
+[Unit]
+Description=Change the logo wallpaper when it is time (see: wall)
+
+[Timer]
+OnCalendar=*:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

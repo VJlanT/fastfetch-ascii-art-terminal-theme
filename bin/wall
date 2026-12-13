@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""wall - control the desktop wallpaper slideshow of logo pictures (KDE Plasma).
+
+The pictures are in ~/Pictures/logo-wallpapers (made by logo-wallpapers).
+Shell logos use the logo-* commands; the desktop uses wall + a word:
+
+  wall                    what is on screen, and when it changes next
+  wall on [EVERY]         start the slideshow (e.g. wall on 10m); the wallpaper
+                          you had before is saved
+  wall off                stop, and put back the wallpaper you had before
+  wall next               next picture
+  wall prev               the picture before
+  wall set NAME           show this picture (part of the name is enough)
+  wall shell              show the picture of the logo in the terminal right now
+  wall name               name of the picture on screen
+  wall list               every picture (* = on screen)
+  wall every 10m          change picture every 10 minutes (m, h or d; at least 1m)
+  wall pause              keep the picture on screen
+  wall resume             start changing again
+  wall order random       random order, every picture once before any repeats
+  wall order name         alphabetical order
+"""
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall")
+STATE = os.path.join(STATE_DIR, "state.json")
+SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")
+# settings of the wallpaper plugins that `wall off` puts back
+SAVED_KEYS = ["Image", "SlidePaths", "SlideInterval", "SlideshowMode", "SlideshowFoldersFirst",
+              "UncheckedSlides", "FillMode", "Color", "Blur"]
+DEFAULT = {"on": False, "every": 300, "paused": False, "order": "random", "current": None,
+           "history": [], "queue": [], "changed": 0, "saved": None}
+
+
+# --- state -------------------------------------------------------------------
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return {**DEFAULT, **json.load(f)}
+    except (OSError, ValueError):
+        return dict(DEFAULT)
+
+
+def save(st):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=1)
+    os.replace(tmp, STATE)
+
+
+def pictures():
+    if not os.path.isdir(PICS):
+        return []
+    return sorted((f[:-4] for f in os.listdir(PICS) if f.endswith(".png")), key=str.lower)
+
+
+# --- Plasma ------------------------------------------------------------------
+def plasma(script):
+    """Run a Plasma desktop script and return what it printed."""
+    try:
+        r = subprocess.run(["qdbus6", "org.kde.plasmashell", "/PlasmaShell",
+                            "org.kde.PlasmaShell.evaluateScript", script],
+                           capture_output=True, text=True, timeout=20)
+    except FileNotFoundError:
+        sys.exit("wall: qdbus6 not found (it comes with KDE Plasma)")
+    except subprocess.TimeoutExpired:
+        sys.exit("wall: Plasma did not answer")
+    if r.returncode != 0:
+        sys.exit("wall: could not talk to the Plasma desktop: " + (r.stderr.strip() or r.stdout.strip()))
+    return r.stdout
+
+
+def js(value):
+    return json.dumps(value)
+
+
+def show(name):
+    """Put one picture on every desktop: centred on black, nothing stretched."""
+    path = os.path.join(PICS, name + ".png")
+    plasma(f"""
+for (const d of desktops()) {{
+    if (d.wallpaperPlugin != "org.kde.image") d.wallpaperPlugin = "org.kde.image";
+    d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+    d.writeConfig("FillMode", 6);
+    d.writeConfig("Color", "#000000");
+    d.writeConfig("Image", {js("file://" + path)});
+}}""")
+
+
+def read_wallpaper():
+    """The wallpaper settings of every desktop, to put back with `wall off`."""
+    out = plasma(f"""
+const keys = {js(SAVED_KEYS)};
+const all = [];
+for (const d of desktops()) {{
+    d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
+    const conf = {{}};
+    for (const k of keys) {{ const v = d.readConfig(k); if (v !== undefined && v !== null && v !== "") conf[k] = v; }}
+    all.push({{ screen: d.screen, plugin: d.wallpaperPlugin, conf: conf }});
+}}
+print(JSON.stringify(all));""")
+    try:
+        return json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+
+
+def write_wallpaper(saved):
+    plasma(f"""
+const saved = {js(saved)};
+for (const d of desktops()) {{
+    const s = saved.find(x => x.screen == d.screen) || saved[0];
+    if (!s) continue;
+    d.wallpaperPlugin = s.plugin;
+    d.currentConfigGroup = ["Wallpaper", s.plugin, "General"];
+    for (const k in s.conf) d.writeConfig(k, s.conf[k]);
+}}""")
+
+
+# --- choosing pictures ---------------------------------------------------------
+def go(st, name, remember=True):
+    show(name)
+    if remember and st["current"] and st["current"] != name:
+        st["history"] = (st["history"] + [st["current"]])[-100:]
+    st["current"] = name
+    st["changed"] = time.time()
+    save(st)
+
+
+def following(st):
+    pics = pictures()
+    if not pics:
+        sys.exit(f"wall: no pictures in {PICS} (they are made from your logos by logo-wallpapers)")
+    if st["order"] == "name":
+        if st["current"] in pics:
+            return pics[(pics.index(st["current"]) + 1) % len(pics)]
+        later = [p for p in pics if st["current"] and p.lower() > st["current"].lower()]
+        return later[0] if later else pics[0]
+    queue = [p for p in st["queue"] if p in pics and p != st["current"]]
+    if not queue:                                   # every picture once, then reshuffle
+        queue = [p for p in pics if p != st["current"]] or pics
+        random.shuffle(queue)
+    st["queue"] = queue[1:]
+    return queue[0]
+
+
+def find(word):
+    pics = pictures()
+    low = word.lower()
+    for test in (lambda p: p.lower() == low, lambda p: p.lower().startswith(low), lambda p: low in p.lower()):
+        hits = [p for p in pics if test(p)]
+        if len(hits) == 1:
+            return hits[0]
+        if hits:
+            sys.exit(f"wall: '{word}' matches {len(hits)} pictures: " + ", ".join(hits[:12])
+                     + (" ..." if len(hits) > 12 else ""))
+    sys.exit(f"wall: no picture called '{word}' (see: wall list)")
+
+
+def duration(text):
+    m = re.fullmatch(r"(\d+)\s*(m|min|h|d)", text.strip().lower())
+    if not m:
+        sys.exit(f"wall: don't understand '{text}' (try 5m, 1h, 1d)")
+    secs = int(m.group(1)) * {"m": 60, "min": 60, "h": 3600, "d": 86400}[m.group(2)]
+    if secs < 60:
+        sys.exit("wall: the shortest interval is 1m")
+    return secs
+
+
+def human(secs):
+    secs = int(secs)
+    if secs % 86400 == 0: return f"{secs // 86400}d"
+    if secs % 3600 == 0: return f"{secs // 3600}h"
+    if secs >= 60: return f"{secs // 60}m"
+    return f"{secs}s"
+
+
+# --- commands ------------------------------------------------------------------
+def status(st):
+    if not st["on"]:
+        print("wall: off (your normal wallpaper).  Start with: wall on")
+        return
+    print(f"on screen : {st['current'] or '-'}")
+    if st["paused"]:
+        print("changes   : paused (wall resume)")
+    else:
+        left = max(0, st["every"] - (time.time() - st["changed"]))
+        print(f"changes   : every {human(st['every'])}, next in {human(max(60, left)) if left >= 60 else '<1m'}")
+    print(f"order     : {st['order']}   pictures: {len(pictures())}")
+
+
+def need_on(st):
+    if not st["on"]:
+        sys.exit("wall: the slideshow is off. Start it with: wall on")
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "status"
+    rest = args[1:]
+    st = load()
+
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+    elif cmd == "status":
+        status(st)
+    elif cmd == "on":
+        if rest:
+            st["every"] = duration(rest[0])
+        if not st["on"]:
+            st["saved"] = read_wallpaper()
+            st["on"], st["paused"] = True, False
+        go(st, following(st))
+        print(f"wall: on, every {human(st['every'])}, showing {st['current']}  (wall off puts your wallpaper back)")
+    elif cmd == "off":
+        if st["on"] and st["saved"]:
+            write_wallpaper(st["saved"])
+        st["on"] = False
+        save(st)
+        print("wall: off, your previous wallpaper is back")
+    elif cmd == "next":
+        need_on(st)
+        go(st, following(st))
+        print(st["current"])
+    elif cmd == "prev":
+        need_on(st)
+        pics = set(pictures())
+        while st["history"] and st["history"][-1] not in pics:
+            st["history"].pop()
+        if not st["history"]:
+            sys.exit("wall: no earlier picture")
+        name = st["history"].pop()
+        if st["current"]:
+            st["queue"] = [st["current"]] + st["queue"]   # so `wall next` comes back to it
+        go(st, name, remember=False)
+        print(st["current"])
+    elif cmd == "set":
+        need_on(st)
+        if not rest:
+            sys.exit("wall: which one? wall set NAME (see: wall list)")
+        go(st, find(" ".join(rest)))
+        print(st["current"])
+    elif cmd == "shell":
+        need_on(st)
+        try:
+            name = os.path.basename(open(SHELL_LOGO).read().strip())[:-4]
+        except OSError:
+            sys.exit("wall: no logo shown in a terminal yet")
+        if name not in pictures():
+            sys.exit(f"wall: no picture for {name} yet")
+        go(st, name)
+        print(name)
+    elif cmd == "name":
+        print(st["current"] if st["on"] and st["current"] else "wall: off")
+    elif cmd == "list":
+        for p in pictures():
+            print(("* " if st["on"] and p == st["current"] else "  ") + p)
+    elif cmd == "every":
+        if not rest:
+            sys.exit("wall: how often? e.g. wall every 10m")
+        st["every"] = duration(rest[0])
+        save(st)
+        print(f"wall: a new picture every {human(st['every'])}")
+    elif cmd in ("pause", "resume"):
+        need_on(st)
+        st["paused"] = cmd == "pause"
+        if cmd == "resume":
+            st["changed"] = time.time()
+        save(st)
+        print("wall: paused" if st["paused"] else f"wall: changing again every {human(st['every'])}")
+    elif cmd == "order":
+        if not rest or rest[0] not in ("random", "name"):
+            sys.exit("wall: wall order random   or   wall order name")
+        st["order"], st["queue"] = rest[0], []
+        save(st)
+        print(f"wall: {rest[0]} order")
+    elif cmd == "tick":                     # run every minute by wall.timer
+        if not st["on"]:
+            return
+        gone = st["current"] not in pictures()
+        if gone or (not st["paused"] and time.time() - st["changed"] >= st["every"] - 5):
+            if pictures():
+                go(st, following(st), remember=not gone)
+    else:
+        sys.exit(f"wall: unknown '{cmd}'. See: wall help")
+
+
+if __name__ == "__main__":
+    main()

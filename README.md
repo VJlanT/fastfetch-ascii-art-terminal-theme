@@ -73,6 +73,25 @@ wallpaper_cols = 150
 ```
 then run `logo-wallpapers --all` to redraw them. Needs pycairo (`python-cairo` on Arch).
 
+### Controlling the desktop: `wall`
+
+Terminal logos use the `logo-*` commands; the desktop uses `wall` and a word.
+
+| What | How |
+|---|---|
+| Status (picture on screen, next change) | `wall` |
+| Start / stop (your old wallpaper comes back) | `wall on 10m` / `wall off` |
+| Next / previous picture | `wall next` / `wall prev` |
+| A given picture (part of the name is enough) | `wall set piccolo` |
+| The logo shown in the terminal | `wall shell` |
+| Name / list | `wall name` / `wall list` |
+| How often | `wall every 30m` (m, h, d) |
+| Keep this one / change again | `wall pause` / `wall resume` |
+| Order | `wall order random` / `wall order name` |
+
+Tab completes the words and the picture names. `wall` replaces Plasma's own
+slideshow while it is on, and `wall off` puts back whatever you had before.
+
 ## How it works
 
 - **Converter** (`bin/logo-convert`): 80 columns wide, rows = 80 × height ÷ width ÷ 2.

@@ -15,12 +15,14 @@ remove() {  # remove TARGET if it is our link, or an unchanged copy of SOURCE
 }
 
 if systemctl --user show-environment >/dev/null 2>&1; then
-  systemctl --user disable --now logo-convert.path logo-wallpapers.path >/dev/null 2>&1 || true
+  command -v wall >/dev/null && wall off >/dev/null 2>&1
+  systemctl --user disable --now logo-convert.path logo-wallpapers.path wall.timer >/dev/null 2>&1 || true
   for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
   systemctl --user daemon-reload || true
 fi
 for f in "$REPO"/bin/*; do remove "$f" "$HOME/.local/bin/$(basename "$f")"; done
 for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
+for f in "$REPO"/fish/completions/*.fish; do remove "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 remove "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 remove "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 
