@@ -9,7 +9,7 @@ Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatica
 ## Install
 
 ```sh
-git clone <this repo> ~/logo-shell
+git clone https://github.com/VJlanT/logo-shell.git ~/logo-shell
 cd ~/logo-shell
 ./install.sh            # add --konsole to make Konsole start fish
 ```
