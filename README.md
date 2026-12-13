@@ -76,3 +76,7 @@ They use generated test images and only `zz-t-*` file names, and clean up after 
 ```
 
 Logos, photos and backups are kept.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
