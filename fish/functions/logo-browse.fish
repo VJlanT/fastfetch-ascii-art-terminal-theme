@@ -37,7 +37,15 @@ function logo-browse --description 'Look through the logos; press d to remove th
                     set from (math "$now - $m[2] * 604800")
             end
         else
-            set from (date -d "$_flag_since" +%s 2>/dev/null)
+            set -l when $_flag_since
+            # `date` reads "today" as right now; here today/yesterday start at midnight
+            switch (string lower -- $when)
+                case today
+                    set when "today 00:00"
+                case yesterday
+                    set when "yesterday 00:00"
+            end
+            set from (date -d "$when" +%s 2>/dev/null)
             if test -z "$from"
                 echo "logo-browse: don't understand --since '$_flag_since' (try 2h, 3d, yesterday, 2026-12-01)" >&2
                 return 2

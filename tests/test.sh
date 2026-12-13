@@ -264,6 +264,9 @@ want "--since 1h"  "zz-t-age-10minutes " "an hour"
 want "--since 6h"  "zz-t-age-10minutes zz-t-age-5hours " "hours, newest first"
 want "--since 4d"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "days"
 want "--since 2w"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "weeks"
+t=$(date -d 'today 00:05' +%s); [ "$(date +%s)" -gt $((t + 60)) ] && { touch -d 'today 00:05' "$OUT/zz-t-age-early.txt"; e=$(shown "--since today" | grep -c -x 'zz-t-age-early'); rm -f "$OUT/zz-t-age-early.txt"; [ "$e" = 1 ] && ok "logo-browse --since today starts at midnight" || bad "logo-browse --since today" "logo from 00:05 not shown"; }
+touch -d 'yesterday 00:05' "$OUT/zz-t-age-yday.txt"; e=$(shown "--since yesterday" | grep -c -x 'zz-t-age-yday'); rm -f "$OUT/zz-t-age-yday.txt"
+[ "$e" = 1 ] && ok "logo-browse --since yesterday starts at midnight" || bad "logo-browse --since yesterday" "logo from yesterday 00:05 not shown"
 want "--since '4 days ago'" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "date words"
 want "--since $(date -d '10 days ago' +%F)" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "a calendar date"
 newest=$(ls -t "$OUT"/*.txt | head -3 | xargs -n1 basename | sed 's/\.txt$//' | tr '\n' ' ')
