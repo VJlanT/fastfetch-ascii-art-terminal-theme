@@ -20,7 +20,7 @@ ffmpeg -loglevel error -f lavfi -i testsrc2=size=236x236 -frames:v 1 "$FIX/squar
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=720x890 -frames:v 1 "$FIX/tall.jpg"
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=1000x1000 -frames:v 1 -q:v 2 "$FIX/big.jpg"
 SQUARE=$FIX/square.jpg             # 236x236 -> 40 rows
-TALL=$FIX/tall.jpg                 # 720x890 -> 49 rows
+TALL=$FIX/tall.jpg                 # 720x890: 49 rows at 80 columns, so narrowed to fit 45
 BIG=$FIX/big.jpg                   # 1000x1000, used for slow and truncated copies
 COLOURED_LOGO=$OUT/zz-t-fixture.txt
 python3 -I - "$SQUARE" "$COLOURED_LOGO" <<'EOF'
@@ -74,7 +74,8 @@ else bad "single photo" "not processed within 30s"; fi
 cp "$TALL" "$IN/zz-t-tall.jpg"
 if waitfor "[ -f $DONE/zz-t-tall.jpg ]"; then
   rows=$(strip "$OUT/zz-t-tall.txt" | wc -l)
-  [ "$rows" = 49 ] && ok "tall photo -> 49 rows" || bad "tall photo" "rows=$rows (expected 49)"
+  cols=$(strip "$OUT/zz-t-tall.txt" | awk '{if(length($0)>m)m=length($0)}END{print m}')
+  [ "$rows" -le 45 ] && [ "$rows" -ge 43 ] && [ "$cols" -lt 80 ] && ok "tall photo -> narrowed to ${cols}x${rows}, fits in 45 rows" || bad "tall photo" "${cols}x${rows}"
 else bad "tall photo" "not processed"; fi
 
 cp "$SQUARE" "$IN/zz-t-upper.JPEG"
@@ -146,6 +147,11 @@ print(f"      exact {exact:.1%}, within 2 ramp steps {near:.1%}")
 sys.exit(0 if near >= 0.9 else 1)
 EOF
 else echo "SKIP  accuracy vs website (needs ~/Downloads/MontanaPalmers.txt and its photo)"; fi
+
+echo "== fitting: empty borders and tall photos"
+while read -r line; do
+  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
+done < <(python3 -I "$HERE/fitting.py" "$FIX" "$SQUARE" 2>&1)
 
 echo "== palette"
 pal=$(logo-palette "$COLOURED_LOGO")

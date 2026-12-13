@@ -48,6 +48,7 @@ Open a new terminal after installing.
 | Undo the last removal | `logo-undo` |
 | Bring back any removed logo | `logo-restore NAME` (`logo-restore` alone lists them) |
 | Convert a photo by hand | `logo-convert photo.jpg` |
+| Fix logos that are too tall or have empty borders | `logo-convert --refit --dry-run` to see, `logo-convert --refit` to do it |
 
 Photos that cannot be read go to `~/Pictures/logos-in/failed`.
 Watcher log: `journalctl --user -u logo-convert.service`.
@@ -58,6 +59,21 @@ Watcher log: `journalctl --user -u logo-convert.service`.
   One pixel at the centre of each cell picks a character from a 70-character ramp
   (dark = space, bright = `$`) with contrast 1.10, and gives it that pixel's colour.
   It waits until a photo is completely copied (it checks the JPEG structure) before reading it.
+- **Automatic fitting**: a photo that fits and has no empty border gives exactly the
+  logo above. Otherwise:
+  - empty rows at the top and bottom (dark areas that only print spaces) are removed;
+  - a logo taller than 45 rows has its empty borders cropped from the photo and is
+    made narrower until it fits, keeping its proportions.
+
+  Change the limit in `~/.config/logo-convert.conf`:
+  ```
+  max_rows = 45   # tallest logo, in rows
+  trim = yes      # remove empty borders
+  ```
+  `logo-convert --refit` applies the same rules to logos you already have: a logo that
+  fits only loses its empty rows (everything else stays character for character), and
+  only too-tall logos are redrawn from their photo in `done/`. Replaced logos are saved
+  in `~/.local/share/fastfetch-ascii-art-terminal-theme/refit-backup/`.
 - **Watcher** (`systemd/logo-convert.path`): runs the converter when the folder changes.
 - **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, with the
   system information (OS, kernel, CPU, memory...) on its right in the logo's colours, centred.

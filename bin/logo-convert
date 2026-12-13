@@ -7,14 +7,34 @@ Photos that cannot be read (or never finish copying within 30 s) go to
 Reproduces the asciigenerators.com settings used for the existing logos:
 standard 70-character ramp (dark -> space, bright -> '$'), one sample pixel at the
 centre of each cell, contrast 1.10, brightness 0, rows = cols * height / width / 2.
+
+Two automatic fixes, used only when a photo needs them (a photo without empty
+borders that fits in MAX_ROWS gives exactly the same logo as before):
+  - empty borders (dark areas that would only print spaces) are cropped away, so
+    the subject fills the width;
+  - a logo taller than MAX_ROWS is made narrower, keeping its proportions.
+Settings in ~/.config/logo-convert.conf, for example:
+    max_rows = 45
+    trim = yes
+
+  logo-convert                    convert every photo waiting in ~/Pictures/logos-in
+  logo-convert PHOTO...           convert these photos
+  logo-convert --refit            redo existing logos that are too tall or have
+                                  empty borders, from their photos in done/
+  logo-convert --refit --dry-run  only list what --refit would change
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 
 COLS = 80
+MAX_ROWS = 45          # default; see ~/.config/logo-convert.conf
+TRIM = True
+EMPTY = 0.02           # a border row/column with less than 2% printed characters counts as empty
+MIN_BORDER = 0.10      # crop only when the empty border is at least 10% of the height or width
 CONTRAST = 1.10
 BRIGHTNESS = 0
 RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
@@ -25,6 +45,24 @@ IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
 DONE_DIR = os.path.join(IN_DIR, "done")
 FAILED_DIR = os.path.join(IN_DIR, "failed")
 OUT_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
+CONF = os.path.join(HOME, ".config", "logo-convert.conf")
+BACKUP_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "refit-backup")
+
+
+def load_settings():
+    """Read max_rows and trim from ~/.config/logo-convert.conf, if it exists."""
+    global MAX_ROWS, TRIM
+    if not os.path.isfile(CONF):
+        return
+    for line in open(CONF, encoding="utf-8"):
+        line = line.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = (x.strip().lower() for x in line.split("=", 1))
+        if key == "max_rows" and value.isdigit() and int(value) >= 5:
+            MAX_ROWS = int(value)
+        elif key == "trim":
+            TRIM = value in ("yes", "true", "on", "1")
 
 
 def log(msg):
@@ -96,30 +134,105 @@ def image_size(path):
     return int(w), int(h)
 
 
-def convert(path):
+def decode(path):
     w, h = image_size(path)
-    rows = max(1, round(COLS * h / w / 2))
     raw = subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-i", path,
          "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         capture_output=True, check=True).stdout
     if len(raw) < w * h * 3:
         raise ValueError("could not decode image")
+    return raw, w, h
+
+
+def render(raw, w, box, cols):
+    """Draw the part of the image inside box = (x0, y0, x1, y1) with `cols` columns.
+    Returns the logo lines and a grid saying which cells print a character."""
+    x0, y0, x1, y1 = box
+    bw, bh = x1 - x0, y1 - y0
+    rows = max(1, round(cols * bh / bw / 2))
     n = len(RAMP) - 1
-    lines = []
+    lines, ink = [], []
     for y in range(rows):
-        py = min(h - 1, int((y + 0.5) * h / rows))
-        parts = []
-        for x in range(COLS):
-            px = min(w - 1, int((x + 0.5) * w / COLS))
+        py = y0 + min(bh - 1, int((y + 0.5) * bh / rows))
+        parts, row_ink = [], []
+        for x in range(cols):
+            px = x0 + min(bw - 1, int((x + 0.5) * bw / cols))
             i = (py * w + px) * 3
             r, g, b = raw[i], raw[i + 1], raw[i + 2]
             lum = 0.299 * r + 0.587 * g + 0.114 * b
             lum = min(255.0, max(0.0, (lum - 128) * CONTRAST + 128 + BRIGHTNESS))
             ch = RAMP[int(lum * n / 255 + 0.5)]
             parts.append(" " if ch == " " else f"\x1b[38;2;{r};{g};{b}m{ch}")
+            row_ink.append(ch != " ")
         lines.append("".join(parts) + "\x1b[0m")
-    return lines
+        ink.append(row_ink)
+    return lines, ink
+
+
+def content_box(ink):
+    """Cells (c0, r0, c1, r1) left after removing empty border rows and columns.
+    A border line with fewer than EMPTY of its cells printed counts as empty, so a
+    few stray dots do not stop the trim. None if the logo is completely empty."""
+    rows, cols = len(ink), len(ink[0])
+    r0, r1, c0, c1 = 0, rows, 0, cols
+    def row_full(r): return sum(ink[r][c0:c1]) > EMPTY * (c1 - c0)
+    def col_full(c): return sum(ink[r][c] for r in range(r0, r1)) > EMPTY * (r1 - r0)
+    changed = True
+    while changed and r0 < r1 and c0 < c1:
+        changed = False
+        if r0 < r1 and not row_full(r0): r0 += 1; changed = True
+        if r0 < r1 and not row_full(r1 - 1): r1 -= 1; changed = True
+        if c0 < c1 and not col_full(c0): c0 += 1; changed = True
+        if c0 < c1 and not col_full(c1 - 1): c1 -= 1; changed = True
+    if r0 >= r1 or c0 >= c1:
+        return None
+    return c0, r0, c1, r1
+
+
+def plan(path):
+    """Work out how a photo will be drawn: (lines, cols, rows, trimmed?, narrowed?).
+
+    Fits already (at most MAX_ROWS): drawn exactly as before; only empty rows at the
+    top and bottom are dropped, and the rows that stay are unchanged.
+    Too tall: empty borders are cropped from the photo, then the logo is made
+    narrower until it fits in MAX_ROWS, keeping its proportions."""
+    raw, w, h = decode(path)
+    lines, ink = render(raw, w, (0, 0, w, h), COLS)
+    full_rows = len(lines)
+    cb = content_box(ink) if TRIM else None
+
+    if full_rows <= MAX_ROWS:
+        if cb:
+            # rows-only band: empty rows at the top and bottom of the whole width
+            r0, r1 = 0, full_rows
+            while r0 < r1 and sum(ink[r0]) <= EMPTY * COLS: r0 += 1
+            while r1 > r0 and sum(ink[r1 - 1]) <= EMPTY * COLS: r1 -= 1
+            if r1 > r0 and full_rows - (r1 - r0) >= MIN_BORDER * full_rows:
+                return lines[r0:r1], COLS, r1 - r0, True, False
+        return lines, COLS, full_rows, False, False
+
+    box, trimmed = (0, 0, w, h), False
+    if cb and (full_rows - (cb[3] - cb[1]) >= MIN_BORDER * full_rows
+               or COLS - (cb[2] - cb[0]) >= MIN_BORDER * COLS):
+        c0, r0, c1, r1 = cb
+        box = (int(c0 * w / COLS), int(r0 * h / full_rows),
+               max(int(c0 * w / COLS) + 1, round(c1 * w / COLS)),
+               max(int(r0 * h / full_rows) + 1, round(r1 * h / full_rows)))
+        trimmed = True
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    cols, narrowed = COLS, False
+    if round(cols * bh / bw / 2) > MAX_ROWS:
+        cols = max(10, int(MAX_ROWS * 2 * bw / bh))
+        while cols > 10 and round(cols * bh / bw / 2) > MAX_ROWS:
+            cols -= 1
+        narrowed = True
+    lines, _ = render(raw, w, box, cols)
+    return lines, cols, len(lines), trimmed, narrowed
+
+
+def convert(path):
+    return plan(path)[0]
 
 
 def free_name(directory, name):
@@ -144,7 +257,7 @@ def process(path):
         move_to_failed(path, "not a complete JPEG after 30 s")
         return False
     try:
-        lines = convert(path)
+        lines, cols, rows, trimmed, narrowed = plan(path)
     except Exception as e:
         move_to_failed(path, e)
         return False
@@ -154,7 +267,8 @@ def process(path):
         f.write("\n".join(lines) + "\n")
     os.makedirs(DONE_DIR, exist_ok=True)
     shutil.move(path, os.path.join(DONE_DIR, free_name(DONE_DIR, name)))
-    log(f"converted {name} -> {out} ({len(lines)} rows)")
+    notes = [x for x, on in (("empty borders cropped", trimmed), ("narrowed to fit", narrowed)) if on]
+    log(f"converted {name} -> {out} ({cols}x{rows}{', ' + ', '.join(notes) if notes else ''})")
     return True
 
 
@@ -166,9 +280,99 @@ def pending():
         if f.lower().endswith(EXTS) and os.path.isfile(os.path.join(IN_DIR, f)))
 
 
+def photo_for(logo):
+    """The photo in done/ that a logo was made from (same name), or None."""
+    stem = os.path.splitext(os.path.basename(logo))[0]
+    if not os.path.isdir(DONE_DIR):
+        return None
+    for f in sorted(os.listdir(DONE_DIR)):
+        s, e = os.path.splitext(f)
+        if s == stem and e.lower() in EXTS:
+            return os.path.join(DONE_DIR, f)
+    return None
+
+
+def visible(line):
+    return re.sub(r"\x1b\[[0-9;]*m", "", line)
+
+
+def trim_rows(lines):
+    """Drop empty rows at the top and bottom of an existing logo, if they are at
+    least MIN_BORDER of its height. The other rows are kept exactly as they are."""
+    width = max((len(visible(l)) for l in lines), default=0) or COLS
+    def empty(l): return sum(c != " " for c in visible(l)) <= EMPTY * width
+    r0, r1 = 0, len(lines)
+    while r0 < r1 and empty(lines[r0]): r0 += 1
+    while r1 > r0 and empty(lines[r1 - 1]): r1 -= 1
+    if r1 > r0 and len(lines) - (r1 - r0) >= MIN_BORDER * len(lines):
+        return lines[r0:r1]
+    return lines
+
+
+def refit(dry_run):
+    """Fix existing logos without touching the ones that are already fine.
+    A logo that fits: only its empty top and bottom rows are removed, from the file
+    itself (works for every logo, the rest stays character for character).
+    A logo taller than MAX_ROWS: redrawn from its photo in done/ (cropped + narrowed)."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    changed = unchanged = nophoto = 0
+    for name in sorted(os.listdir(OUT_DIR), key=str.lower):
+        if not name.endswith(".txt"):
+            continue
+        logo = os.path.join(OUT_DIR, name)
+        old = open(logo, encoding="utf-8", errors="replace").read()
+        old_lines = old.rstrip("\n").split("\n")
+        if len(old_lines) <= MAX_ROWS:
+            lines = trim_rows(old_lines) if TRIM else old_lines
+            how = "empty rows removed"
+        else:
+            photo = photo_for(logo)
+            if not photo:
+                lines = trim_rows(old_lines) if TRIM else old_lines
+                how = "empty rows removed (no photo in done/ to narrow it)"
+                if len(lines) > MAX_ROWS:
+                    nophoto += 1
+                    log(f"too tall, no photo: {name[:-4]} ({len(lines)} rows; put its photo in done/ to fix it)")
+            else:
+                try:
+                    lines, cols, rows, trimmed, narrowed = plan(photo)
+                except Exception as e:
+                    log(f"skipped {name}: {e}")
+                    continue
+                how = ", ".join(x for x, on in (("borders cropped", trimmed), ("narrowed", narrowed)) if on)
+        new = "\n".join(lines) + "\n"
+        if new == old or lines == old_lines:
+            if len(lines) <= MAX_ROWS:
+                unchanged += 1
+            continue
+        width = max(len(visible(l)) for l in lines)
+        log(f"{'would refit' if dry_run else 'refitted'} {name[:-4]}: "
+            f"{len(old_lines)} rows -> {width}x{len(lines)} ({how})")
+        changed += 1
+        if not dry_run:
+            os.makedirs(os.path.join(BACKUP_DIR, stamp), exist_ok=True)
+            shutil.copy2(logo, os.path.join(BACKUP_DIR, stamp, name))
+            mtime = os.stat(logo).st_mtime           # keep its "added" time for logo-browse
+            with open(logo, "w", encoding="utf-8") as f:
+                f.write(new)
+            os.utime(logo, (mtime, mtime))
+    log(f"{changed} {'to refit' if dry_run else 'refitted'}, {unchanged} already fine"
+        + (f", {nophoto} still too tall because their photo is not in done/" if nophoto else ""))
+    if changed and not dry_run:
+        log(f"old versions saved in {os.path.join(BACKUP_DIR, stamp)}")
+
+
 def main():
-    if len(sys.argv) > 1:
-        for p in sys.argv[1:]:
+    load_settings()
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    if args and args[0] == "--refit":
+        refit(dry_run="--dry-run" in args[1:])
+        return
+    if args:
+        for p in args:
             process(p)
         return
     os.makedirs(DONE_DIR, exist_ok=True)
