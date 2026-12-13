@@ -1,6 +1,6 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
-  // The logo itself is chosen by the fish greeting (logo-shell.fish).
+  // The logo itself is chosen by the fish greeting (photo-logo-theme.fish).
   // Plain text logos are shown in white instead of fastfetch's default green.
   "logo": {
     "color": {

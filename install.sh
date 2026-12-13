@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install logo-shell for the current user.
+# Install fish-photo-logo-theme for the current user.
 #
 #   ./install.sh              install (files are linked to this folder, so `git pull` updates them)
 #   ./install.sh --copy       copy the files instead of linking them
@@ -8,7 +8,7 @@
 #   ./install.sh --no-logos   do not copy the logos/ and photos/ folders of this repo
 #
 # Safe to run again. Any existing file it replaces is moved to
-# ~/.local/share/logo-shell/backups/<date>/ (same path as in your home folder).
+# ~/.local/share/fish-photo-logo-theme/backups/<date>/ (same path as in your home folder).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +24,7 @@ for a in "$@"; do
   esac
 done
 STAMP=$(date +%Y%m%d-%H%M%S)
-BACKUP="$HOME/.local/share/logo-shell/backups/$STAMP"
+BACKUP="$HOME/.local/share/fish-photo-logo-theme/backups/$STAMP"
 backup() {  # move (or copy, with "keep") a file into the backup folder, same relative path
   local f="$1" rel="${1#"$HOME"/}"
   mkdir -p "$BACKUP/$(dirname "$rel")"
@@ -72,19 +72,19 @@ place() {  # place SOURCE TARGET [copy]
 step "Installing files ($MODE)"
 for f in "$REPO"/bin/*; do chmod +x "$f"; place "$f" "$HOME/.local/bin/$(basename "$f")"; done
 for f in "$REPO"/fish/functions/*.fish; do place "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
-place "$REPO/fish/logo-shell.fish" "$HOME/.config/fish/logo-shell.fish"
+place "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 place "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
 
-# load logo-shell from config.fish (once)
+# load fish-photo-logo-theme from config.fish (once)
 CONFIG="$HOME/.config/fish/config.fish"
 mkdir -p "$(dirname "$CONFIG")"; touch "$CONFIG"
-if grep -q 'logo-shell.fish' "$CONFIG"; then
-  say "ok       $CONFIG already loads logo-shell"
+if grep -q 'photo-logo-theme.fish' "$CONFIG"; then
+  say "ok       $CONFIG already loads fish-photo-logo-theme"
 else
   backup "$CONFIG" keep
-  printf '\n# logo-shell\nsource ~/.config/fish/logo-shell.fish\n' >> "$CONFIG"
-  say "added    'source ~/.config/fish/logo-shell.fish' to $CONFIG"
+  printf '\n# fish-photo-logo-theme\nsource ~/.config/fish/photo-logo-theme.fish\n' >> "$CONFIG"
+  say "added    'source ~/.config/fish/photo-logo-theme.fish' to $CONFIG"
 fi
 # the converter scripts live in ~/.local/bin: make sure fish can find them
 if ! grep -q 'local/bin' "$CONFIG" && ! fish -c 'contains ~/.local/bin $PATH' 2>/dev/null; then
@@ -131,9 +131,9 @@ if [ "$KONSOLE" = 1 ]; then
   FISH=$(command -v fish)
   PROFILE=$(sed -n 's/^DefaultProfile=//p' "$HOME/.config/konsolerc" 2>/dev/null | head -1)
   if [ -z "$PROFILE" ]; then
-    PROFILE="logo-shell.profile"
+    PROFILE="photo-logo-theme.profile"
     mkdir -p "$HOME/.local/share/konsole"
-    [ -f "$HOME/.local/share/konsole/$PROFILE" ] || printf '[General]\nName=logo-shell\nParent=FALLBACK/\n' > "$HOME/.local/share/konsole/$PROFILE"
+    [ -f "$HOME/.local/share/konsole/$PROFILE" ] || printf '[General]\nName=photo-logo-theme\nParent=FALLBACK/\n' > "$HOME/.local/share/konsole/$PROFILE"
     KW=$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)
     if [ -n "$KW" ]; then "$KW" --file konsolerc --group "Desktop Entry" --key DefaultProfile "$PROFILE"
     else printf '[Desktop Entry]\nDefaultProfile=%s\n' "$PROFILE" >> "$HOME/.config/konsolerc"; fi

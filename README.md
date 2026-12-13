@@ -1,4 +1,4 @@
-# logo-shell
+# fish-photo-logo-theme
 
 Every time you open a fish terminal, a coloured ASCII logo made from one of your
 photos is shown, and the prompt, the commands you type and their output take the
@@ -9,8 +9,8 @@ Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatica
 ## Install
 
 ```sh
-git clone https://github.com/VJlanT/logo-shell.git ~/logo-shell
-cd ~/logo-shell
+git clone https://github.com/VJlanT/fish-photo-logo-theme.git ~/fish-photo-logo-theme
+cd ~/fish-photo-logo-theme
 ./install.sh            # add --konsole to make Konsole start fish
 ```
 
@@ -20,7 +20,7 @@ On Arch / CachyOS: `sudo pacman -S --needed fish fastfetch python ffmpeg starshi
 
 The installer links the files to this folder, so `git pull` updates them.
 Use `./install.sh --copy` to copy them instead. It is safe to run again; any file it
-replaces is moved to `~/.local/share/logo-shell/backups/<date>/`.
+replaces is moved to `~/.local/share/fish-photo-logo-theme/backups/<date>/`.
 
 Open a new terminal after installing.
 
@@ -47,7 +47,7 @@ Watcher log: `journalctl --user -u logo-convert.service`.
   (dark = space, bright = `$`) with contrast 1.10, and gives it that pixel's colour.
   It waits until a photo is completely copied (it checks the JPEG structure) before reading it.
 - **Watcher** (`systemd/logo-convert.path`): runs the converter when the folder changes.
-- **Greeting** (`fish/logo-shell.fish`): shows the next logo with fastfetch, centred.
+- **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, centred.
 - **Colours** (`bin/logo-palette`, `fish/functions/__logo_apply_palette.fish`): the 3
   most common readable colours of the logo are used for the prompt (Starship), typed
   commands, the Tab menu, `ls`/`eza`, `grep`, and the terminal's normal text colour.

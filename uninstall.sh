@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Remove logo-shell. Your logos (~/.config/fastfetch/logos), photos
+# Remove fish-photo-logo-theme. Your logos (~/.config/fastfetch/logos), photos
 # (~/Pictures/logos-in) and the backups made by install.sh
-# (~/.local/share/logo-shell/backups) are kept.
+# (~/.local/share/fish-photo-logo-theme/backups) are kept.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { printf '%s\n' "$*"; }
@@ -20,14 +20,14 @@ if systemctl --user show-environment >/dev/null 2>&1; then
 fi
 for f in "$REPO"/bin/*; do remove "$f" "$HOME/.local/bin/$(basename "$f")"; done
 for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
-remove "$REPO/fish/logo-shell.fish" "$HOME/.config/fish/logo-shell.fish"
+remove "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 remove "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
 
 CONFIG="$HOME/.config/fish/config.fish"
-if [ -f "$CONFIG" ] && grep -q 'logo-shell' "$CONFIG"; then
-  mkdir -p "$HOME/.local/share/logo-shell/backups"
-  cp "$CONFIG" "$HOME/.local/share/logo-shell/backups/config.fish.before-uninstall"
-  sed -i '/^# logo-shell/d; /logo-shell\.fish/d' "$CONFIG"
-  say "removed  logo-shell lines from $CONFIG"
+if [ -f "$CONFIG" ] && grep -q 'fish-photo-logo-theme' "$CONFIG"; then
+  mkdir -p "$HOME/.local/share/fish-photo-logo-theme/backups"
+  cp "$CONFIG" "$HOME/.local/share/fish-photo-logo-theme/backups/config.fish.before-uninstall"
+  sed -i '/^# fish-photo-logo-theme/d; /photo-logo-theme\.fish/d' "$CONFIG"
+  say "removed  fish-photo-logo-theme lines from $CONFIG"
 fi
 say "Done. Logos, photos and backups were kept."
