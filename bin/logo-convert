@@ -271,12 +271,23 @@ def process(path):
     except Exception as e:
         move_to_failed(path, e)
         return False
-    os.makedirs(OUT_DIR, exist_ok=True)
-    out = os.path.join(OUT_DIR, os.path.splitext(name)[0] + ".txt")
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    stem = os.path.splitext(name)[0]
+    # the photo goes to done/ BEFORE the logo is written: the wallpaper watcher wakes on
+    # the logo and draws it from this photo. It takes the plain name; an older photo of
+    # the same name is kept, renamed aside (Name-1.jpg), so it is never used by mistake.
     os.makedirs(DONE_DIR, exist_ok=True)
-    shutil.move(path, os.path.join(DONE_DIR, free_name(DONE_DIR, name)))
+    for f in os.listdir(DONE_DIR):
+        if os.path.splitext(f)[0] == stem and os.path.splitext(f)[1].lower() in EXTS:
+            ext = os.path.splitext(f)[1]
+            shutil.move(os.path.join(DONE_DIR, f),
+                        os.path.join(DONE_DIR, free_name(DONE_DIR, stem + "-1" + ext)))
+    shutil.move(path, os.path.join(DONE_DIR, name))
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out = os.path.join(OUT_DIR, stem + ".txt")
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, out)
     notes = [x for x, on in (("empty borders cropped", trimmed), ("narrowed to fit", narrowed)) if on]
     log(f"converted {name} -> {out} ({cols}x{rows}{', ' + ', '.join(notes) if notes else ''})")
     return True

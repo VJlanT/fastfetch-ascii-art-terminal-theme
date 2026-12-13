@@ -181,6 +181,31 @@ assert lit and not bad, f"{len(bad)} of {len(lit)} pixels use colours that are n
 xs = [i // 3 % w for i in range(0, len(raw), 3 * 11) if max(raw[i:i + 3]) > 40]
 assert xs and abs((min(xs) + max(xs)) / 2 - w / 2) < w * 0.05, "art not centred"
 EOF
+  # whole pipeline: a photo dropped in logos-in ends up as an 80-column logo AND a
+  # 150-column wallpaper; a new photo with the same name replaces both
+  same150(){ python3 -I - "$1" <<'EOF'
+import importlib.machinery, os, sys, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+name = sys.argv[1]
+logo = os.path.expanduser(f"~/.config/fastfetch/logos/{name}.txt")
+ref = tempfile.mktemp(suffix=".png")
+m.render(m.art(name, logo), ref)
+same = open(ref, "rb").read() == open(os.path.join(m.OUT_DIR, name + ".png"), "rb").read()
+os.remove(ref)
+sys.exit(0 if same else 1)
+EOF
+  }
+  png="$HOME/Pictures/logo-wallpapers/zz-t-pipe.png"
+  cp "$SQUARE" "$IN/zz-t-pipe.jpg"
+  waitfor "[ -f $DONE/zz-t-pipe.jpg ] && [ -f $png ]" 60; sleep 3
+  [ "$(strip "$OUT/zz-t-pipe.txt" | awk '{ print length }' | sort -n | tail -1)" = 80 ] && same150 zz-t-pipe \
+    && ok "new photo -> 80-column logo and 150-column wallpaper, automatically" || bad "pipeline 80 -> 150" "wallpaper not drawn from the photo"
+  old=$(md5sum < "$png")
+  cp "$TALL" "$IN/zz-t-pipe.jpg"
+  waitfor "[ -f $DONE/zz-t-pipe-1.jpg ] && [ \"\$(md5sum < $png)\" != '$old' ]" 60; sleep 3
+  cmp -s "$TALL" "$DONE/zz-t-pipe.jpg" && cmp -s "$SQUARE" "$DONE/zz-t-pipe-1.jpg" && same150 zz-t-pipe \
+    && ok "same name again: the new photo replaces the logo and the wallpaper, old photo kept aside" || bad "replacing a photo" "wallpaper or done/ not updated"
+  rm -f "$OUT/zz-t-pipe.txt" "$DONE"/zz-t-pipe*.jpg
   cp "$SQUARE" "$DONE/zz-t-wide.jpg"; printf 'x\n' > "$OUT/zz-t-wide.txt"
   python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo at 150 columns; logo without photo uses the logo" || bad "wallpaper columns" "see above"
 import importlib.machinery, os, re, sys
