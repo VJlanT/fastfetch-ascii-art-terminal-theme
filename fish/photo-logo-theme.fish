@@ -15,15 +15,27 @@ function __logo_palette_cleanup --on-event fish_exit
     end
 end
 
-# Show the next logo each time a shell opens, centred
+# Print fastfetch output centred in the terminal. The block (logo + information) is
+# measured once, so every line gets the same left padding and nothing is cut.
+function __logo_print_centred
+    set -l cols (tput cols 2>/dev/null; or echo 80)
+    set -l width 0
+    for line in $argv
+        set -l w (string length --visible -- $line)
+        test $w -gt $width; and set width $w
+    end
+    set -l sp (string repeat -n (math "max(0, floor(($cols - $width) / 2))") " ")
+    printf '%s\n' "$sp"$argv
+end
+
+# Show the next logo each time a shell opens: logo on the left, system information
+# on the right in the logo's colours, centred. Only the logo if the window is too narrow.
 function fish_greeting
     set -l dir ~/.config/fastfetch/logos
     set -l files (find $dir -maxdepth 1 -name '*.txt' 2>/dev/null | sort)
     set -l cols (tput cols 2>/dev/null; or echo 80)
-    set -l pad (math "max(0, floor(($cols - 80) / 2))")
-    set -l sp (string repeat -n $pad " ")
     if test (count $files) -eq 0
-        fastfetch --pipe false | sed "s/^/$sp/"
+        __logo_print_centred (fastfetch --pipe false)
         return
     end
     mkdir -p ~/.cache
@@ -37,5 +49,15 @@ function fish_greeting
     # fastfetch reads a single $ followed by a digit as a colour code, so double every $
     set -l tmp ~/.cache/fastfetch-logo-current.txt
     sed 's/\$/$$/g' $files[$i] > $tmp
-    fastfetch --logo $tmp --pipe false | sed "s/^/$sp/"
+    set -l out (fastfetch --logo $tmp --pipe false --logo-padding-left 0 --logo-padding-right 4 $__logo_fastfetch_colors)
+    set -l width 0
+    for line in $out
+        set -l w (string length --visible -- $line)
+        test $w -gt $width; and set width $w
+    end
+    if test $width -gt $cols
+        # not enough room for the information: logo only
+        set out (cat $files[$i])
+    end
+    __logo_print_centred $out
 end

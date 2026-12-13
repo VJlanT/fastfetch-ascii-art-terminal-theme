@@ -1,12 +1,14 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
-  // The logo itself is chosen by the fish greeting (photo-logo-theme.fish).
+  // The logo itself is chosen by the fish greeting (photo-logo-theme.fish), which
+  // also gives the keys, title and separators the colours of the logo.
   // Plain text logos are shown in white instead of fastfetch's default green.
   "logo": {
     "color": {
       "1": "white"
     }
   },
+  // Colours used when fastfetch is run on its own (the greeting overrides them).
   "display": {
     "color": {
       "keys": "white",
@@ -15,6 +17,35 @@
       "output": "white"
     }
   },
-  // Only the logo is shown, no system information next to it.
-  "modules": []
+  // System information shown on the right of the logo.
+  // Left out on purpose: "colors" (prints the terminal's 16 standard colours, which
+  // are not the logo's) and "localip" (your network address).
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    "shell",
+    "display",
+    "de",
+    "wm",
+    "wmtheme",
+    "theme",
+    "icons",
+    "font",
+    "cursor",
+    "terminal",
+    "terminalfont",
+    "cpu",
+    "gpu",
+    "memory",
+    "swap",
+    "disk",
+    "battery",
+    "poweradapter",
+    "locale"
+  ]
 }

@@ -58,7 +58,10 @@ Watcher log: `journalctl --user -u logo-convert.service`.
   (dark = space, bright = `$`) with contrast 1.10, and gives it that pixel's colour.
   It waits until a photo is completely copied (it checks the JPEG structure) before reading it.
 - **Watcher** (`systemd/logo-convert.path`): runs the converter when the folder changes.
-- **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, centred.
+- **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, with the
+  system information (OS, kernel, CPU, memory...) on its right in the logo's colours, centred.
+  In a window narrower than both, only the logo is shown. Choose the information lines in
+  `fastfetch/config.jsonc`.
 - **Colours** (`bin/logo-palette`, `fish/functions/__logo_apply_palette.fish`): the 3
   most common readable colours of the logo are used for the prompt (Starship), typed
   commands, the Tab menu, `ls`/`eza`, `grep`, `git` (status, diff, log, branch...),

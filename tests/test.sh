@@ -126,7 +126,7 @@ else bad "very slow copy" "not processed"; fi
 
 f=$OUT/zz-t-single.txt; tmp=$(mktemp)
 sed 's/\$/$$/g' "$f" > "$tmp"
-fastfetch --logo "$tmp" --structure "" --pipe 2>/dev/null > "$tmp.raw"
+fastfetch --logo "$tmp" --structure break --pipe 2>/dev/null > "$tmp.raw"
 strip "$tmp.raw" | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$tmp.out"
 diff -q <(strip "$f" | sed 's/ *$//') "$tmp.out" >/dev/null && ok "fastfetch renders logo text unchanged" || bad "fastfetch rendering" "output differs from file"
 rm -f "$tmp" "$tmp.raw" "$tmp.out"
@@ -226,6 +226,14 @@ rm -rf "$T"
 r=$(ffish "__logo_apply_palette $COLOURED_LOGO; for v in (set -n | string match -r '^fish_(pager_)?color_.*'); echo \$\$v; end" \
     | tr ' ' '\n' | grep -v -e '^-' -e '^normal$' -e '^$' | grep -v -x -F "$(printf '%s\n' $pal)")
 [ -z "$r" ] && ok "only image colours: fish settings" || bad "only image colours: fish settings" "$r"
+r=$(script -qc "fish -c '__logo_apply_palette $COLOURED_LOGO; fastfetch --logo none --pipe false \$__logo_fastfetch_colors'" /dev/null | python3 -I "$CHECK" $pal)
+[ "$r" = OK ] && ok "only image colours: system information next to the logo" || bad "only image colours: system information" "$r"
+wide=$(script -qc "stty cols 220; fish -i -c fish_greeting" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\x1b\][^\x07]*\x07//g; s/\r//g')
+narrow=$(script -qc "stty cols 100; fish -i -c fish_greeting" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\x1b\][^\x07]*\x07//g; s/\r//g')
+echo "$wide" | grep -q 'OS: ' && ! echo "$narrow" | grep -q 'OS: ' \
+  && ok "greeting: information beside the logo when wide, logo only when narrow" || bad "greeting layout" "wide has OS: $(echo "$wide" | grep -c 'OS: '), narrow has OS: $(echo "$narrow" | grep -c 'OS: ')"
+long=$(echo "$narrow" | awk '{ if (length($0) > 100) n++ } END { print n+0 }')
+[ "$long" = 0 ] && ok "greeting: nothing wider than a 100-column window" || bad "greeting width" "$long lines too wide"
 rm -f "$OUT/zz-t-plain.txt"
 
 echo "== fish commands"

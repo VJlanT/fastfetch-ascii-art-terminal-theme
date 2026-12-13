@@ -21,7 +21,7 @@ function __logo_apply_palette --description 'Colour the prompt, typed commands a
     if test (count $pal) -lt 3
         # logo without colours: go back to the normal look
         set -e -g $fishvars
-        set -e -g STARSHIP_CONFIG EZA_COLORS LS_COLORS GREP_COLORS
+        set -e -g STARSHIP_CONFIG EZA_COLORS LS_COLORS GREP_COLORS __logo_palette __logo_fastfetch_colors
         set -e -g GIT_CONFIG_COUNT (set -n | string match -r '^GIT_CONFIG_(KEY|VALUE)_\d+$')
         rm -f $cfg
         test $tty = 1; and printf '\e]110\a'      # Konsole: default text colour back to normal
@@ -36,6 +36,16 @@ function __logo_apply_palette --description 'Colour the prompt, typed commands a
     set -l c1 "38;2;$rgb[1]"
     set -l c2 "38;2;$rgb[2]"
     set -l c3 "38;2;$rgb[3]"
+    set -g __logo_palette $pal
+
+    # --- fastfetch system information next to the logo ----------------------------
+    # keys, title and separators in the logo colours, values in the normal text colour,
+    # and the green/yellow/red of percentages and temperatures replaced too
+    set -g __logo_fastfetch_colors \
+        --color-keys "1;$c1" --color-title "1;$c2" --color-separator $c3 --color-output 0 \
+        --percent-color-green $c1 --percent-color-yellow $c2 --percent-color-red $c3 \
+        --temp-color-green $c1 --temp-color-yellow $c2 --temp-color-red $c3 \
+        --bar-color-elapsed $c1 --bar-color-total $c3 --bar-color-border $c3
 
     # normal text colour = the brightest of the 3, so long output stays readable
     set -l bright $pal[1]
