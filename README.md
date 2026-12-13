@@ -6,6 +6,10 @@ colours of that logo.
 
 Drop a `.jpg` into `~/Pictures/logos-in` and it is turned into a logo automatically.
 
+![Konsole with a synthwave logo, and the prompt, ls and grep in the logo's colours](docs/screenshot.png)
+
+<sub>The picture in the screenshot is original, drawn by `docs/make-demo-image.py`.</sub>
+
 ## Install
 
 ```sh
