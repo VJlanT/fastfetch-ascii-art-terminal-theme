@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Remove logo-shell. Your logos (~/.config/fastfetch/logos), photos
+# (~/Pictures/logos-in) and the backups made by install.sh
+# (~/.local/share/logo-shell/backups) are kept.
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+say() { printf '%s\n' "$*"; }
+
+remove() {  # remove TARGET if it is our link, or an unchanged copy of SOURCE
+  local src="$1" dst="$2"
+  if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then rm "$dst"; say "removed  $dst"
+  elif [ -f "$dst" ] && cmp -s "$src" "$dst"; then rm "$dst"; say "removed  $dst"
+  elif [ -e "$dst" ]; then say "kept     $dst (changed since install)"; fi
+}
+
+if systemctl --user show-environment >/dev/null 2>&1; then
+  systemctl --user disable --now logo-convert.path >/dev/null 2>&1 || true
+  for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
+  systemctl --user daemon-reload || true
+fi
+for f in "$REPO"/bin/*; do remove "$f" "$HOME/.local/bin/$(basename "$f")"; done
+for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
+remove "$REPO/fish/logo-shell.fish" "$HOME/.config/fish/logo-shell.fish"
+remove "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+
+CONFIG="$HOME/.config/fish/config.fish"
+if [ -f "$CONFIG" ] && grep -q 'logo-shell' "$CONFIG"; then
+  mkdir -p "$HOME/.local/share/logo-shell/backups"
+  cp "$CONFIG" "$HOME/.local/share/logo-shell/backups/config.fish.before-uninstall"
+  sed -i '/^# logo-shell/d; /logo-shell\.fish/d' "$CONFIG"
+  say "removed  logo-shell lines from $CONFIG"
+fi
+say "Done. Logos, photos and backups were kept."

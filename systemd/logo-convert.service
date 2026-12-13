@@ -1,0 +1,6 @@
+[Unit]
+Description=Convert photos in ~/Pictures/logos-in into fastfetch logos
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/logo-convert

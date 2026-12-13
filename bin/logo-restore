@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Restore a dropped logo (and its photos) from the Trash by name.
+
+  logo-restore NAME    restore logo NAME.txt and its photos NAME.jpg / NAME-1.jpg ...
+  logo-restore         list the logos that can be restored
+
+Works for any drop, not just the last one. If several Trash copies of the same
+file exist, the most recently dropped one is used. Nothing is overwritten.
+"""
+import os
+import re
+import sys
+import urllib.parse
+
+HOME = os.path.expanduser("~")
+TRASH = os.path.join(HOME, ".local", "share", "Trash")
+INFO = os.path.join(TRASH, "info")
+FILES = os.path.join(TRASH, "files")
+LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
+DONE = os.path.join(HOME, "Pictures", "logos-in", "done")
+KIND = {LOGOS: "logo", DONE: "photo"}
+
+
+def trash_entries():
+    """Yield (original_path, trash_name, deletion_date) for every Trash record."""
+    if not os.path.isdir(INFO):
+        return
+    for name in os.listdir(INFO):
+        if not name.endswith(".trashinfo"):
+            continue
+        original, deleted = None, ""
+        with open(os.path.join(INFO, name), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("Path="):
+                    original = urllib.parse.unquote(line[5:].strip())
+                elif line.startswith("DeletionDate="):
+                    deleted = line[13:].strip()
+        if original:
+            yield original, name[: -len(".trashinfo")], deleted
+
+
+def logo_files_in_trash():
+    """Newest Trash record per original path, for logos and their photos."""
+    newest = {}
+    for original, trash_name, deleted in trash_entries():
+        folder = os.path.dirname(original)
+        if folder not in KIND:
+            continue
+        if original not in newest or deleted > newest[original][1]:
+            newest[original] = (trash_name, deleted)
+    return newest
+
+
+def stem_of(path):
+    base = os.path.basename(path)
+    return re.sub(r"\.(txt|jpe?g)$", "", base, flags=re.I)
+
+
+def list_mode(found):
+    names = {}
+    for path, (_, deleted) in found.items():
+        names.setdefault(stem_of(path), []).append((deleted, KIND[os.path.dirname(path)]))
+    if not names:
+        print("Nothing in the Trash that is a logo or a photo from the logos folders.")
+        return 0
+    for name in sorted(names, key=str.lower):
+        kinds = sorted({k for _, k in names[name]})
+        when = max(d for d, _ in names[name])[:16].replace("T", " ")
+        print(f"{name:28s} {'+'.join(kinds):12s} dropped {when}")
+    return 0
+
+
+def restore(name, found):
+    base = re.sub(r"\.(txt|jpe?g)$", "", name, flags=re.I)
+    matches = [p for p in found
+               if re.fullmatch(re.escape(base) + r"(-\d+)?", stem_of(p))]
+    if not matches:
+        print(f"'{base}' is not in the Trash.")
+        print("Run logo-restore with no name to see what can be restored.")
+        return 1
+    problems = 0
+    for path in sorted(matches):
+        trash_name = found[path][0]
+        src = os.path.join(FILES, trash_name)
+        label = os.path.basename(path)
+        if not os.path.exists(src):
+            print(f"Trash file missing for {label}")
+            problems += 1
+            continue
+        if os.path.exists(path):
+            print(f"not restored, a file already exists: {path}")
+            problems += 1
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.rename(src, path)
+        os.remove(os.path.join(INFO, trash_name + ".trashinfo"))
+        print(f"restored {path}")
+    return 1 if problems else 0
+
+
+def main():
+    found = logo_files_in_trash()
+    if len(sys.argv) < 2:
+        return list_mode(found)
+    return restore(sys.argv[1], found)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

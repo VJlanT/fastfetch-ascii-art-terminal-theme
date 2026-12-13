@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Tests for the logo system:
+#   converter + watcher  (~/.local/bin/logo-convert, logo-convert.path)
+#   palette              (~/.local/bin/logo-palette, __logo_apply_palette)
+#   fish commands        (logo-name, logo-next, logo-prev, logo-drop, logo-browse)
+#   recovery             (logo-undo, logo-restore)
+# Uses only zz-t-* names, removes everything it creates (Trash entries included),
+# and puts back the rotation position and last-drop record afterwards.
+# Test photos are generated with ffmpeg, so this runs on any machine where
+# logo-shell is installed (run ./install.sh first).
+IN=~/Pictures/logos-in
+DONE=$IN/done
+FAILED=$IN/failed
+OUT=~/.config/fastfetch/logos
+TRASH=~/.local/share/Trash
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+CHECK="$HERE/sgrcheck.py"
+FIX=$(mktemp -d)
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=236x236 -frames:v 1 "$FIX/square.jpg"
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=720x890 -frames:v 1 "$FIX/tall.jpg"
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=1000x1000 -frames:v 1 -q:v 2 "$FIX/big.jpg"
+SQUARE=$FIX/square.jpg             # 236x236 -> 40 rows
+TALL=$FIX/tall.jpg                 # 720x890 -> 49 rows
+BIG=$FIX/big.jpg                   # 1000x1000, used for slow and truncated copies
+COLOURED_LOGO=$OUT/zz-t-fixture.txt
+python3 -I - "$SQUARE" "$COLOURED_LOGO" <<'EOF'
+import importlib.machinery, os, sys
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(m.convert(sys.argv[1])) + "\n")
+EOF
+PASS=0; FAIL=0
+ok()   { echo "PASS  $1"; PASS=$((PASS+1)); }
+bad()  { echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
+strip(){ sed 's/\x1b\[[0-9;]*m//g' "$1"; }
+waitfor(){ timeout "${2:-30}" bash -c "until $1; do sleep 0.5; done"; }
+ffish(){ COLUMNS=80 fish -c "$1"; }
+
+# --- save user state, always restore it -------------------------------------
+SAVE=$(mktemp -d)
+for s in fastfetch-logo-index fastfetch-logo-current-name logo-last-drop; do
+  [ -f ~/.cache/$s ] && cp ~/.cache/$s "$SAVE/$s"
+done
+cleanup(){
+  rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-*
+  rmdir "$FAILED" 2>/dev/null
+  for i in "$TRASH"/info/zz-t-*.trashinfo; do [ -e "$i" ] || continue; b=$(basename "$i" .trashinfo); rm -f "$TRASH/files/$b" "$i"; done
+}
+restore_state(){
+  cleanup
+  for s in fastfetch-logo-index fastfetch-logo-current-name logo-last-drop; do
+    if [ -f "$SAVE/$s" ]; then cp "$SAVE/$s" ~/.cache/$s; else rm -f ~/.cache/$s; fi
+  done
+  rm -rf "$SAVE" "$FIX"
+}
+trap restore_state EXIT
+rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-*
+
+for f in "$SQUARE" "$TALL" "$BIG" "$COLOURED_LOGO"; do
+  [ -f "$f" ] || { echo "could not create test file: $f"; exit 1; }
+done
+
+echo "== converter and watcher"
+systemctl --user is-active --quiet logo-convert.path && ok "watcher active" || bad "watcher active" "path unit not active"
+
+cp "$SQUARE" "$IN/zz-t-single.jpg"
+if waitfor "[ -f $DONE/zz-t-single.jpg ]"; then
+  f=$OUT/zz-t-single.txt
+  rows=$(strip "$f" | wc -l); cols=$(strip "$f" | awk '{if(length($0)>m)m=length($0)}END{print m}')
+  esc=$(grep -c $'\x1b\[38;2' "$f")
+  [ "$rows" = 40 ] && [ "$cols" = 80 ] && [ "$esc" -gt 0 ] && [ ! -e "$IN/zz-t-single.jpg" ] \
+    && ok "single photo -> 80x40 coloured logo, photo moved" || bad "single photo" "rows=$rows cols=$cols colourlines=$esc"
+else bad "single photo" "not processed within 30s"; fi
+
+cp "$TALL" "$IN/zz-t-tall.jpg"
+if waitfor "[ -f $DONE/zz-t-tall.jpg ]"; then
+  rows=$(strip "$OUT/zz-t-tall.txt" | wc -l)
+  [ "$rows" = 49 ] && ok "tall photo -> 49 rows" || bad "tall photo" "rows=$rows (expected 49)"
+else bad "tall photo" "not processed"; fi
+
+cp "$SQUARE" "$IN/zz-t-upper.JPEG"
+waitfor "[ -f $DONE/zz-t-upper.JPEG ]" && [ -f "$OUT/zz-t-upper.txt" ] && ok "upper-case .JPEG accepted" || bad "upper-case .JPEG" "not processed"
+
+ffmpeg -loglevel error -y -i "$SQUARE" "$IN/zz-t-img.png"
+cp "$SQUARE" "$IN/zz-t-trigger.jpg"
+waitfor "[ -f $DONE/zz-t-trigger.jpg ]"
+[ -f "$IN/zz-t-img.png" ] && [ ! -f "$OUT/zz-t-img.txt" ] && ok "PNG left alone" || bad "PNG ignored" "png was touched"
+
+echo "not an image" > "$IN/zz-t-bad.jpg"
+if waitfor "[ -f $FAILED/zz-t-bad.jpg ]" 45; then
+  [ ! -f "$OUT/zz-t-bad.txt" ] && [ ! -f "$DONE/zz-t-bad.jpg" ] && [ ! -f "$IN/zz-t-bad.jpg" ] \
+    && ok "corrupt file moved to failed/, no logo" || bad "corrupt file" "unexpected handling"
+else bad "corrupt file" "not moved to failed/ within 45s"; fi
+journalctl --user -u logo-convert.service --since "-2min" -o cat --no-pager | grep -q "failed zz-t-bad.jpg" \
+  && ok "corrupt file logged as failed" || bad "corrupt file logged" "no 'failed' line in journal"
+
+half=$(( $(stat -c %s "$BIG") / 2 ))
+head -c "$half" "$BIG" > "$IN/zz-t-trunc.jpg"
+waitfor "[ -f $FAILED/zz-t-trunc.jpg ]" 45 && [ ! -f "$OUT/zz-t-trunc.txt" ] \
+  && ok "truncated JPEG moved to failed/, no logo" || bad "truncated JPEG" "made a logo or not moved"
+
+cp "$SQUARE" "$IN/zz-t-dup.jpg"; waitfor "[ -f $DONE/zz-t-dup.jpg ]"
+cp "$SQUARE" "$IN/zz-t-dup.jpg"; waitfor "[ -f $DONE/zz-t-dup-1.jpg ]"
+n=$(ls "$OUT" | grep -c '^zz-t-dup')
+[ "$n" = 1 ] && [ -f "$DONE/zz-t-dup-1.jpg" ] && ok "same name twice -> 1 logo, done/zz-t-dup-1.jpg" || bad "same name twice" "logos=$n"
+
+for i in 1 2 3 4 5; do cp "$SQUARE" "$IN/zz-t-batch$i.jpg"; done
+waitfor "[ \$(ls $DONE | grep -c zz-t-batch) -eq 5 ]" 60 && [ "$(ls "$OUT" | grep -c zz-t-batch)" = 5 ] \
+  && ok "batch of 5 converted" || bad "batch of 5" "done=$(ls $DONE | grep -c zz-t-batch)"
+
+size=$(stat -c %s "$BIG"); chunk=$(( size / 6 + 1 ))
+( for i in 0 1 2 3 4 5; do dd if="$BIG" bs=$chunk skip=$i count=1 status=none; sleep 0.5; done ) > "$IN/zz-t-slow.jpg"
+if waitfor "[ -f $DONE/zz-t-slow.jpg ]"; then
+  cmp -s "$DONE/zz-t-slow.jpg" "$BIG" && [ "$(strip "$OUT/zz-t-slow.txt" | wc -l)" = 40 ] \
+    && ok "slow copy (0.5 s pauses) converted from complete file" || bad "slow copy" "file or logo incomplete"
+else bad "slow copy" "not processed"; fi
+
+( dd if="$BIG" bs=$chunk count=1 status=none; sleep 2.5; dd if="$BIG" bs=$chunk skip=1 status=none ) > "$IN/zz-t-veryslow.jpg"
+if waitfor "[ -f $DONE/zz-t-veryslow.jpg ]" 30; then
+  python3 -I - "$OUT/zz-t-veryslow.txt" "$BIG" <<'EOF' && ok "very slow copy (2.5 s pause) converted from complete file" || bad "very slow copy" "logo made from a half-written file"
+import importlib.machinery, os, sys
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+got = open(sys.argv[1], encoding="utf-8").read().rstrip("\n").split("\n")
+sys.exit(0 if got == m.convert(sys.argv[2]) else 1)
+EOF
+else bad "very slow copy" "not processed"; fi
+
+f=$OUT/zz-t-single.txt; tmp=$(mktemp)
+sed 's/\$/$$/g' "$f" > "$tmp"
+fastfetch --logo "$tmp" --structure "" --pipe 2>/dev/null > "$tmp.raw"
+strip "$tmp.raw" | sed 's/ *$//' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$tmp.out"
+diff -q <(strip "$f" | sed 's/ *$//') "$tmp.out" >/dev/null && ok "fastfetch renders logo text unchanged" || bad "fastfetch rendering" "output differs from file"
+rm -f "$tmp" "$tmp.raw" "$tmp.out"
+
+if [ -f ~/Downloads/MontanaPalmers.txt ] && [ -f "$DONE/MontanaPalmers.jpg" ]; then
+python3 -I - "$DONE/MontanaPalmers.jpg" <<'EOF' && ok "accuracy vs website export (Montana)" || bad "accuracy vs website" "below threshold"
+import importlib.machinery, os, re, sys
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+mine = [re.sub(r"\x1b\[[0-9;]*m", "", l) for l in m.convert(sys.argv[1])]
+site = open(os.path.expanduser("~/Downloads/MontanaPalmers.txt"), encoding="ascii").read().split("\n")[:len(mine)]
+site = [l.ljust(80)[:80] for l in site] + [" " * 80] * (len(mine) - len(site))
+pos = {c: i for i, c in enumerate(m.RAMP)}
+pairs = [(a, b) for la, lb in zip(mine, site) for a, b in zip(la.ljust(80), lb)]
+exact = sum(a == b for a, b in pairs) / len(pairs)
+near = sum(b in pos and abs(pos[a] - pos[b]) <= 2 for a, b in pairs) / len(pairs)
+print(f"      exact {exact:.1%}, within 2 ramp steps {near:.1%}")
+sys.exit(0 if near >= 0.9 else 1)
+EOF
+else echo "SKIP  accuracy vs website (needs ~/Downloads/MontanaPalmers.txt and its photo)"; fi
+
+echo "== palette"
+pal=$(logo-palette "$COLOURED_LOGO")
+python3 -I - $pal <<'EOF' && ok "palette: 3 distinct, readable colours" || bad "palette" "got: $pal"
+import sys
+cols = sys.argv[1:]
+assert len(cols) == 3, cols
+rgb = [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in cols]
+luma = lambda c: 0.299*c[0] + 0.587*c[1] + 0.114*c[2]
+assert all(luma(c) >= 105 for c in rgb), "too dark"
+d = lambda a, b: sum((x-y)**2 for x, y in zip(a, b)) ** .5
+assert all(d(rgb[i], rgb[j]) >= 49 for i in range(3) for j in range(i+1, 3)), "not distinct"
+EOF
+printf 'plain\n' > "$OUT/zz-t-plain.txt"
+[ -z "$(logo-palette "$OUT/zz-t-plain.txt")" ] && ok "palette: logo without colours gives nothing" || bad "palette plain" "printed colours"
+
+res=$(ffish '
+fish_greeting >/dev/null
+set -l pal (logo-palette (cat ~/.cache/fastfetch-logo-current-name))
+test "$fish_color_command" = "$pal[1]"; and echo cmd_ok
+test -f "$STARSHIP_CONFIG"; and echo cfg_ok
+starship print-config >/dev/null 2>&1; and echo valid_ok
+set -l want (string sub -s 1 -l 2 $pal[1]); set -l r (math 0x$want)
+starship prompt --status 0 | string match -q "*38;2;$r;*"; and echo prompt_ok
+echo pid=$fish_pid')
+pid=$(echo "$res" | sed -n 's/^pid=//p')
+for k in cmd cfg valid prompt; do
+  echo "$res" | grep -q "^${k}_ok" && ok "greeting palette: $k" || bad "greeting palette: $k" "missing"
+done
+[ ! -e ~/.cache/logo-palette/starship-$pid.toml ] && ok "palette file removed when shell closes" || bad "palette cleanup" "file left behind"
+res=$(ffish "__logo_apply_palette $OUT/zz-t-plain.txt; echo \"[\$fish_color_command][\$STARSHIP_CONFIG][\$EZA_COLORS]\"")
+[ "$res" = "[][][]" ] && ok "logo without colours -> normal look" || bad "plain fallback" "$res"
+
+# command output
+r1=$(printf '%d;%d;%d' 0x${pal:0:2} 0x${pal:2:2} 0x${pal:4:2})
+res=$(ffish "__logo_apply_palette $COLOURED_LOGO; echo \$EZA_COLORS; echo \$LS_COLORS; echo \$GREP_COLORS")
+echo "$res" | sed -n 1p | grep -q "di=1;38;2;$r1" && echo "$res" | sed -n 2p | grep -q "di=1;38;2;$r1" && echo "$res" | sed -n 3p | grep -q "ms=1;38;2;$r1" \
+  && ok "output colours set for eza, ls and grep" || bad "output colour variables" "$res"
+mkdir -p "$OUT/zz-t-ezadir/zz-t-sub"
+ffish "__logo_apply_palette $COLOURED_LOGO; eza -al --color=always $OUT/zz-t-ezadir" | grep -q "38;2;${r1}m.*zz-t-sub" \
+  && ok "ls (eza) shows folders in the logo colour" || bad "eza colours" "folder not in palette colour"
+rm -rf "$OUT/zz-t-ezadir"
+brightest=$(python3 -I -c "import sys; c=sys.argv[1:]; print(max(c, key=lambda h: .299*int(h[:2],16)+.587*int(h[2:4],16)+.114*int(h[4:],16)))" $pal)
+script -qc "fish -i -c '__logo_apply_palette $COLOURED_LOGO'" /dev/null | grep -q $'\e]10;#'"$brightest" \
+  && ok "terminal text colour set to the brightest palette colour" || bad "terminal text colour" "no OSC 10 code"
+fish -c "__logo_apply_palette $COLOURED_LOGO" | grep -q $'\e]' && bad "no codes outside a terminal" "codes printed" || ok "no terminal codes sent to scripts or pipes"
+printf 'plain\n' > "$OUT/zz-t-plain.txt"
+script -qc "fish -i -c '__logo_apply_palette $OUT/zz-t-plain.txt'" /dev/null | grep -q $'\e]110' \
+  && ok "logo without colours resets the terminal text colour" || bad "terminal colour reset" "no OSC 110 code"
+rm -f "$OUT/zz-t-plain.txt"
+
+# only colours from the image: every colour code printed must be a palette colour
+T=$(mktemp -d)
+( cd "$T" && mkdir dir && git init -q && git config user.email t@t && git config user.name t \
+  && echo 'print(1)' > a.py && echo '{}' > package.json && printf '[package]\nname="x"\n' > Cargo.toml \
+  && touch img.png arc.zip && echo x > run.sh && chmod +x run.sh && ln -s a.py link && ln -s nowhere broken \
+  && mkfifo pipe && git add a.py && git commit -qm x && echo y >> a.py )
+for what in "eza -al --color=always --group-directories-first --icons=always $T" "eza -al --git --color=always $T" \
+            "command ls -la --color=always $T" "grep -rn --color=always print $T" \
+            "cd $T; env STARSHIP_SHELL=fish starship prompt --status 0" "cd $T; env STARSHIP_SHELL=fish starship prompt --status 1 --cmd-duration 5000"; do
+  r=$(ffish "__logo_apply_palette $COLOURED_LOGO; $what" | python3 -I "$CHECK" $pal)
+  [ "$r" = OK ] && ok "only image colours: ${what%% $T*}" || bad "only image colours: ${what%% $T*}" "$r"
+done
+rm -rf "$T"
+r=$(ffish "__logo_apply_palette $COLOURED_LOGO; for v in (set -n | string match -r '^fish_(pager_)?color_.*'); echo \$\$v; end" \
+    | tr ' ' '\n' | grep -v -e '^-' -e '^normal$' -e '^$' | grep -v -x -F "$(printf '%s\n' $pal)")
+[ -z "$r" ] && ok "only image colours: fish settings" || bad "only image colours: fish settings" "$r"
+rm -f "$OUT/zz-t-plain.txt"
+
+echo "== fish commands"
+res=$(ffish 'fish_greeting >/dev/null; echo (basename (cat ~/.cache/fastfetch-logo-current-name) .txt); logo-name')
+[ "$(echo "$res" | sed -n 1p)" = "$(echo "$res" | sed -n 2p)" ] && ok "logo-name matches the logo shown" || bad "logo-name" "$res"
+
+res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; set b (logo-name); logo-prev >/dev/null; set c (logo-name); logo-prev >/dev/null; logo-next >/dev/null; set d (logo-name); echo $a $b $c $d')
+set -- $res
+[ "$1" = "$3" ] && [ "$1" = "$4" ] && [ "$1" != "$2" ] && ok "logo-next / logo-prev move one step and back" || bad "next/prev" "$res"
+
+n=$(find "$OUT" -maxdepth 1 -name '*.txt' | wc -l)
+first=$(find "$OUT" -maxdepth 1 -name '*.txt' | sort | head -1 | xargs -d '\n' basename -s .txt)
+last=$(find "$OUT" -maxdepth 1 -name '*.txt' | sort | tail -1 | xargs -d '\n' basename -s .txt)
+echo $(( n - 1 )) > ~/.cache/fastfetch-logo-index
+res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; set b (logo-name); logo-prev >/dev/null; set c (logo-name); echo "$a|$b|$c"')
+[ "$res" = "$last|$first|$last" ] && ok "next/prev wrap around the ends" || bad "wrap-around" "got $res, expected $last|$first|$last"
+
+out=$(echo q | ffish logo-browse 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
+echo "$out" | grep -q "\[1/$n\]" && ok "logo-browse shows [1/$n] and quits on q" || bad "logo-browse" "no counter in output"
+
+echo "== drop, undo, restore"
+cp "$COLOURED_LOGO" "$OUT/zz-t-a.txt"; cp "$SQUARE" "$DONE/zz-t-a.jpg"; cp "$SQUARE" "$DONE/zz-t-a-1.jpg"
+cp "$SQUARE" "$DONE/zz-t-ab.jpg"   # similar name, must not be touched
+ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
+[ ! -e "$OUT/zz-t-a.txt" ] && [ ! -e "$DONE/zz-t-a.jpg" ] && [ ! -e "$DONE/zz-t-a-1.jpg" ] && [ -e "$DONE/zz-t-ab.jpg" ] \
+  && ok "logo-drop removes logo + photos, leaves similar names" || bad "logo-drop" "wrong files removed"
+[ "$(ls "$TRASH/info" | grep -c '^zz-t-a\(-1\)\?\.\(txt\|jpg\)\.trashinfo$')" = 3 ] && ok "dropped files are in the Trash" || bad "drop to Trash" "not 3 Trash entries"
+
+logo-undo >/dev/null
+[ -e "$OUT/zz-t-a.txt" ] && [ -e "$DONE/zz-t-a.jpg" ] && [ -e "$DONE/zz-t-a-1.jpg" ] && cmp -s "$OUT/zz-t-a.txt" "$COLOURED_LOGO" \
+  && ok "logo-undo restores logo + photos" || bad "logo-undo" "files not back"
+logo-undo >/dev/null 2>&1; [ $? -ne 0 ] && ok "second logo-undo has nothing to do" || bad "second undo" "returned success"
+
+cp "$COLOURED_LOGO" "$OUT/zz-t-b.txt"; cp "$SQUARE" "$DONE/zz-t-b.jpg"
+ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
+ffish "logo-drop $OUT/zz-t-b.txt" >/dev/null       # undo would now only bring back b
+logo-restore | grep -q '^zz-t-a ' && ok "logo-restore lists dropped logos" || bad "restore list" "zz-t-a not listed"
+logo-restore zz-t-a >/dev/null
+[ -e "$OUT/zz-t-a.txt" ] && [ -e "$DONE/zz-t-a.jpg" ] && [ -e "$DONE/zz-t-a-1.jpg" ] && [ ! -e "$OUT/zz-t-b.txt" ] \
+  && ok "logo-restore brings back an older drop by name" || bad "logo-restore" "files not back"
+logo-restore zz-t-nosuch >/dev/null 2>&1; [ $? -ne 0 ] && ok "logo-restore unknown name fails cleanly" || bad "restore unknown" "returned success"
+
+echo
+echo "$PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

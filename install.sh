@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Install logo-shell for the current user.
+#
+#   ./install.sh              install (files are linked to this folder, so `git pull` updates them)
+#   ./install.sh --copy       copy the files instead of linking them
+#   ./install.sh --konsole    also make Konsole start fish
+#   ./install.sh --no-service do not start the photo watcher
+#   ./install.sh --no-logos   do not copy the logos/ and photos/ folders of this repo
+#
+# Safe to run again. Any existing file it replaces is moved to
+# ~/.local/share/logo-shell/backups/<date>/ (same path as in your home folder).
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MODE=link; SERVICE=1; KONSOLE=0; LOGOS=1
+for a in "$@"; do
+  case "$a" in
+    --copy) MODE=copy ;;
+    --no-service) SERVICE=0 ;;
+    --konsole) KONSOLE=1 ;;
+    --no-logos) LOGOS=0 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $a (see --help)"; exit 2 ;;
+  esac
+done
+STAMP=$(date +%Y%m%d-%H%M%S)
+BACKUP="$HOME/.local/share/logo-shell/backups/$STAMP"
+backup() {  # move (or copy, with "keep") a file into the backup folder, same relative path
+  local f="$1" rel="${1#"$HOME"/}"
+  mkdir -p "$BACKUP/$(dirname "$rel")"
+  if [ "${2:-}" = keep ]; then cp -P "$f" "$BACKUP/$rel"; else mv "$f" "$BACKUP/$rel"; fi
+  say "backup   $BACKUP/$rel"
+}
+say()  { printf '%s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+
+# --- 1. dependencies ------------------------------------------------------------
+step "Checking dependencies"
+missing=()
+for c in fish fastfetch python3 ffmpeg ffprobe; do
+  command -v "$c" >/dev/null 2>&1 || missing+=("$c")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+  say "Missing: ${missing[*]}"
+  if   command -v pacman >/dev/null; then say "Install with: sudo pacman -S --needed fish fastfetch python ffmpeg starship eza"
+  elif command -v apt    >/dev/null; then say "Install with: sudo apt install fish fastfetch python3 ffmpeg eza   (starship: https://starship.rs)"
+  elif command -v dnf    >/dev/null; then say "Install with: sudo dnf install fish fastfetch python3 ffmpeg eza starship"
+  fi
+  exit 1
+fi
+say "Required tools found: fish fastfetch python3 ffmpeg"
+for c in starship eza gio; do
+  command -v "$c" >/dev/null 2>&1 && say "Optional: $c found" || say "Optional: $c not found ($( case $c in
+      starship) echo "prompt colours need it";; eza) echo "ls colours need it";; gio) echo "logo-drop needs it to use the Trash";; esac))"
+done
+
+# --- 2. files -------------------------------------------------------------------
+place() {  # place SOURCE TARGET [copy]
+  local src="$1" dst="$2" how="${3:-$MODE}"
+  mkdir -p "$(dirname "$dst")"
+  if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
+    say "ok       $dst"; return
+  fi
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    if [ "$how" = copy ] && [ -f "$dst" ] && cmp -s "$src" "$dst"; then say "ok       $dst"; return; fi
+    backup "$dst"
+  fi
+  if [ "$how" = copy ]; then cp "$src" "$dst"; else ln -s "$src" "$dst"; fi
+  say "$( [ "$how" = copy ] && echo copied || echo linked )   $dst"
+}
+
+step "Installing files ($MODE)"
+for f in "$REPO"/bin/*; do chmod +x "$f"; place "$f" "$HOME/.local/bin/$(basename "$f")"; done
+for f in "$REPO"/fish/functions/*.fish; do place "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
+place "$REPO/fish/logo-shell.fish" "$HOME/.config/fish/logo-shell.fish"
+place "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
+
+# load logo-shell from config.fish (once)
+CONFIG="$HOME/.config/fish/config.fish"
+mkdir -p "$(dirname "$CONFIG")"; touch "$CONFIG"
+if grep -q 'logo-shell.fish' "$CONFIG"; then
+  say "ok       $CONFIG already loads logo-shell"
+else
+  backup "$CONFIG" keep
+  printf '\n# logo-shell\nsource ~/.config/fish/logo-shell.fish\n' >> "$CONFIG"
+  say "added    'source ~/.config/fish/logo-shell.fish' to $CONFIG"
+fi
+# the converter scripts live in ~/.local/bin: make sure fish can find them
+if ! grep -q 'local/bin' "$CONFIG" && ! fish -c 'contains ~/.local/bin $PATH' 2>/dev/null; then
+  printf 'fish_add_path -g ~/.local/bin\n' >> "$CONFIG"
+  say "added    ~/.local/bin to fish's PATH"
+fi
+
+# --- 3. logos and photos shipped with the repo ----------------------------------
+if [ "$LOGOS" = 1 ]; then
+  n=0
+  if [ -d "$REPO/logos" ]; then
+    for f in "$REPO"/logos/*.txt; do
+      [ -e "$f" ] || continue
+      t="$HOME/.config/fastfetch/logos/$(basename "$f")"
+      [ -e "$t" ] || { cp "$f" "$t"; n=$((n+1)); }
+    done
+  fi
+  m=0
+  if [ -d "$REPO/photos" ]; then
+    for f in "$REPO"/photos/*; do
+      [ -f "$f" ] || continue
+      t="$HOME/Pictures/logos-in/done/$(basename "$f")"
+      [ -e "$t" ] || { cp "$f" "$t"; m=$((m+1)); }
+    done
+  fi
+  step "Logos"
+  say "$n logos and $m photos copied (existing ones were left alone)"
+fi
+
+# --- 4. photo watcher -----------------------------------------------------------
+step "Photo watcher"
+if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
+  for f in "$REPO"/systemd/*; do place "$f" "$HOME/.config/systemd/user/$(basename "$f")" copy; done
+  systemctl --user daemon-reload
+  systemctl --user enable --now logo-convert.path >/dev/null 2>&1
+  systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
+else
+  say "skipped (convert photos by hand with: logo-convert photo.jpg)"
+fi
+
+# --- 5. Konsole -----------------------------------------------------------------
+if [ "$KONSOLE" = 1 ]; then
+  step "Konsole"
+  FISH=$(command -v fish)
+  PROFILE=$(sed -n 's/^DefaultProfile=//p' "$HOME/.config/konsolerc" 2>/dev/null | head -1)
+  if [ -z "$PROFILE" ]; then
+    PROFILE="logo-shell.profile"
+    mkdir -p "$HOME/.local/share/konsole"
+    [ -f "$HOME/.local/share/konsole/$PROFILE" ] || printf '[General]\nName=logo-shell\nParent=FALLBACK/\n' > "$HOME/.local/share/konsole/$PROFILE"
+    KW=$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)
+    if [ -n "$KW" ]; then "$KW" --file konsolerc --group "Desktop Entry" --key DefaultProfile "$PROFILE"
+    else printf '[Desktop Entry]\nDefaultProfile=%s\n' "$PROFILE" >> "$HOME/.config/konsolerc"; fi
+  fi
+  P="$HOME/.local/share/konsole/$PROFILE"
+  [ -f "$P" ] && backup "$P" keep
+  KW=$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)
+  if [ -n "$KW" ]; then
+    "$KW" --file "$P" --group General --key Command "$FISH"
+  else
+    python3 -I - "$P" "$FISH" <<'EOF'
+import configparser, sys
+c = configparser.ConfigParser(interpolation=None); c.optionxform = str
+c.read(sys.argv[1])
+if not c.has_section("General"): c.add_section("General")
+c["General"]["Command"] = sys.argv[2]
+with open(sys.argv[1], "w") as f: c.write(f, space_around_delimiters=False)
+EOF
+  fi
+  say "Konsole profile '$PROFILE' now starts $FISH (restart Konsole)"
+fi
+
+step "Done"
+say "Open a new fish terminal to see a logo."
+say "Add photos by dropping .jpg files into ~/Pictures/logos-in"
+say "Commands: logo-name logo-next logo-prev logo-browse logo-drop logo-undo logo-restore logo-convert"

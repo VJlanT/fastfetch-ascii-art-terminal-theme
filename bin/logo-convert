@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Convert photos dropped in ~/Pictures/logos-in into coloured 80-column ASCII logos
+for fastfetch, then move each photo into ~/Pictures/logos-in/done.
+Photos that cannot be read (or never finish copying within 30 s) go to
+~/Pictures/logos-in/failed.
+
+Reproduces the asciigenerators.com settings used for the existing logos:
+standard 70-character ramp (dark -> space, bright -> '$'), one sample pixel at the
+centre of each cell, contrast 1.10, brightness 0, rows = cols * height / width / 2.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+COLS = 80
+CONTRAST = 1.10
+BRIGHTNESS = 0
+RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
+EXTS = (".jpg", ".jpeg")
+
+HOME = os.path.expanduser("~")
+IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
+DONE_DIR = os.path.join(IN_DIR, "done")
+FAILED_DIR = os.path.join(IN_DIR, "failed")
+OUT_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def jpeg_complete(path):
+    """Walk the JPEG segments and return True only if the real end-of-image marker
+    that follows the image data is present. The end marker of an embedded EXIF
+    thumbnail is skipped, so a half-copied photo is never mistaken for a whole one."""
+    with open(path, "rb") as f:
+        data = f.read()
+    n = len(data)
+    if data[:2] != b"\xff\xd8":
+        return False
+    i = 2
+    while i + 1 < n:
+        if data[i] != 0xFF:
+            return False
+        m = data[i + 1]
+        if m == 0xFF:                       # fill byte
+            i += 1
+            continue
+        if m == 0xD9:                       # end of image
+            return True
+        if 0xD0 <= m <= 0xD7 or m == 0x01:  # markers without a length field
+            i += 2
+            continue
+        if i + 4 > n:
+            return False
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        if m == 0xDA:                       # start of scan: skip entropy-coded data
+            while True:
+                j = data.find(b"\xff", i)
+                if j < 0 or j + 1 >= n:
+                    return False
+                nxt = data[j + 1]
+                if nxt == 0xFF:
+                    i = j + 1
+                    continue
+                if nxt == 0x00 or 0xD0 <= nxt <= 0xD7:
+                    i = j + 2
+                    continue
+                i = j
+                break
+    return False
+
+
+def wait_until_stable(path, timeout=30):
+    """Wait until the file has stopped growing and is a complete JPEG, so a photo
+    that is still being copied is never read half-written."""
+    last = -1
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        size = os.path.getsize(path)
+        if size == last and size > 0 and jpeg_complete(path):
+            return True
+        last = size
+        time.sleep(1)
+    return False
+
+
+def image_size(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
+        capture_output=True, text=True, check=True).stdout.strip()
+    w, h = out.split(",")[:2]
+    return int(w), int(h)
+
+
+def convert(path):
+    w, h = image_size(path)
+    rows = max(1, round(COLS * h / w / 2))
+    raw = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", path,
+         "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=True).stdout
+    if len(raw) < w * h * 3:
+        raise ValueError("could not decode image")
+    n = len(RAMP) - 1
+    lines = []
+    for y in range(rows):
+        py = min(h - 1, int((y + 0.5) * h / rows))
+        parts = []
+        for x in range(COLS):
+            px = min(w - 1, int((x + 0.5) * w / COLS))
+            i = (py * w + px) * 3
+            r, g, b = raw[i], raw[i + 1], raw[i + 2]
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            lum = min(255.0, max(0.0, (lum - 128) * CONTRAST + 128 + BRIGHTNESS))
+            ch = RAMP[int(lum * n / 255 + 0.5)]
+            parts.append(" " if ch == " " else f"\x1b[38;2;{r};{g};{b}m{ch}")
+        lines.append("".join(parts) + "\x1b[0m")
+    return lines
+
+
+def free_name(directory, name):
+    stem, ext = os.path.splitext(name)
+    candidate, k = name, 1
+    while os.path.exists(os.path.join(directory, candidate)):
+        candidate = f"{stem}-{k}{ext}"
+        k += 1
+    return candidate
+
+
+def move_to_failed(path, reason):
+    name = os.path.basename(path)
+    os.makedirs(FAILED_DIR, exist_ok=True)
+    shutil.move(path, os.path.join(FAILED_DIR, free_name(FAILED_DIR, name)))
+    log(f"failed {name}: {reason} (moved to {FAILED_DIR})")
+
+
+def process(path):
+    name = os.path.basename(path)
+    if not wait_until_stable(path):
+        move_to_failed(path, "not a complete JPEG after 30 s")
+        return False
+    try:
+        lines = convert(path)
+    except Exception as e:
+        move_to_failed(path, e)
+        return False
+    os.makedirs(OUT_DIR, exist_ok=True)
+    out = os.path.join(OUT_DIR, os.path.splitext(name)[0] + ".txt")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.makedirs(DONE_DIR, exist_ok=True)
+    shutil.move(path, os.path.join(DONE_DIR, free_name(DONE_DIR, name)))
+    log(f"converted {name} -> {out} ({len(lines)} rows)")
+    return True
+
+
+def pending():
+    if not os.path.isdir(IN_DIR):
+        return []
+    return sorted(
+        os.path.join(IN_DIR, f) for f in os.listdir(IN_DIR)
+        if f.lower().endswith(EXTS) and os.path.isfile(os.path.join(IN_DIR, f)))
+
+
+def main():
+    if len(sys.argv) > 1:
+        for p in sys.argv[1:]:
+            process(p)
+        return
+    os.makedirs(DONE_DIR, exist_ok=True)
+    failed = set()
+    while True:  # keep going while new photos keep arriving
+        todo = [p for p in pending() if p not in failed]
+        if not todo:
+            break
+        for p in todo:
+            if not process(p):
+                failed.add(p)
+
+
+if __name__ == "__main__":
+    main()

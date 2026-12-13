@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch ~/Pictures/logos-in for new photos to turn into fastfetch logos
+
+[Path]
+PathChanged=%h/Pictures/logos-in
+MakeDirectory=yes
+Unit=logo-convert.service
+
+[Install]
+WantedBy=default.target

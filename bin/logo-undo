@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Restore the logo and photo removed by the last `logo-drop`, from the Trash.
+
+logo-drop records the removed paths in ~/.cache/logo-last-drop. For each one,
+this finds the newest Trash entry whose original path matches, moves it back,
+and removes its .trashinfo record.
+"""
+import os
+import sys
+import urllib.parse
+
+HOME = os.path.expanduser("~")
+TRASH = os.path.join(HOME, ".local", "share", "Trash")
+INFO = os.path.join(TRASH, "info")
+FILES = os.path.join(TRASH, "files")
+LAST = os.path.join(HOME, ".cache", "logo-last-drop")
+
+
+def read_info(path):
+    original, deleted = None, ""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("Path="):
+                original = urllib.parse.unquote(line[5:].strip())
+            elif line.startswith("DeletionDate="):
+                deleted = line[13:].strip()
+    return original, deleted
+
+
+def find_entry(original):
+    """Newest Trash record whose original path is `original`, or None."""
+    best = None
+    if not os.path.isdir(INFO):
+        return None
+    for name in os.listdir(INFO):
+        if not name.endswith(".trashinfo"):
+            continue
+        orig, deleted = read_info(os.path.join(INFO, name))
+        if orig == original and (best is None or deleted > best[1]):
+            best = (name, deleted)
+    return best[0] if best else None
+
+
+def main():
+    if not os.path.isfile(LAST):
+        print("Nothing to restore: no logo has been dropped yet.")
+        return 1
+    with open(LAST, encoding="utf-8") as f:
+        paths = [line.rstrip("\n") for line in f if line.strip()]
+
+    restored, problems = 0, 0
+    for original in paths:
+        name = os.path.basename(original)
+        info = find_entry(original)
+        if info is None:
+            print(f"not in Trash: {name}")
+            problems += 1
+            continue
+        src = os.path.join(FILES, info[: -len(".trashinfo")])
+        if not os.path.exists(src):
+            print(f"Trash file missing for {name}")
+            problems += 1
+            continue
+        if os.path.exists(original):
+            print(f"not restored, a file already exists there: {original}")
+            problems += 1
+            continue
+        os.makedirs(os.path.dirname(original), exist_ok=True)
+        os.rename(src, original)
+        os.remove(os.path.join(INFO, info))
+        print(f"restored {name}")
+        restored += 1
+
+    if problems == 0:
+        os.remove(LAST)
+    print(f"{restored} restored" + (f", {problems} could not be restored" if problems else ""))
+    return 0 if problems == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

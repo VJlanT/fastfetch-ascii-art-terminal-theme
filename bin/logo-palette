@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Print the 3 main colours of a coloured logo as hex (RRGGBB), one per line.
+
+Reads the 24-bit colour codes (ESC[38;2;R;G;Bm) in a logo file and counts how
+many characters use each colour. Similar shades are grouped together, colours
+too dark to read on a dark terminal are left out or brightened, and the three
+picked colours are kept visibly different from each other.
+Prints nothing if the logo has no colours.
+"""
+import re
+import sys
+
+BUCKET = 32          # group shades: 8 levels per channel
+MIN_DISTANCE = 70    # how different the picked colours must be (RGB distance)
+TOO_DARK = 30        # luminance below this is treated as background and ignored
+MIN_LUMA = 110       # picked colours are brightened up to at least this
+
+CODE = re.compile(r"\x1b\[38;2;(\d+);(\d+);(\d+)m([^\x1b\s])")
+
+
+def luma(c):
+    r, g, b = c
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def distance(a, b):
+    return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+
+def brighten(c):
+    """Raise a colour to MIN_LUMA while keeping its hue."""
+    lum = luma(c)
+    if lum >= MIN_LUMA:
+        return c
+    if lum < 1:
+        return (MIN_LUMA,) * 3
+    k = MIN_LUMA / lum
+    out = [min(255, round(v * k)) for v in c]
+    # if a channel hit 255 the colour is still too dark: lift all channels evenly
+    while luma(out) < MIN_LUMA - 1:
+        out = [min(255, v + 8) for v in out]
+    return tuple(out)
+
+
+def main(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+
+    buckets = {}  # bucket key -> [count, sum r, sum g, sum b]
+    for m in CODE.finditer(text):
+        c = tuple(int(v) for v in m.groups()[:3])
+        if luma(c) < TOO_DARK:
+            continue
+        key = tuple(v // BUCKET for v in c)
+        b = buckets.setdefault(key, [0, 0, 0, 0])
+        b[0] += 1
+        b[1] += c[0]
+        b[2] += c[1]
+        b[3] += c[2]
+    if not buckets:
+        return 0
+
+    ranked = sorted(buckets.values(), key=lambda b: b[0], reverse=True)
+    candidates = [brighten((b[1] // b[0], b[2] // b[0], b[3] // b[0])) for b in ranked]
+
+    picked = []
+    for c in candidates:
+        if all(distance(c, p) >= MIN_DISTANCE for p in picked):
+            picked.append(c)
+        if len(picked) == 3:
+            break
+    for c in candidates:                     # not enough distinct ones: take the next most common
+        if len(picked) == 3:
+            break
+        if c not in picked:
+            picked.append(c)
+    while len(picked) < 3:                   # single-colour logo: lighter variants
+        last = picked[-1]
+        picked.append(tuple(min(255, v + 50) for v in last))
+
+    for c in picked:
+        print("%02x%02x%02x" % c)
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("usage: logo-palette LOGO.txt", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(main(sys.argv[1]))
