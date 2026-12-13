@@ -62,7 +62,7 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 |---|---|
 | Name of the logo in this terminal | `logo-name` |
 | Next / previous logo | `logo-next`, `logo-prev` |
-| Look through all logos | `logo-browse` (Enter = next, `d` = remove from the terminal, `q` = quit) |
+| Look through all logos | `logo-browse`, then: Enter or `n` = next, `p` = previous, `w` = show its wallpaper on the desktop, `d` = remove from the terminal, `b` = remove from both, `q` = quit |
 | Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
 
 ### Desktop: `wall`

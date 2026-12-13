@@ -375,6 +375,29 @@ out=$(ffish "logo-browse --since tomorrow" 2>&1 </dev/null); rc=$?
 ffish "logo-browse --help" </dev/null | grep -q -- '--since 2h' && ok "logo-browse --help explains the flags" || bad "logo-browse --help" "no usage text"
 rm -f "$OUT"/zz-t-age-*.txt
 
+# keys inside logo-browse: three test logos, newest first with --last 3
+for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-br$i.txt"; cp "$SQUARE" "$DONE/zz-t-br$i.jpg"; touch -d "-$((4 - i)) sec" "$OUT/zz-t-br$i.txt"; done
+logo-wallpapers >/dev/null
+seq3(){ printf "$1" | ffish "logo-browse --last ${2:-3}" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | tr '\n' ' '; }
+got=$(seq3 'n\np\nn\nn\nq\n')
+[ "$got" = "[1/3] zz-t-br3 [2/3] zz-t-br2 [1/3] zz-t-br3 [2/3] zz-t-br2 [3/3] zz-t-br1 " ] \
+  && ok "logo-browse: n = next, p = previous" || bad "logo-browse n/p" "got '$got'"
+got=$(seq3 'p\nq\n'); [ "$got" = "[1/3] zz-t-br3 [1/3] zz-t-br3 " ] && ok "logo-browse: p on the first one stays there" || bad "logo-browse p at start" "got '$got'"
+# a fish function named wall comes before ~/.local/bin/wall: the real desktop is never touched
+FAKE=$(mktemp -d)
+printf 'n\nw\nq\n' | COLUMNS=80 fish -c "function wall; echo \$argv >> $FAKE/calls; test \"\$argv[1]\" = name; and echo 'wall: off'; return 0; end; logo-browse --last 3" >/dev/null 2>&1
+grep -qx 'on' "$FAKE/calls" && grep -qx 'set zz-t-br2' "$FAKE/calls" \
+  && ok "logo-browse: w shows the logo's wallpaper on the desktop (starting the slideshow if off)" || bad "logo-browse w" "calls: $(tr '\n' ';' < "$FAKE/calls")"
+rm -rf "$FAKE"
+got=$(seq3 'b\nq\n')
+[ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
+  && ok "logo-browse: b removes from both, then shows the next one" || bad "logo-browse b" "got '$got'"
+got=$(seq3 'd\nq\n' 2)
+[ ! -e "$OUT/zz-t-br2.txt" ] && [ -e ~/Pictures/logo-wallpapers/zz-t-br2.png ] && [ "$got" = "[1/2] zz-t-br2 [1/1] zz-t-br1 " ] \
+  && ok "logo-browse: d removes from the terminal only" || bad "logo-browse d" "got '$got'"
+ffish "wall drop zz-t-br2" >/dev/null 2>&1
+rm -f "$OUT"/zz-t-br*.txt "$DONE"/zz-t-br*.jpg; logo-wallpapers >/dev/null
+
 echo "== drop: terminal only, desktop only, both; undo, restore"
 PICS=~/Pictures/logo-wallpapers
 DESKJ=~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json

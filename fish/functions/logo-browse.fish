@@ -1,4 +1,4 @@
-function logo-browse --description 'Look through the logos; press d to remove the one on screen'
+function logo-browse --description 'Look through the logos: next, previous, show on the desktop, remove'
     # logo-browse                  every logo, by name
     # logo-browse --since 2h       logos added in the last 2 hours, newest first
     #             --since 30m / 3d / 2w     minutes, hours, days, weeks
@@ -6,6 +6,8 @@ function logo-browse --description 'Look through the logos; press d to remove th
     #             --since 2026-12-01 / "2026-12-13 14:00"
     # logo-browse --last 5         the 5 most recently added logos, newest first
     # The two can be combined. "Added" = when the photo was converted to a logo.
+    # Keys: Enter or n = next, p = previous, w = show its 150-column wallpaper on the
+    # desktop, d = remove from the terminal, b = remove from both, q = quit.
     argparse h/help 's/since=' 'l/last=' -- $argv
     or return 2
     if set -q _flag_help
@@ -71,24 +73,54 @@ function logo-browse --description 'Look through the logos; press d to remove th
         echo "No logos added in that time."
         return 1
     end
-    set -l k 0
-    for f in $files
-        set k (math $k + 1)
+    set -l k 1
+    while test $k -ge 1 -a $k -le (count $files)
+        set -l f $files[$k]
+        set -l name (basename $f .txt)
+        set n (count $files)
         clear
         cat $f
         echo
-        set -l info "[$k/$n] "(basename $f .txt)
+        set -l info "[$k/$n] $name"
         if test $timed = 1
             set info "$info   added "(__logo_age (stat -c %Y $f))
         end
         echo $info
-        read -P "Enter = next   d = remove this one   q = quit : " ans
-        switch $ans
-            case d D
-                logo-drop $f
-                sleep 1
-            case q Q
+        read -P "Enter/n = next  p = previous  w = on the desktop  d = remove from terminal  b = remove both  q = quit : " ans
+        switch (string lower -- $ans)
+            case '' n
+                set k (math $k + 1)
+            case p
+                if test $k -gt 1
+                    set k (math $k - 1)
+                else
+                    echo "This is the first one."
+                    sleep 1
+                end
+            case w
+                # the slideshow has to be on to show a picture; starting it saves your wallpaper
+                if test "$(wall name)" = "wall: off"
+                    wall on >/dev/null; or begin; sleep 2; continue; end
+                end
+                if wall set $name >/dev/null
+                    echo "On the desktop: $name (wall pause keeps it there)"
+                end
+                sleep 1.5
+            case d
+                if logo-drop $f
+                    set -e files[$k]          # the next one moves into this place
+                end
+                sleep 1.5
+            case b
+                if drop-both $f </dev/null
+                    set -e files[$k]
+                end
+                sleep 1.5
+            case q
                 break
+            case '*'
+                echo "Unknown key '$ans'."
+                sleep 1
         end
     end
 end
