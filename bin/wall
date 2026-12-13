@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 
 HOME = os.path.expanduser("~")
 PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
@@ -92,7 +93,7 @@ for (const d of desktops()) {{
     d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
     d.writeConfig("FillMode", 6);
     d.writeConfig("Color", "#000000");
-    d.writeConfig("Image", {js("file://" + path)});
+    d.writeConfig("Image", {js("file://" + urllib.parse.quote(path))});
 }}""")
 
 
