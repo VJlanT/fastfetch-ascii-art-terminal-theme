@@ -57,7 +57,9 @@ Watcher log: `journalctl --user -u logo-convert.service`.
 ## Desktop wallpapers
 
 Every logo is also drawn as a 1920x1080 picture, coloured ASCII art on black, in
-`~/Pictures/logo-wallpapers`. The folder follows the logos by itself: new logos get a
+`~/Pictures/logo-wallpapers`. A screen has more room than a terminal, so it is drawn
+again from the logo's photo at 150 columns (finer detail, smaller font), empty borders
+removed; a logo without its photo in `done/` is drawn as it is. The folder follows the logos by itself: new logos get a
 picture, removed logos lose theirs. To use them as a changing wallpaper in KDE Plasma:
 right-click the desktop, **Desktop and Wallpaper**, **Wallpaper type: Slideshow**,
 **Add Folder** `~/Pictures/logo-wallpapers`, pick the interval and random order.
@@ -67,6 +69,7 @@ Size, font and how much of the screen the art covers, in `~/.config/logo-convert
 wallpaper_size = 2560x1440
 wallpaper_font = CaskaydiaMono Nerd Font Mono
 wallpaper_fill = 0.85
+wallpaper_cols = 150
 ```
 then run `logo-wallpapers --all` to redraw them. Needs pycairo (`python-cairo` on Arch).
 

@@ -3,6 +3,11 @@
 art on a black background, centred, in a monospace font, saved as
 ~/Pictures/logo-wallpapers/<name>.png. Point the Plasma slideshow at that folder.
 
+A screen has much more room than a terminal, so when the logo's photo is in
+~/Pictures/logos-in/done the wallpaper is drawn again from the photo with more
+columns (150 by default: same characters, contrast and colours as the logo, just
+finer), with its empty borders removed. Logos without a photo use the logo itself.
+
 The folder is kept in step with the logos: new or changed logos get a new picture,
 pictures of removed logos are deleted. Run automatically by logo-wallpapers.path.
 
@@ -13,7 +18,9 @@ Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_size = 1920x1080
     wallpaper_font = CaskaydiaMono Nerd Font Mono
     wallpaper_fill = 0.85        # how much of the screen the art may cover
+    wallpaper_cols = 150         # columns when drawing from the photo
 """
+import importlib.machinery
 import os
 import re
 import sys
@@ -30,12 +37,17 @@ CONF = os.path.join(HOME, ".config", "logo-convert.conf")
 SIZE = (1920, 1080)
 FONT = "CaskaydiaMono Nerd Font Mono"
 FILL = 0.85
+COLS = 150
+DONE_DIR = os.path.join(HOME, "Pictures", "logos-in", "done")
+# the converter (same folder as this script) does the photo -> characters part
+convert = importlib.machinery.SourceFileLoader(
+    "logo_convert", os.path.join(os.path.dirname(os.path.realpath(__file__)), "logo-convert")).load_module()
 PLAIN = (1.0, 1.0, 1.0)        # characters without a colour code (plain text logos)
 SGR = re.compile(r"\x1b\[([0-9;]*)m")
 
 
 def load_settings():
-    global SIZE, FONT, FILL
+    global SIZE, FONT, FILL, COLS
     if not os.path.isfile(CONF):
         return
     for line in open(CONF, encoding="utf-8"):
@@ -48,6 +60,8 @@ def load_settings():
             SIZE = tuple(int(v) for v in value.split("x"))
         elif key == "wallpaper_font" and value:
             FONT = value
+        elif key == "wallpaper_cols" and value.isdigit() and 20 <= int(value) <= 400:
+            COLS = int(value)
         elif key == "wallpaper_fill":
             try:
                 FILL = min(1.0, max(0.2, float(value)))
@@ -55,10 +69,43 @@ def load_settings():
                 pass
 
 
-def parse(path):
-    """The logo as rows of (character, (r, g, b)) cells, colours from 0 to 1."""
+def photo_for(name):
+    """The photo in done/ that a logo was made from (same name), or None."""
+    if not os.path.isdir(DONE_DIR):
+        return None
+    for f in sorted(os.listdir(DONE_DIR)):
+        stem, ext = os.path.splitext(f)
+        if stem == name and ext.lower() in convert.EXTS:
+            return os.path.join(DONE_DIR, f)
+    return None
+
+
+def art(name, logo):
+    """The lines to draw: from the photo at COLS columns (empty borders removed),
+    or the logo itself when there is no photo."""
+    photo = photo_for(name)
+    if photo:
+        try:
+            raw, w, h = convert.decode(photo)
+            lines, ink = convert.render(raw, w, (0, 0, w, h), COLS)
+            box = convert.content_box(ink)
+            if box and box != (0, 0, COLS, len(ink)):
+                c0, r0, c1, r1 = box
+                rows = len(ink)
+                crop = (int(c0 * w / COLS), int(r0 * h / rows),
+                        max(int(c0 * w / COLS) + 1, round(c1 * w / COLS)),
+                        max(int(r0 * h / rows) + 1, round(r1 * h / rows)))
+                lines, _ = convert.render(raw, w, crop, COLS)
+            return lines
+        except Exception:
+            pass                                   # unreadable photo: use the logo
+    return open(logo, encoding="utf-8", errors="replace").read().rstrip("\n").split("\n")
+
+
+def parse(lines):
+    """The art as rows of (character, (r, g, b)) cells, colours from 0 to 1."""
     rows = []
-    for line in open(path, encoding="utf-8", errors="replace").read().rstrip("\n").split("\n"):
+    for line in lines:
         colour, cells, pos = PLAIN, [], 0
         for m in SGR.finditer(line):
             for ch in line[pos:m.start()]:
@@ -77,8 +124,8 @@ def parse(path):
     return rows
 
 
-def render(logo, out):
-    rows = parse(logo)
+def render(lines, out):
+    rows = parse(lines)
     w, h = SIZE
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
     cr = cairo.Context(surface)
@@ -128,10 +175,12 @@ def sync(redo):
     made = removed = 0
     for name, (logo, mtime) in sorted(logos.items()):
         out = os.path.join(OUT_DIR, name + ".png")
-        if not redo and os.path.exists(out) and os.path.getmtime(out) >= mtime:
+        photo = photo_for(name)
+        newest = max(mtime, os.path.getmtime(photo) if photo else 0)
+        if not redo and os.path.exists(out) and os.path.getmtime(out) >= newest:
             continue
         try:
-            render(logo, out)
+            render(art(name, logo), out)
             made += 1
         except FileNotFoundError:              # logo removed while drawing
             pass

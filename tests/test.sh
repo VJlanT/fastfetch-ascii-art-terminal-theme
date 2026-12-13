@@ -161,7 +161,7 @@ if python3 -c 'import cairo' 2>/dev/null; then
   python3 -I - "$COLOURED_LOGO" "$FIX/wall.png" <<'EOF' && ok "wallpaper: 1920x1080, black background, art centred in the logo's own colours" || bad "wallpaper picture" "see above"
 import importlib.machinery, os, re, struct, subprocess, sys
 m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
-m.render(sys.argv[1], sys.argv[2])
+m.render(open(sys.argv[1]).read().rstrip("\n").split("\n"), sys.argv[2])
 raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", sys.argv[2], "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
 w, h = 1920, 1080
 assert len(raw) == w * h * 3, f"size {len(raw)}"
@@ -181,6 +181,17 @@ assert lit and not bad, f"{len(bad)} of {len(lit)} pixels use colours that are n
 xs = [i // 3 % w for i in range(0, len(raw), 3 * 11) if max(raw[i:i + 3]) > 40]
 assert xs and abs((min(xs) + max(xs)) / 2 - w / 2) < w * 0.05, "art not centred"
 EOF
+  cp "$SQUARE" "$DONE/zz-t-wide.jpg"; printf 'x\n' > "$OUT/zz-t-wide.txt"
+  python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo at 150 columns; logo without photo uses the logo" || bad "wallpaper columns" "see above"
+import importlib.machinery, os, re, sys
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+vis = lambda l: len(re.sub(r"\x1b\[[0-9;]*m", "", l))
+lines = m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt"))
+assert max(map(vis, lines)) == m.COLS == 150, f"width {max(map(vis, lines))}"
+os.remove(os.path.join(sys.argv[1], "zz-t-wide.jpg"))
+assert m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt")) == ["x"], "no-photo fallback"
+EOF
+  rm -f "$OUT/zz-t-wide.txt" "$DONE/zz-t-wide.jpg"
   printf '\e[38;2;200;30;30m$$$$\e[0m\n' > "$OUT/zz-t-wall.txt"
   waitfor "[ -f $WP/zz-t-wall.png ]" 20 && ok "wallpaper drawn automatically for a new logo" || bad "wallpaper sync" "no picture for a new logo"
   rm -f "$OUT/zz-t-wall.txt"
