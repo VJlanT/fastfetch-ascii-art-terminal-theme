@@ -169,4 +169,4 @@ fi
 step "Done"
 say "Open a new fish terminal to see a logo."
 say "Add photos by dropping .jpg files into ~/Pictures/logos-in"
-say "Commands: logo-name logo-next logo-prev logo-browse logo-drop logo-undo logo-restore logo-convert"
+say "Commands: logo-name logo-next logo-prev logo-browse logo-drop drop-both logo-undo logo-restore logo-convert wall"

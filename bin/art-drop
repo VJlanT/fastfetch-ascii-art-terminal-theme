@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Remove a logo from the terminal, from the desktop wallpapers, or from both.
+Used by the commands (this one is not meant to be typed):
+
+  logo-drop [NAME]     terminal only   (default: the logo shown last in a terminal)
+  wall drop [NAME]     desktop only    (default: the wallpaper on screen)
+  drop-both [NAME]     both            (default: the logo shown last in a terminal)
+  wall restore NAME    bring a wallpaper back
+
+  art-drop shell|desk|both [NAME]     art-drop unhide NAME
+
+Everything removed goes to the Trash. The photo in ~/Pictures/logos-in/done is kept
+while the terminal or the desktop still uses it, and goes to the Trash when neither
+does. logo-undo reverses the last removal of any kind.
+
+The desktop side is remembered in
+~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json:
+  only    wallpapers kept although their terminal logo was dropped
+  hidden  wallpapers dropped although the terminal logo stays (a newer photo of the
+          same name shows again everywhere)
+"""
+import importlib.machinery
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
+DONE = os.path.join(HOME, "Pictures", "logos-in", "done")
+PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
+DESK = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "desktop.json")
+LAST = os.path.join(HOME, ".cache", "logo-last-drop")
+SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")
+BIN = os.path.dirname(os.path.realpath(__file__))
+
+
+def load_desk():
+    try:
+        with open(DESK, encoding="utf-8") as f:
+            d = json.load(f)
+        return {"only": dict(d.get("only", {})), "hidden": dict(d.get("hidden", {}))}
+    except (OSError, ValueError):
+        return {"only": {}, "hidden": {}}
+
+
+def save_desk(d):
+    os.makedirs(os.path.dirname(DESK), exist_ok=True)
+    tmp = DESK + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1, sort_keys=True)
+    os.replace(tmp, DESK)
+
+
+def photos_of(name):
+    """The photo a logo came from plus its older copies (name-1.jpg ...)."""
+    if not os.path.isdir(DONE):
+        return []
+    pat = re.compile(re.escape(name) + r"(-\d+)?\.(?i:jpe?g)")
+    return sorted(os.path.join(DONE, f) for f in os.listdir(DONE) if pat.fullmatch(f))
+
+
+def trash(paths):
+    for p in paths:
+        subprocess.run(["gio", "trash", p], check=True)
+
+
+def name_of(arg):
+    base = os.path.basename(arg.strip())
+    return base[:-4] if base.endswith(".txt") else base[:-4] if base.endswith(".png") else base
+
+
+def default_name(where):
+    try:
+        if where == "desk":
+            with open(os.path.join(HOME, ".local", "state", "logo-wall", "state.json"), encoding="utf-8") as f:
+                st = json.load(f)
+            if st.get("on") and st.get("current"):
+                return st["current"]
+            sys.exit("No wallpaper on screen (wall is off): give a name, e.g. wall drop NAME")
+        with open(SHELL_LOGO, encoding="utf-8") as f:
+            return name_of(f.read())
+    except OSError:
+        sys.exit("Nothing to remove: no logo shown yet, give a name.")
+
+
+def refresh():
+    """Update the wallpapers now, and move the slideshow on if its picture went."""
+    subprocess.run([os.path.join(BIN, "logo-wallpapers")], stdout=subprocess.DEVNULL)
+    subprocess.run([os.path.join(BIN, "wall"), "tick"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def drop(where, name):
+    desk = load_desk()
+    before = json.loads(json.dumps(desk))
+    logo = os.path.join(LOGOS, name + ".txt")
+    has_logo = os.path.isfile(logo)
+    hidden = name in desk["hidden"] and (not has_logo or os.path.getmtime(logo) <= desk["hidden"][name])
+    on_desk = (has_logo and not hidden) or name in desk["only"] \
+        or (not has_logo and not hidden and os.path.isfile(os.path.join(PICS, name + ".png")))
+    trashed, said = [], []
+
+    if where == "shell":
+        if not has_logo:
+            sys.exit(f"No terminal logo called {name}." + (" Its wallpaper is still there (wall drop to remove it)." if on_desk else ""))
+        trashed.append(logo)
+        said.append(f"Removed logo {name} from the terminal")
+        if on_desk:
+            desk["only"][name] = time.time()
+            said.append("its wallpaper stays (wall drop to remove it too)")
+    elif where == "desk":
+        if not on_desk:
+            sys.exit(f"No wallpaper called {name} (see: wall list).")
+        if has_logo:
+            desk["hidden"][name] = time.time()
+            said.append(f"Removed wallpaper {name} from the desktop")
+            said.append("its terminal logo stays (logo-drop to remove it too)")
+        else:
+            said.append(f"Removed wallpaper {name}; it was not in the terminal either")
+    else:
+        if not has_logo and not on_desk:
+            sys.exit(f"Nothing called {name} in the terminal or on the desktop.")
+        if has_logo:
+            trashed.append(logo)
+        said.append(f"Removed {name} from the terminal and the desktop")
+
+    # used nowhere any more: the photo goes too, and the name is forgotten
+    still_shell = has_logo and where == "desk"
+    still_desk = on_desk and where == "shell"
+    if not still_shell and not still_desk:
+        desk["only"].pop(name, None)
+        desk["hidden"].pop(name, None)
+        photos = photos_of(name)
+        trashed += photos
+        said += [f"Removed photo {os.path.basename(p)}" for p in photos]
+
+    trash(trashed)
+    save_desk(desk)
+    with open(LAST, "w", encoding="utf-8") as f:
+        json.dump({"trashed": trashed, "desk": before}, f)
+    refresh()
+    print("\n".join(said))
+    if trashed:
+        print("In the Trash if you change your mind (logo-undo).")
+
+
+def unhide(name):
+    desk = load_desk()
+    if name in desk["hidden"]:
+        del desk["hidden"][name]
+        save_desk(desk)
+        refresh()
+        print(f"Wallpaper {name} is back")
+        return
+    if os.path.isfile(os.path.join(PICS, name + ".png")):
+        print(f"{name} is already a wallpaper")
+        return
+    # dropped everywhere: bring back only its photo, as a wallpaper without a terminal logo
+    restore = importlib.machinery.SourceFileLoader("logo_restore", os.path.join(BIN, "logo-restore")).load_module()
+    found = {p: v for p, v in restore.logo_files_in_trash().items()
+             if os.path.dirname(p) == DONE and re.fullmatch(re.escape(name) + r"(-\d+)?", restore.stem_of(p))}
+    if not found or restore.restore(name, found):
+        sys.exit(f"No wallpaper or photo called {name} to bring back (see: wall list, logo-restore).")
+    desk["only"][name] = time.time()
+    save_desk(desk)
+    refresh()
+    print(f"Wallpaper {name} is back (desktop only; logo-restore {name} for the terminal)")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help") or args[0] not in ("shell", "desk", "both", "unhide"):
+        print(__doc__.strip())
+        return
+    where = args[0]
+    name = name_of(" ".join(args[1:])) if args[1:] else None
+    if where == "unhide":
+        if not name:
+            sys.exit("Which one? wall restore NAME")
+        return unhide(name)
+    drop(where, name or default_name(where))
+
+
+if __name__ == "__main__":
+    main()

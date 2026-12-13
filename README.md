@@ -44,8 +44,9 @@ Open a new terminal after installing.
 | Next / previous logo | `logo-next`, `logo-prev` |
 | Look through all logos | `logo-browse` (Enter = next, `d` = remove, `q` = quit) |
 | Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
-| Remove the logo on screen | `logo-drop` (logo and photo go to the Trash) |
-| Undo the last removal | `logo-undo` |
+| Remove a logo from the terminal only (its wallpaper stays) | `logo-drop [NAME]` (default: the logo shown last) |
+| Remove from the terminal and the desktop | `drop-both [NAME]` |
+| Undo the last removal (any kind) | `logo-undo` |
 | Bring back any removed logo | `logo-restore NAME` (`logo-restore` alone lists them) |
 | Convert a photo by hand | `logo-convert photo.jpg` |
 | Desktop wallpapers of the logos | automatic, in `~/Pictures/logo-wallpapers` (see below) |
@@ -88,8 +89,11 @@ Terminal logos use the `logo-*` commands; the desktop uses `wall` and a word.
 | How often | `wall every 30m` (m, h, d) |
 | Keep this one / change again | `wall pause` / `wall resume` |
 | Order | `wall order random` / `wall order name` |
+| Remove a wallpaper only (the terminal logo stays) | `wall drop [NAME]` (default: the one on screen) |
+| Bring a wallpaper back | `wall restore NAME` |
 
-Tab completes the words and the picture names. `wall` replaces Plasma's own
+Tab completes the words and the picture names. Removed files go to the Trash; the
+photo is kept while the terminal or the desktop still uses it. `wall` replaces Plasma's own
 slideshow while it is on, and `wall off` puts back whatever you had before.
 
 ## How it works

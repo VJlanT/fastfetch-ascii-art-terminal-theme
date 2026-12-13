@@ -45,6 +45,9 @@ cleanup(){
   rmdir "$FAILED" 2>/dev/null
   # the wallpaper watcher may still be drawing a test logo: let it finish, then tidy
   sleep 2; rm -f ~/Pictures/logo-wallpapers/zz-t-*
+  python3 -c 'import json,os,sys; p=os.path.expanduser("~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json")
+if os.path.exists(p):
+    d=json.load(open(p)); d={k:{n:t for n,t in v.items() if not n.startswith("zz-t-")} for k,v in d.items()}; json.dump(d,open(p,"w"),indent=1,sort_keys=True)' 
   for i in "$TRASH"/info/zz-t-*.trashinfo; do [ -e "$i" ] || continue; b=$(basename "$i" .trashinfo); rm -f "$TRASH/files/$b" "$i"; done
 }
 restore_state(){
@@ -372,26 +375,50 @@ out=$(ffish "logo-browse --since tomorrow" 2>&1 </dev/null); rc=$?
 ffish "logo-browse --help" </dev/null | grep -q -- '--since 2h' && ok "logo-browse --help explains the flags" || bad "logo-browse --help" "no usage text"
 rm -f "$OUT"/zz-t-age-*.txt
 
-echo "== drop, undo, restore"
+echo "== drop: terminal only, desktop only, both; undo, restore"
+PICS=~/Pictures/logo-wallpapers
+DESKJ=~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json
 cp "$COLOURED_LOGO" "$OUT/zz-t-a.txt"; cp "$SQUARE" "$DONE/zz-t-a.jpg"; cp "$SQUARE" "$DONE/zz-t-a-1.jpg"
 cp "$SQUARE" "$DONE/zz-t-ab.jpg"   # similar name, must not be touched
-ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
-[ ! -e "$OUT/zz-t-a.txt" ] && [ ! -e "$DONE/zz-t-a.jpg" ] && [ ! -e "$DONE/zz-t-a-1.jpg" ] && [ -e "$DONE/zz-t-ab.jpg" ] \
-  && ok "logo-drop removes logo + photos, leaves similar names" || bad "logo-drop" "wrong files removed"
-[ "$(ls "$TRASH/info" | grep -c '^zz-t-a\(-1\)\?\.\(txt\|jpg\)\.trashinfo$')" = 3 ] && ok "dropped files are in the Trash" || bad "drop to Trash" "not 3 Trash entries"
+logo-wallpapers >/dev/null
+has(){ for f in "$@"; do [ -e "$f" ] || return 1; done; }
+hasnt(){ for f in "$@"; do [ ! -e "$f" ] || return 1; done; }
+A=("$OUT/zz-t-a.txt"); P=("$DONE/zz-t-a.jpg" "$DONE/zz-t-a-1.jpg"); W=("$PICS/zz-t-a.png")
 
+ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
+hasnt "${A[@]}" && has "${P[@]}" "${W[@]}" "$DONE/zz-t-ab.jpg" \
+  && ok "logo-drop: terminal logo gone, wallpaper and photo stay" || bad "logo-drop" "wrong files"
+logo-wallpapers >/dev/null; has "${W[@]}" && ok "the wallpaper of a dropped logo survives later updates" || bad "desktop-only" "wallpaper removed"
 logo-undo >/dev/null
-[ -e "$OUT/zz-t-a.txt" ] && [ -e "$DONE/zz-t-a.jpg" ] && [ -e "$DONE/zz-t-a-1.jpg" ] && cmp -s "$OUT/zz-t-a.txt" "$COLOURED_LOGO" \
-  && ok "logo-undo restores logo + photos" || bad "logo-undo" "files not back"
+has "${A[@]}" "${P[@]}" "${W[@]}" && cmp -s "$OUT/zz-t-a.txt" "$COLOURED_LOGO" && ! grep -q zz-t-a "$DESKJ" \
+  && ok "logo-undo brings the logo back" || bad "undo logo-drop" "not back"
 logo-undo >/dev/null 2>&1; [ $? -ne 0 ] && ok "second logo-undo has nothing to do" || bad "second undo" "returned success"
 
+ffish "wall drop zz-t-a" >/dev/null
+has "${A[@]}" "${P[@]}" && hasnt "${W[@]}" && ok "wall drop: wallpaper gone, terminal logo and photo stay" || bad "wall drop" "wrong files"
+logo-wallpapers --all >/dev/null; hasnt "${W[@]}" && ok "a dropped wallpaper is not drawn again" || bad "wall drop" "redrawn"
+logo-undo >/dev/null; has "${W[@]}" && ok "logo-undo brings the wallpaper back" || bad "undo wall drop" "not back"
+
+ffish "drop-both zz-t-a" >/dev/null
+hasnt "${A[@]}" "${P[@]}" "${W[@]}" && has "$DONE/zz-t-ab.jpg" && ok "drop-both: logo, wallpaper and photos gone, similar names kept" || bad "drop-both" "wrong files"
+[ "$(ls "$TRASH/info" | grep -c '^zz-t-a\(-1\)\?\.\(txt\|jpg\)\.trashinfo$')" = 3 ] && ok "dropped files are in the Trash" || bad "drop to Trash" "not 3 Trash entries"
+logo-undo >/dev/null; has "${A[@]}" "${P[@]}" "${W[@]}" && ok "logo-undo after drop-both brings everything back" || bad "undo drop-both" "not back"
+
+ffish "logo-drop zz-t-a" >/dev/null; ffish "wall drop zz-t-a" >/dev/null
+hasnt "${A[@]}" "${P[@]}" "${W[@]}" && ok "dropped from one side, then the other: the photo goes too" || bad "drop one then other" "photo kept"
+ffish "wall restore zz-t-a" >/dev/null
+has "${P[@]}" "${W[@]}" && hasnt "${A[@]}" && ok "wall restore: wallpaper back, terminal logo not" || bad "wall restore" "wrong files"
+logo-restore zz-t-a >/dev/null
+has "${A[@]}" "${P[@]}" "${W[@]}" && ! grep -q zz-t-a "$DESKJ" && ok "logo-restore: the terminal logo is back too" || bad "logo-restore after wall restore" "wrong files"
+ffish "logo-drop zz-t-nosuch" >/dev/null 2>&1; [ $? -ne 0 ] && ok "dropping an unknown name fails cleanly" || bad "drop unknown" "returned success"
+
 cp "$COLOURED_LOGO" "$OUT/zz-t-b.txt"; cp "$SQUARE" "$DONE/zz-t-b.jpg"
-ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
-ffish "logo-drop $OUT/zz-t-b.txt" >/dev/null       # undo would now only bring back b
+ffish "drop-both zz-t-a" >/dev/null
+ffish "drop-both zz-t-b" >/dev/null       # undo would now only bring back b
 logo-restore | grep -q '^zz-t-a ' && ok "logo-restore lists dropped logos" || bad "restore list" "zz-t-a not listed"
 logo-restore zz-t-a >/dev/null
-[ -e "$OUT/zz-t-a.txt" ] && [ -e "$DONE/zz-t-a.jpg" ] && [ -e "$DONE/zz-t-a-1.jpg" ] && [ ! -e "$OUT/zz-t-b.txt" ] \
-  && ok "logo-restore brings back an older drop by name" || bad "logo-restore" "files not back"
+has "${A[@]}" "${P[@]}" "${W[@]}" && hasnt "$OUT/zz-t-b.txt" \
+  && ok "logo-restore brings back an older drop by name, wallpaper included" || bad "logo-restore" "files not back"
 logo-restore zz-t-nosuch >/dev/null 2>&1; [ $? -ne 0 ] && ok "logo-restore unknown name fails cleanly" || bad "restore unknown" "returned success"
 
 echo

@@ -1,5 +1,5 @@
 # Tab completion for wall (desktop wallpaper slideshow)
-set -l cmds on off next prev set shell name list every pause resume order help
+set -l cmds on off next prev set shell name list every pause resume order drop restore help
 complete -c wall -f
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a on     -d 'start the slideshow'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a off    -d 'stop, put back your wallpaper'
@@ -13,7 +13,9 @@ complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a every  -d 'how of
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a pause  -d 'keep this picture'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a resume -d 'change again'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a order  -d 'random or name order'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a drop    -d 'remove a wallpaper (logo stays)'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a restore -d 'bring a wallpaper back'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a help   -d 'all commands'
-complete -c wall -n "__fish_seen_subcommand_from set" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
+complete -c wall -n "__fish_seen_subcommand_from set drop" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
 complete -c wall -n "__fish_seen_subcommand_from order" -a "random name"
 complete -c wall -n "__fish_seen_subcommand_from every on" -a "1m 5m 10m 30m 1h 6h 1d"

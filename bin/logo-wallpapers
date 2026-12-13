@@ -21,6 +21,7 @@ Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_cols = 150         # columns when drawing from the photo
 """
 import importlib.machinery
+import json
 import os
 import re
 import sys
@@ -99,6 +100,8 @@ def art(name, logo):
             return lines
         except Exception:
             pass                                   # unreadable photo: use the logo
+    if logo is None:                               # desktop only and the photo failed
+        raise FileNotFoundError(name)
     return open(logo, encoding="utf-8", errors="replace").read().rstrip("\n").split("\n")
 
 
@@ -155,18 +158,33 @@ def render(lines, out):
     os.replace(tmp, out)            # the slideshow never sees a half-written picture
 
 
+DESK = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "desktop.json")
+
+
 def snapshot():
-    """Logo name -> (path, modification time), for the logos that exist right now."""
-    if not os.path.isdir(LOGO_DIR):
-        return {}
+    """Wallpaper name -> (logo path or None, modification time), for what should be on
+    the desktop right now: the logos, minus the wallpapers dropped with `wall drop`,
+    plus the wallpapers kept after their logo was dropped with `logo-drop`."""
     out = {}
-    for f in os.listdir(LOGO_DIR):
-        if f.endswith(".txt"):
-            p = os.path.join(LOGO_DIR, f)
-            try:
-                out[f[:-4]] = (p, os.path.getmtime(p))
-            except FileNotFoundError:          # removed while we were looking
-                pass
+    if os.path.isdir(LOGO_DIR):
+        for f in os.listdir(LOGO_DIR):
+            if f.endswith(".txt"):
+                p = os.path.join(LOGO_DIR, f)
+                try:
+                    out[f[:-4]] = (p, os.path.getmtime(p))
+                except FileNotFoundError:      # removed while we were looking
+                    pass
+    try:
+        with open(DESK, encoding="utf-8") as f:
+            desk = json.load(f)
+    except (OSError, ValueError):
+        desk = {}
+    for name, when in desk.get("hidden", {}).items():
+        if name in out and out[name][1] <= when:   # a newer photo shows again everywhere
+            del out[name]
+    for name in desk.get("only", {}):
+        if name not in out:
+            out[name] = (None, 0)
     return out
 
 
@@ -176,6 +194,8 @@ def sync(redo):
     for name, (logo, mtime) in sorted(logos.items()):
         out = os.path.join(OUT_DIR, name + ".png")
         photo = photo_for(name)
+        if logo is None and photo is None:     # desktop only, nothing to redraw it from
+            continue
         newest = max(mtime, os.path.getmtime(photo) if photo else 0)
         if not redo and os.path.exists(out) and os.path.getmtime(out) >= newest:
             continue

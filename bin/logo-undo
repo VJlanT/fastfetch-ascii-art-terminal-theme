@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Restore the logo and photo removed by the last `logo-drop`, from the Trash.
+"""Undo the last logo-drop, wall drop or drop-both: files back from the Trash, and
+the desktop wallpapers as they were.
 
 logo-drop records the removed paths in ~/.cache/logo-last-drop. For each one,
 this finds the newest Trash entry whose original path matches, moves it back,
 and removes its .trashinfo record.
 """
+import json
 import os
+import subprocess
 import sys
 import urllib.parse
 
@@ -46,7 +49,13 @@ def main():
         print("Nothing to restore: no logo has been dropped yet.")
         return 1
     with open(LAST, encoding="utf-8") as f:
-        paths = [line.rstrip("\n") for line in f if line.strip()]
+        text = f.read()
+    desk = None
+    if text.startswith("{"):                    # written by art-drop
+        record = json.loads(text)
+        paths, desk = record["trashed"], record["desk"]
+    else:                                       # older format: one path per line
+        paths = [line for line in text.split("\n") if line.strip()]
 
     restored, problems = 0, 0
     for original in paths:
@@ -71,6 +80,14 @@ def main():
         print(f"restored {name}")
         restored += 1
 
+    if desk is not None:
+        path = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "desktop.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(desk, f, indent=1, sort_keys=True)
+        print("desktop wallpapers as before")
+    here = os.path.dirname(os.path.realpath(__file__))
+    subprocess.run([os.path.join(here, "logo-wallpapers")], stdout=subprocess.DEVNULL)
     if problems == 0:
         os.remove(LAST)
     print(f"{restored} restored" + (f", {problems} could not be restored" if problems else ""))
