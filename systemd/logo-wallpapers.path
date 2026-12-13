@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the fastfetch logos and keep ~/Pictures/logo-wallpapers in step
+
+[Path]
+PathChanged=%h/.config/fastfetch/logos
+MakeDirectory=yes
+Unit=logo-wallpapers.service
+
+[Install]
+WantedBy=default.target

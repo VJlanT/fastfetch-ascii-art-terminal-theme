@@ -1,0 +1,8 @@
+[Unit]
+# many files can change at once (a batch of photos): never stop restarting
+StartLimitIntervalSec=0
+Description=Draw the fastfetch logos as wallpapers in ~/Pictures/logo-wallpapers
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/logo-wallpapers

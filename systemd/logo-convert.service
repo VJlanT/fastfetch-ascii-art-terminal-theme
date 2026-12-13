@@ -1,4 +1,6 @@
 [Unit]
+# many files can change at once (a batch of photos): never stop restarting
+StartLimitIntervalSec=0
 Description=Convert photos in ~/Pictures/logos-in into fastfetch logos
 
 [Service]

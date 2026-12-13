@@ -48,10 +48,27 @@ Open a new terminal after installing.
 | Undo the last removal | `logo-undo` |
 | Bring back any removed logo | `logo-restore NAME` (`logo-restore` alone lists them) |
 | Convert a photo by hand | `logo-convert photo.jpg` |
+| Desktop wallpapers of the logos | automatic, in `~/Pictures/logo-wallpapers` (see below) |
 | Fix logos that are too tall or have empty borders | `logo-convert --refit --dry-run` to see, `logo-convert --refit` to do it |
 
 Photos that cannot be read go to `~/Pictures/logos-in/failed`.
 Watcher log: `journalctl --user -u logo-convert.service`.
+
+## Desktop wallpapers
+
+Every logo is also drawn as a 1920x1080 picture, coloured ASCII art on black, in
+`~/Pictures/logo-wallpapers`. The folder follows the logos by itself: new logos get a
+picture, removed logos lose theirs. To use them as a changing wallpaper in KDE Plasma:
+right-click the desktop, **Desktop and Wallpaper**, **Wallpaper type: Slideshow**,
+**Add Folder** `~/Pictures/logo-wallpapers`, pick the interval and random order.
+
+Size, font and how much of the screen the art covers, in `~/.config/logo-convert.conf`:
+```
+wallpaper_size = 2560x1440
+wallpaper_font = CaskaydiaMono Nerd Font Mono
+wallpaper_fill = 0.85
+```
+then run `logo-wallpapers --all` to redraw them. Needs pycairo (`python-cairo` on Arch).
 
 ## How it works
 

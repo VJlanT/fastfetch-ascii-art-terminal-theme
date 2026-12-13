@@ -121,6 +121,13 @@ if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload
   systemctl --user enable --now logo-convert.path >/dev/null 2>&1
   systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
+  if python3 -c 'import cairo' 2>/dev/null; then
+    systemctl --user enable --now logo-wallpapers.path >/dev/null 2>&1
+    systemctl --user start logo-wallpapers.service >/dev/null 2>&1 || true
+    systemctl --user is-active --quiet logo-wallpapers.path && say "wallpapers kept in ~/Pictures/logo-wallpapers" || say "WARNING: wallpaper watcher did not start"
+  else
+    say "wallpapers skipped: needs pycairo (Arch: sudo pacman -S python-cairo), then run ./install.sh again"
+  fi
 else
   say "skipped (convert photos by hand with: logo-convert photo.jpg)"
 fi

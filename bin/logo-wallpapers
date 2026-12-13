@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Turn every logo in ~/.config/fastfetch/logos into a wallpaper: the coloured ASCII
+art on a black background, centred, in a monospace font, saved as
+~/Pictures/logo-wallpapers/<name>.png. Point the Plasma slideshow at that folder.
+
+The folder is kept in step with the logos: new or changed logos get a new picture,
+pictures of removed logos are deleted. Run automatically by logo-wallpapers.path.
+
+  logo-wallpapers           update the folder (only what changed)
+  logo-wallpapers --all     redraw every picture
+
+Settings in ~/.config/logo-convert.conf (all optional):
+    wallpaper_size = 1920x1080
+    wallpaper_font = CaskaydiaMono Nerd Font Mono
+    wallpaper_fill = 0.85        # how much of the screen the art may cover
+"""
+import os
+import re
+import sys
+
+try:
+    import cairo
+except ImportError:
+    sys.exit("logo-wallpapers needs pycairo (Arch: sudo pacman -S python-cairo)")
+
+HOME = os.path.expanduser("~")
+LOGO_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
+OUT_DIR = os.path.join(HOME, "Pictures", "logo-wallpapers")
+CONF = os.path.join(HOME, ".config", "logo-convert.conf")
+SIZE = (1920, 1080)
+FONT = "CaskaydiaMono Nerd Font Mono"
+FILL = 0.85
+PLAIN = (1.0, 1.0, 1.0)        # characters without a colour code (plain text logos)
+SGR = re.compile(r"\x1b\[([0-9;]*)m")
+
+
+def load_settings():
+    global SIZE, FONT, FILL
+    if not os.path.isfile(CONF):
+        return
+    for line in open(CONF, encoding="utf-8"):
+        line = line.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = (x.strip() for x in line.split("=", 1))
+        key = key.lower()
+        if key == "wallpaper_size" and re.fullmatch(r"\d{3,5}x\d{3,5}", value):
+            SIZE = tuple(int(v) for v in value.split("x"))
+        elif key == "wallpaper_font" and value:
+            FONT = value
+        elif key == "wallpaper_fill":
+            try:
+                FILL = min(1.0, max(0.2, float(value)))
+            except ValueError:
+                pass
+
+
+def parse(path):
+    """The logo as rows of (character, (r, g, b)) cells, colours from 0 to 1."""
+    rows = []
+    for line in open(path, encoding="utf-8", errors="replace").read().rstrip("\n").split("\n"):
+        colour, cells, pos = PLAIN, [], 0
+        for m in SGR.finditer(line):
+            for ch in line[pos:m.start()]:
+                cells.append((ch, colour))
+            codes = m.group(1).split(";") if m.group(1) else ["0"]
+            if codes[:2] == ["38", "2"] and len(codes) >= 5:
+                colour = tuple(int(c) / 255 for c in codes[2:5])
+            elif codes == ["0"] or codes == [""]:
+                colour = PLAIN
+            pos = m.end()
+        for ch in line[pos:]:
+            cells.append((ch, colour))
+        rows.append(cells)
+    while rows and not any(ch.strip() for ch, _ in rows[-1]):
+        rows.pop()
+    return rows
+
+
+def render(logo, out):
+    rows = parse(logo)
+    w, h = SIZE
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(0, 0, 0)
+    cr.paint()
+    if rows:
+        cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(100)
+        advance = cr.text_extents("M").x_advance          # one character cell, at size 100
+        line_h = cr.font_extents()[2]                      # line height, at size 100
+        cols = max(len(r) for r in rows)
+        size = 100 * min(w * FILL / (cols * advance), h * FILL / (len(rows) * line_h))
+        cr.set_font_size(size)
+        advance = cr.text_extents("M").x_advance
+        ascent, _, line_h = cr.font_extents()[:3]
+        x0 = (w - cols * advance) / 2
+        y0 = (h - len(rows) * line_h) / 2 + ascent
+        for y, cells in enumerate(rows):
+            for x, (ch, colour) in enumerate(cells):
+                if ch == " ":
+                    continue
+                cr.set_source_rgb(*colour)
+                cr.move_to(x0 + x * advance, y0 + y * line_h)
+                cr.show_text(ch)
+    tmp = out + ".tmp.png"
+    surface.write_to_png(tmp)
+    os.replace(tmp, out)            # the slideshow never sees a half-written picture
+
+
+def snapshot():
+    """Logo name -> (path, modification time), for the logos that exist right now."""
+    if not os.path.isdir(LOGO_DIR):
+        return {}
+    out = {}
+    for f in os.listdir(LOGO_DIR):
+        if f.endswith(".txt"):
+            p = os.path.join(LOGO_DIR, f)
+            try:
+                out[f[:-4]] = (p, os.path.getmtime(p))
+            except FileNotFoundError:          # removed while we were looking
+                pass
+    return out
+
+
+def sync(redo):
+    logos = snapshot()
+    made = removed = 0
+    for name, (logo, mtime) in sorted(logos.items()):
+        out = os.path.join(OUT_DIR, name + ".png")
+        if not redo and os.path.exists(out) and os.path.getmtime(out) >= mtime:
+            continue
+        try:
+            render(logo, out)
+            made += 1
+        except FileNotFoundError:              # logo removed while drawing
+            pass
+    for f in os.listdir(OUT_DIR):
+        if f.endswith(".png") and f[:-4] not in logos:
+            os.remove(os.path.join(OUT_DIR, f))
+            removed += 1
+    return logos, made, removed
+
+
+def main():
+    load_settings()
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print(__doc__)
+        return
+    os.makedirs(OUT_DIR, exist_ok=True)
+    redo = "--all" in sys.argv[1:]
+    made = removed = 0
+    # logos can change while this runs, and the watcher does not start a second run
+    # meanwhile: go again until nothing changed during a pass
+    for _ in range(20):
+        logos, m, r = sync(redo)
+        made, removed, redo = made + m, removed + r, False
+        if snapshot() == logos:
+            break
+    print(f"{made} wallpapers drawn, {removed} removed, {len(logos)} in {OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()

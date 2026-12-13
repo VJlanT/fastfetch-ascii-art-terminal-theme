@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Remove fastfetch-ascii-art-terminal-theme. Your logos (~/.config/fastfetch/logos), photos
 # (~/Pictures/logos-in) and the backups made by install.sh
-# (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept.
+# (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept, and so is
+# ~/Pictures/logo-wallpapers.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 say() { printf '%s\n' "$*"; }
@@ -14,7 +15,7 @@ remove() {  # remove TARGET if it is our link, or an unchanged copy of SOURCE
 }
 
 if systemctl --user show-environment >/dev/null 2>&1; then
-  systemctl --user disable --now logo-convert.path >/dev/null 2>&1 || true
+  systemctl --user disable --now logo-convert.path logo-wallpapers.path >/dev/null 2>&1 || true
   for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
   systemctl --user daemon-reload || true
 fi

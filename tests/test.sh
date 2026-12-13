@@ -41,8 +41,10 @@ for s in fastfetch-logo-index fastfetch-logo-current-name logo-last-drop; do
   [ -f ~/.cache/$s ] && cp ~/.cache/$s "$SAVE/$s"
 done
 cleanup(){
-  rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-*
+  rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-* ~/Pictures/logo-wallpapers/zz-t-*
   rmdir "$FAILED" 2>/dev/null
+  # the wallpaper watcher may still be drawing a test logo: let it finish, then tidy
+  sleep 2; rm -f ~/Pictures/logo-wallpapers/zz-t-*
   for i in "$TRASH"/info/zz-t-*.trashinfo; do [ -e "$i" ] || continue; b=$(basename "$i" .trashinfo); rm -f "$TRASH/files/$b" "$i"; done
 }
 restore_state(){
@@ -152,6 +154,41 @@ echo "== fitting: empty borders and tall photos"
 while read -r line; do
   case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
 done < <(python3 -I "$HERE/fitting.py" "$FIX" "$SQUARE" 2>&1)
+
+echo "== wallpapers"
+WP=~/Pictures/logo-wallpapers
+if python3 -c 'import cairo' 2>/dev/null; then
+  python3 -I - "$COLOURED_LOGO" "$FIX/wall.png" <<'EOF' && ok "wallpaper: 1920x1080, black background, art centred in the logo's own colours" || bad "wallpaper picture" "see above"
+import importlib.machinery, os, re, struct, subprocess, sys
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m.render(sys.argv[1], sys.argv[2])
+raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", sys.argv[2], "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+w, h = 1920, 1080
+assert len(raw) == w * h * 3, f"size {len(raw)}"
+px = lambda x, y: tuple(raw[(y * w + x) * 3:(y * w + x) * 3 + 3])
+assert all(px(x, y) == (0, 0, 0) for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (5, h // 2))), "corners not black"
+logo = {tuple(int(v) for v in c) for c in re.findall(r"38;2;(\d+);(\d+);(\d+)m", open(sys.argv[1]).read())}
+# every lit pixel must be a logo colour, or one fading into black at a smooth glyph edge
+def from_logo(c):
+    for L in logo:
+        k = max(c) / max(L) if max(L) else 0
+        if k <= 1.01 and all(abs(c[i] - k * L[i]) <= 3 for i in range(3)):
+            return True
+    return False
+lit = [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3 * 13) if max(raw[i:i + 3]) > 0]
+bad = [c for c in lit if not from_logo(c)]
+assert lit and not bad, f"{len(bad)} of {len(lit)} pixels use colours that are not in the logo, e.g. {bad[:3]}"
+xs = [i // 3 % w for i in range(0, len(raw), 3 * 11) if max(raw[i:i + 3]) > 40]
+assert xs and abs((min(xs) + max(xs)) / 2 - w / 2) < w * 0.05, "art not centred"
+EOF
+  printf '\e[38;2;200;30;30m$$$$\e[0m\n' > "$OUT/zz-t-wall.txt"
+  waitfor "[ -f $WP/zz-t-wall.png ]" 20 && ok "wallpaper drawn automatically for a new logo" || bad "wallpaper sync" "no picture for a new logo"
+  rm -f "$OUT/zz-t-wall.txt"
+  waitfor "[ ! -e $WP/zz-t-wall.png ]" 20 && ok "wallpaper removed automatically with its logo" || bad "wallpaper sync" "picture left after the logo was removed"
+  [ "$(ls $WP/*.png 2>/dev/null | grep -v '/zz-t-' | wc -l)" = "$(ls $OUT/*.txt | grep -v '/zz-t-' | wc -l)" ] && ok "one wallpaper per logo" || bad "wallpaper count" "$(ls $WP | wc -l) pictures for $(ls $OUT/*.txt | wc -l) logos"
+else
+  echo "SKIP  wallpapers (pycairo not installed)"
+fi
 
 echo "== palette"
 pal=$(logo-palette "$COLOURED_LOGO")
