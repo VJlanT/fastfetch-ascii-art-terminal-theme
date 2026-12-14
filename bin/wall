@@ -19,6 +19,8 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall resume             start changing again
   wall order random       random order, every picture once before any repeats
   wall order name         alphabetical order
+  wall browse             look through the wallpapers in the terminal (see:
+                          wall browse --help; --desktop-only, --since, --last)
   wall drop [NAME]        remove a wallpaper (default: the one on screen); the
                           terminal logo stays (logo-drop: terminal only,
                           drop-both: both; logo-undo reverses the last one)
@@ -289,6 +291,9 @@ def main():
         st["order"], st["queue"] = rest[0], []
         save(st)
         print(f"wall: {rest[0]} order")
+    elif cmd == "browse":
+        here = os.path.dirname(os.path.realpath(__file__))
+        os.execv(os.path.join(here, "wall-browse"), ["wall browse", *rest])
     elif cmd in ("drop", "restore"):
         if cmd == "restore" and not rest:
             sys.exit("wall: which one? wall restore NAME")

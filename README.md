@@ -81,6 +81,7 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | How often | `wall every 30m` (m, h, d; at least 1m) |
 | Keep this one / change again | `wall pause` / `wall resume` |
 | Order | `wall order random` (each picture once before any repeats) / `wall order name` |
+| Look through the wallpapers in the terminal | `wall browse`: same keys as `logo-browse`, plus `r` = put it back in the terminal; `d` removes from the desktop only. `--desktop-only` shows only the wallpapers no longer in the terminal; `--since` and `--last` work as in `logo-browse` |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own

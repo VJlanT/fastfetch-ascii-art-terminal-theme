@@ -4,6 +4,7 @@ terminal logo (80 columns), on the right the desktop wallpaper (150 columns) as 
 whole screen, at its real proportions. Used by logo-browse (key c).
 
   logo-compare NAME            draw it in this terminal, sized to the window
+  logo-compare NAME --desktop  only the desktop wallpaper (also when there is no logo)
   logo-compare NAME --png OUT  write the picture to a file instead
   logo-compare --clear         remove the pictures drawn in the terminal
 
@@ -68,16 +69,18 @@ def panel_logo(name, height):
     return surface
 
 
-def picture(name, width=None, height=None):
-    """The side-by-side picture; fitted into width x height pixels when given."""
+def picture(name, width=None, height=None, desktop_only=False):
+    """The side-by-side picture (or the desktop alone); fitted into width x height
+    pixels when given."""
     lw.load_settings()
     sw, sh = lw.SIZE                                   # the desktop screen
     wall = os.path.join(lw.OUT_DIR, name + ".png")
     H = sh                                             # both panels this tall
-    left = panel_logo(name, H)
+    has_logo = os.path.isfile(os.path.join(LOGOS, name + ".txt"))
+    left = panel_logo(name, H) if has_logo and not desktop_only else None
     lw.load_settings()
     label_h, gap, pad = round(H * 0.06), round(H * 0.06), round(H * 0.02)
-    W = pad + left.get_width() + gap + sw + pad
+    W = pad + (left.get_width() + gap if left else 0) + sw + pad
     total_h = label_h + H + pad
     scale = min(width / W, height / total_h) if width and height else 1.0
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, max(1, round(W * scale)), max(1, round(total_h * scale)))
@@ -94,11 +97,13 @@ def picture(name, width=None, height=None):
         cr.show_text(text)
 
     x = pad
-    label(x, "terminal  80 columns")
-    cr.set_source_surface(left, x, label_h)
-    cr.paint()
-    x += left.get_width() + gap
-    label(x, "desktop  " + (f"{lw.COLS} columns" if lw.photo_for(name) else "same as terminal (no photo)"))
+    if left:
+        label(x, "terminal  80 columns")
+        cr.set_source_surface(left, x, label_h)
+        cr.paint()
+        x += left.get_width() + gap
+    label(x, "desktop  " + (f"{lw.COLS} columns" if lw.photo_for(name) else "same as terminal (no photo)")
+          + ("" if has_logo or desktop_only else "   (not in the terminal)"))
     if os.path.exists(wall):
         img = cairo.ImageSurface.create_from_png(wall)
         cr.save()
@@ -126,11 +131,11 @@ def clear():
         sys.stdout.flush()
 
 
-def show(name):
+def show(name, desktop_only=False):
     cols, rows, xp, yp = window()
     avail_rows = max(5, rows - 3)                     # room for the name and the keys below
     cw, ch = (xp / cols, yp / rows) if xp and yp else (9.0, 19.0)
-    surface = picture(name, int(cols * cw), int(avail_rows * ch))
+    surface = picture(name, int(cols * cw), int(avail_rows * ch), desktop_only)
     c = max(1, round(surface.get_width() / cw))
     r = max(1, round(surface.get_height() / ch))
     tmp = tempfile.mktemp(suffix=".png")
@@ -167,13 +172,16 @@ def main():
         return 0
     name = os.path.basename(args[0])
     name = name[:-4] if name.endswith((".txt", ".png")) else name
-    if not os.path.isfile(os.path.join(LOGOS, name + ".txt")):
-        print(f"logo-compare: no logo called {name}", file=sys.stderr)
+    desktop_only = "--desktop" in args
+    args = [a for a in args if a != "--desktop"]
+    if not os.path.isfile(os.path.join(LOGOS, name + ".txt")) \
+            and not os.path.isfile(os.path.join(lw.OUT_DIR, name + ".png")):
+        print(f"logo-compare: no logo or wallpaper called {name}", file=sys.stderr)
         return 1
     if len(args) >= 3 and args[1] == "--png":
-        picture(name).write_to_png(args[2])
+        picture(name, desktop_only=desktop_only).write_to_png(args[2])
         return 0
-    show(name)
+    show(name, desktop_only)
     return 0
 
 

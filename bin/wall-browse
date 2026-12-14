@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""wall browse - look through the desktop wallpapers inside the terminal (the
+counterpart of logo-browse, which goes through the terminal logos). It includes the
+wallpapers kept on the desktop after their terminal logo was removed.
+
+  wall browse                  every wallpaper, by name
+  wall browse --desktop-only   only the wallpapers that are not in the terminal
+  wall browse --since 2h       added in the last 2 hours, newest first
+              --since 30m / 3d / 2w / today / yesterday / 2026-12-01
+  wall browse --last 5         the 5 most recently added, newest first
+  (they can be combined)
+
+Keys: Enter or n = next, p = previous, c = compare with the terminal version (again
+to go back), w = put it on the desktop now, d = remove from the desktop, b = remove
+from both, r = put it back in the terminal, q = quit.
+"""
+import importlib.machinery
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+BIN = os.path.dirname(os.path.realpath(__file__))
+LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
+load = lambda name: importlib.machinery.SourceFileLoader(name.replace("-", "_"), os.path.join(BIN, name)).load_module()
+cmp = load("logo-compare")
+lw = cmp.lw
+
+
+def wallpapers():
+    lw.load_settings()
+    return sorted((n for n in lw.snapshot() if os.path.exists(os.path.join(lw.OUT_DIR, n + ".png"))), key=str.lower)
+
+
+def in_terminal(name):
+    return os.path.isfile(os.path.join(LOGOS, name + ".txt"))
+
+
+def added(name):
+    """When it was added: the photo entered done/ then (its ctime), else the logo's time."""
+    photo = lw.photo_for(name)
+    if photo:
+        return os.stat(photo).st_ctime
+    logo = os.path.join(LOGOS, name + ".txt")
+    return os.path.getmtime(logo if os.path.exists(logo) else os.path.join(lw.OUT_DIR, name + ".png"))
+
+
+def since(text):
+    now = time.time()
+    m = re.fullmatch(r"(\d+)\s*(m|min|h|d|w)", text.strip())
+    if m:
+        return now - int(m.group(1)) * {"m": 60, "min": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+    when = {"today": "today 00:00", "yesterday": "yesterday 00:00"}.get(text.strip().lower(), text)
+    r = subprocess.run(["date", "-d", when, "+%s"], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"wall browse: don't understand --since '{text}' (try 2h, 3d, yesterday, 2026-12-01)")
+    return int(r.stdout)
+
+
+def age(t):
+    s = time.time() - t
+    if s < 60: return "just now"
+    if s < 3600: return f"{int(s // 60)} min ago"
+    if s < 86400: return f"{int(s // 3600)} h ago"
+    if s < 604800: return f"{int(s // 86400)} days ago"
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def run(*cmd):
+    return subprocess.run([os.path.join(BIN, cmd[0]), *cmd[1:]]).returncode == 0
+
+
+def main():
+    args = sys.argv[1:]
+    if any(a in ("-h", "--help") for a in args):
+        print(__doc__.strip())
+        return 0
+    opts = {"since": None, "last": None, "only": False}
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--desktop-only", "-o"):
+            opts["only"] = True
+        elif a in ("--since", "-s", "--last", "-l") and i + 1 < len(args):
+            opts["since" if a in ("--since", "-s") else "last"] = args[i + 1]
+            i += 1
+        elif a.startswith(("--since=", "--last=")):
+            key, _, value = a[2:].partition("=")
+            opts[key] = value
+        else:
+            sys.exit(f"wall browse: unknown option '{a}' (see: wall browse --help)")
+        i += 1
+
+    names = wallpapers()
+    if opts["only"]:
+        names = [n for n in names if not in_terminal(n)]
+    timed = opts["since"] or opts["last"]
+    if timed:
+        names.sort(key=added, reverse=True)
+    if opts["since"]:
+        start = since(opts["since"])
+        names = [n for n in names if added(n) >= start]
+    if opts["last"]:
+        if not re.fullmatch(r"[1-9]\d*", opts["last"]):
+            sys.exit(f"wall browse: --last needs a number above 0, not '{opts['last']}'")
+        names = names[:int(opts["last"])]
+    if not names:
+        print("No wallpapers" + (" added in that time." if timed else " to show."))
+        return 1
+
+    k, compare = 0, False
+    try:
+        while 0 <= k < len(names):
+            name = names[k]
+            cmp.clear()
+            sys.stdout.write("\x1b[H\x1b[2J")
+            sys.stdout.flush()
+            cmp.show(name, desktop_only=not compare)
+            info = f"[{k + 1}/{len(names)}] {name}   terminal: {'yes' if in_terminal(name) else 'no'}"
+            if timed:
+                info += f"   added {age(added(name))}"
+            print(info)
+            try:
+                ans = input("Enter/n = next  p = previous  c = compare  w = on the desktop  d = remove from desktop"
+                            "  b = remove both  r = back in terminal  q = quit : ").strip().lower()
+            except EOFError:
+                break
+            if ans in ("", "n"):
+                k += 1
+            elif ans == "p":
+                if k > 0:
+                    k -= 1
+                else:
+                    print("This is the first one."); time.sleep(1)
+            elif ans == "c":
+                if in_terminal(name) or compare:
+                    compare = not compare
+                else:
+                    print(f"{name} is not in the terminal: nothing to compare with (r puts it back)."); time.sleep(1.5)
+            elif ans == "w":
+                st = subprocess.run([os.path.join(BIN, "wall"), "name"], capture_output=True, text=True).stdout.strip()
+                if st == "wall: off":
+                    run("wall", "on")
+                if run("wall", "set", name):
+                    print(f"On the desktop: {name} (wall pause keeps it there)")
+                time.sleep(1.5)
+            elif ans in ("d", "b"):
+                if run("art-drop", "desk" if ans == "d" else "both", name):
+                    del names[k]                # the next one moves into this place
+                time.sleep(1.5)
+            elif ans == "r":
+                if in_terminal(name):
+                    print(f"{name} is already in the terminal.")
+                else:
+                    run("logo-restore", name)
+                    print(f"{name} is back in the terminal" if in_terminal(name) else f"Could not bring {name} back.")
+                time.sleep(1.5)
+            elif ans == "q":
+                break
+            else:
+                print(f"Unknown key '{ans}'."); time.sleep(1)
+    finally:
+        cmp.clear()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

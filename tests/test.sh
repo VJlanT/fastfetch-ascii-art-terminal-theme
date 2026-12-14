@@ -416,6 +416,24 @@ got=$(seq3 'd\nq\n' 2)
 [ ! -e "$OUT/zz-t-br2.txt" ] && [ -e ~/Pictures/logo-wallpapers/zz-t-br2.png ] && [ "$got" = "[1/2] zz-t-br2 [1/1] zz-t-br1 " ] \
   && ok "logo-browse: d removes from the terminal only" || bad "logo-browse d" "got '$got'"
 ffish "wall drop zz-t-br2" >/dev/null 2>&1
+
+# wall browse: the same, for the wallpapers (including those no longer in the terminal)
+for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-wb$i.txt"; cp "$SQUARE" "$DONE/zz-t-wb$i.jpg"; sleep 0.1; done
+logo-wallpapers >/dev/null; ffish "logo-drop zz-t-wb1" >/dev/null
+wb(){ printf "$1" | wall browse $2 2>&1 | sed 's/\x1b_G[^\x1b]*\x1b\\//g; s/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -a -o '^\[[0-9]*/[0-9]*\] [^ ]*   terminal: [a-z]*' | tr '\n' ';'; }
+got=$(wb 'n\np\nq\n' "--last 3")
+[ "$got" = "[1/3] zz-t-wb3   terminal: yes;[2/3] zz-t-wb2   terminal: yes;[1/3] zz-t-wb3   terminal: yes;" ] \
+  && ok "wall browse: n = next, p = previous, newest first with --last" || bad "wall browse n/p" "got '$got'"
+got=$(wb 'q\n' "--desktop-only --last 3"); case "$got" in "[1/3] zz-t-wb1   terminal: no;") ok "wall browse --desktop-only: the wallpapers no longer in the terminal";; *) bad "wall browse --desktop-only" "got '$got'";; esac
+printf 'c\nq\n' | wall browse --desktop-only --last 1 2>&1 | grep -q 'nothing to compare' && ok "wall browse: c says when there is no terminal version" || bad "wall browse c" "no message"
+printf 'r\nq\n' | wall browse --desktop-only --last 1 >/dev/null 2>&1
+[ -e "$OUT/zz-t-wb1.txt" ] && ok "wall browse: r puts it back in the terminal" || bad "wall browse r" "logo not back"
+printf 'd\nq\n' | wall browse --last 3 >/dev/null 2>&1
+[ -e "$OUT/zz-t-wb3.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb3.png ] && ok "wall browse: d removes from the desktop only" || bad "wall browse d" "wrong files"
+printf 'b\nq\n' | wall browse --last 3 >/dev/null 2>&1
+[ ! -e "$OUT/zz-t-wb2.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb2.png ] && [ ! -e "$DONE/zz-t-wb2.jpg" ] && ok "wall browse: b removes from both" || bad "wall browse b" "wrong files"
+ffish "drop-both zz-t-wb1" >/dev/null 2>&1; ffish "drop-both zz-t-wb3" >/dev/null 2>&1
+rm -f "$OUT"/zz-t-wb*.txt "$DONE"/zz-t-wb*.jpg
 rm -f "$OUT"/zz-t-br*.txt "$DONE"/zz-t-br*.jpg; logo-wallpapers >/dev/null
 
 echo "== drop: terminal only, desktop only, both; undo, restore"
