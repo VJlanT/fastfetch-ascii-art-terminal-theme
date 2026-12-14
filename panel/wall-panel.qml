@@ -155,9 +155,17 @@ Window {
     }
     property var rows: []
     function buildRows() {
-        const s = info, r = [];
+        const s = info, r = [], t = s.test || {};
+        // tests: on top while they run, and the slideshow waits
+        if (t.on) {
+            r.push({kind: "head", text: "tests"});
+            r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: true});
+            r.push({kind: "test", key: "testpic", label: "test picture"});
+        }
         r.push({kind: "head", text: "picture"});
-        if (!s.on) {
+        if (t.on) {
+            r.push({kind: "act", key: "paused", label: "slideshow", text: "waiting for the tests"});
+        } else if (!s.on) {
             r.push({kind: "act", key: "start", label: "slideshow", text: "off · ⏎ start it"});
         } else {
             r.push({kind: "pic", key: "picture", label: "picture"});
@@ -165,11 +173,17 @@ Window {
             r.push({kind: "wall", key: "every", label: "every", type: "choice", choices: everyChoices, value: human(s.every)});
             r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
             r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
+            if (s.live) r.push({kind: "wall", key: "random", label: "random mix", type: "bool", value: !!s.random});
             r.push({kind: "act", key: "shell", label: "terminal's logo", text: "⏎ show it here"});
         }
         for (const sec of (s.fx || [])) {
-            r.push({kind: "head", text: sec.section.toLowerCase() + (s.live ? "" : "  (in live mode)")});
+            r.push({kind: "head", text: sec.section.toLowerCase() + (s.live && !t.on ? "" : "  (in live mode)")});
             for (const it of sec.items) r.push(Object.assign({kind: "fx"}, it));
+        }
+        if (!t.on) {
+            r.push({kind: "head", text: "tests"});
+            r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: false});
+            r.push({kind: "act", key: "testinfo", label: "", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
         }
         const keep = list.currentIndex;
         rows = r;
@@ -180,6 +194,7 @@ Window {
     // ---- drawing a line ----------------------------------------------------------------
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;"); }
     function span(t, c) { return "<font color=\"" + c + "\">" + esc(t) + "</font>"; }
+    function fit(t, n) { t = String(t); return t.length > n ? t.slice(0, n - 1) + "…" : t; }
     function pad(t, n) { t = String(t); return t.length >= n ? t.slice(0, n) : t + " ".repeat(n - t.length); }
     function swatch(hex) { return span("██", hex.charAt(0) === "#" ? hex : "#" + hex); }
     function bar(v, lo, hi, n) {
@@ -187,7 +202,7 @@ Window {
         return span("[", dim) + span("#".repeat(k), white) + span("·".repeat(n - k), dim) + span("]", dim);
     }
     function cyclePal(src) {
-        if (src === "picture") return info.pal || [];
+        if (src === "picture") return picPal();
         if (src === "custom") {
             const v = {};
             for (const sec of info.fx || []) for (const it of sec.items) v[it.key] = it.value;
@@ -196,7 +211,21 @@ Window {
         if (src === "tour") return [];
         return presets[src] || [];
     }
+    // the picture's colours as the wallpaper uses them (main or spread)
+    function picPal() {
+        let kind = "main";
+        for (const sec of info.fx || []) for (const it of sec.items) if (it.key === "Palette") kind = it.value;
+        return (kind === "spread" && info.far && info.far.length ? info.far : info.pal) || [];
+    }
     function valueText(r, sel) {
+        if (r.kind === "test") {
+            // the end of the name says the most (the size being tested)
+            const t = info.test || {}, n = (t.index + 1) + "/" + t.count + "  ";
+            const room = cols - 21 - n.length - 4, f = String(t.file || "");
+            const name = f.length > room ? "…" + f.slice(f.length - room + 1) : f;
+            return sel ? span("‹ ", accent) + span(n, grey) + span(name, white) + span(" ›", accent)
+                       : span(n, grey) + span(name, white);
+        }
         if (r.kind === "pic") {
             const n = info.current || "-";
             return sel ? span("‹ ", accent) + span(n, white) + span(" ›", accent) : span(n, white);
@@ -212,7 +241,7 @@ Window {
         }
         case "num": case "int": {
             const [lo, hi, step, unit] = r.range;
-            if (r.key === "Columns" && v === 0) return bar(150, lo, hi, 10) + span(" auto (150)", white);
+            if (r.key === "Columns" && v === 0) return bar(info.cols || 150, lo, hi, 10) + span(" auto (" + (info.cols || 150) + ", " + (info.format || "by format") + ")", white);
             const shown = r.type === "num" ? (step < 0.1 ? Number(v).toFixed(3).replace(/0+$/, "").replace(/\.$/, "") : Number(v).toFixed(1)) : String(v);
             return bar(v, lo, hi, 10) + span(" " + shown + unit, white);
         }
@@ -234,6 +263,7 @@ Window {
     function step(r, d) {
         if (!r) return;
         if (r.kind === "pic") { act([d > 0 ? "next" : "prev"]); return; }
+        if (r.kind === "test") { act(["test", d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "act") return;
         let v = r.value;
         if (r.type === "bool") v = !v;
@@ -244,7 +274,7 @@ Window {
             v = c[i];
         } else if (r.type === "num" || r.type === "int") {
             const [lo, hi, st] = r.range;
-            if (r.key === "Columns" && v === 0) v = 150;
+            if (r.key === "Columns" && v === 0) v = info.cols || 150;
             v = Math.min(hi, Math.max(lo, Math.round((v + d * st) / st) * st));
             v = r.type === "int" ? Math.round(v) : Number(v.toFixed(3));
         } else return;
@@ -261,6 +291,8 @@ Window {
         else if (r.key === "every") act(["every", v]);
         else if (r.key === "order") act(["order", v]);
         else if (r.key === "drawn") act(["live", v === "live" ? "on" : "off"]);
+        else if (r.key === "testmode") act(["test", v ? "on" : "off"]);
+        else if (r.key === "random") act(["random", v ? "on" : "off"]);
     }
     // a key held down changes a value many times: send only the last one
     property var pendingFx: ({})
@@ -277,6 +309,8 @@ Window {
     function activate(r) {
         if (!r) return;
         if (r.kind === "pic") { openPicker(); return; }
+        if (r.kind === "test") { step(r, 1); return; }
+        if (r.key === "paused" || r.key === "testinfo") return;
         if (r.key === "start") { act(["on"]); return; }
         if (r.key === "shell") { act(["shell"]); return; }
         if (r.type === "bool" || r.type === "choice") { step(r, 1); return; }
@@ -351,9 +385,10 @@ Window {
             else if (k === Qt.Key_Left || k === Qt.Key_H) step(r, -1);
             else if (k === Qt.Key_Right || k === Qt.Key_L) step(r, 1);
             else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) activate(r);
-            else if (k === Qt.Key_N) act(["next"]);
-            else if (k === Qt.Key_P) act(["prev"]);
-            else if (k === Qt.Key_Slash) openPicker();
+            else if (k === Qt.Key_R && info.random) act(["random", "now"]);
+            else if (k === Qt.Key_N) act(info.test && info.test.on ? ["test", "next"] : ["next"]);
+            else if (k === Qt.Key_P) act(info.test && info.test.on ? ["test", "prev"] : ["prev"]);
+            else if (k === Qt.Key_Slash && !(info.test && info.test.on)) openPicker();
             else if (k === Qt.Key_G && !(mods & Qt.ShiftModifier)) { list.currentIndex = 0; move(1); }
             else if (k === Qt.Key_G) { list.currentIndex = rows.length; move(-1); }
             else return false;
@@ -382,7 +417,8 @@ Window {
                 readonly property string spin: "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".charAt(Math.floor(spinT.t) % 10)
                 text: {
                     const left = "┌─[ wall ]";
-                    const st = win.info.on ? (win.info.live ? "live" : "still") + (win.info.paused ? " · paused" : " · " + win.human(win.info.every || 300)) : "off";
+                    const st = win.info.test && win.info.test.on ? "test " + (win.info.test.index + 1) + "/" + win.info.test.count
+                             : win.info.on ? (win.info.live ? "live" : "still") + (win.info.paused ? " · paused" : " · " + win.human(win.info.every || 300)) : "off";
                     const right = "[ " + st + " ]─┐";
                     return win.span(left, win.dim) + win.span("─".repeat(Math.max(1, win.cols - left.length - right.length - 2)), win.dim)
                          + (win.busy ? win.span(spin + " ", win.accent) : win.span("  ", win.dim)) + win.span(right, win.dim);
@@ -390,14 +426,21 @@ Window {
                 Timer { id: spinT; property real t: 0; interval: 80; repeat: true; running: win.busy > 0; onTriggered: t++ }
             }
             Line {
-                text: win.span("│ ", win.dim) + win.span(win.picking ? (win.matches[pickList.currentIndex] || "") : (win.info.current || "no picture"), win.white)
+                text: win.span("│ ", win.dim) + (win.info.test && win.info.test.on && !win.picking
+                      ? win.span("test ", win.accent) + win.span(win.info.test.file, win.white)
+                      : win.span(win.picking ? (win.matches[pickList.currentIndex] || "") : (win.info.current || "no picture"), win.white))
             }
             Item { width: 1; height: 6 }
 
             // the picture, small, in its own colours
+            Line {
+                visible: !!(win.info.test && win.info.test.on)
+                text: win.span("│ ", win.dim) + win.span("the test picture is on your desktop, full size", win.grey)
+            }
             Item {
+                visible: !(win.info.test && win.info.test.on)
                 width: parent.width
-                height: Math.min(270, prevCol.implicitHeight)
+                height: visible ? Math.min(270, prevCol.implicitHeight) : 0
                 clip: true
                 Column {
                     id: prevCol
@@ -416,8 +459,9 @@ Window {
             }
             Item { width: 1; height: 6 }
             Line {
+                visible: !(win.info.test && win.info.test.on)
                 text: {
-                    const p = win.picking ? (win.preview.pal || []) : (win.info.pal || []);
+                    const p = win.picking ? (win.preview.pal || []) : win.picPal();
                     return win.span("│ ", win.dim) + p.map(win.swatch).join(win.span(" ", win.dim)) + win.span("  " + p.join(" "), win.grey);
                 }
             }
@@ -516,6 +560,7 @@ Window {
                     ? win.span("type", win.white) + win.span(" filter   ", win.dim) + win.span("↑↓", win.white) + win.span(" move", win.dim)
                     : win.span("j/k", win.white) + win.span(" move   ", win.dim) + win.span("h/l", win.white) + win.span(" change   ", win.dim)
                       + win.span("⏎", win.white) + win.span(" toggle   ", win.dim) + win.span("/", win.white) + win.span(" pick", win.dim)
+                      + (win.info.random ? win.span("   r", win.white) + win.span(" mix", win.dim) : "")
             }
             Line {
                 text: win.picking

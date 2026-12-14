@@ -20,6 +20,7 @@
     <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>
     <entry name="ColourMode" type="String"><label>original, palette, mono, duo, white or boosted</label><default>original</default></entry>
     <entry name="ColourByHour" type="Bool"><label>The hour chooses the colour mode</label><default>false</default></entry>
+    <entry name="Palette" type="String"><label>main (the most used colours) or spread (the 3 farthest apart)</label><default>main</default></entry>
     <entry name="Cycle" type="Bool"><label>Palette cycling</label><default>true</default></entry>
     <entry name="CycleSource" type="String"><label>picture, a preset name, tour or custom</label><default>picture</default></entry>
     <entry name="CyclePeriod" type="Double"><label>Seconds per step</label><default>2.5</default></entry>

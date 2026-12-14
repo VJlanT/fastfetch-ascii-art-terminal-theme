@@ -17,6 +17,7 @@ Kirigami.FormLayout {
     property string cfg_Transition
     property string cfg_ColourMode
     property string cfg_CycleSource
+    property string cfg_Palette
     property alias cfg_TransitionColour: transColour.checked
     property alias cfg_Speed: speed.value
     property alias cfg_Columns: columns.value
@@ -72,7 +73,7 @@ Kirigami.FormLayout {
     RowLayout {
         Kirigami.FormData.label: "Columns:"
         QQC2.SpinBox { id: columns; from: 0; to: 400; stepSize: 10 }
-        QQC2.Label { text: columns.value === 0 ? "as the PNG (150)" : "same space, " + (columns.value < 150 ? "bigger" : "smaller") + " characters" }
+        QQC2.Label { text: columns.value === 0 ? "as the PNG (by format: 150 to 300)" : "same number for every picture, in the same space" }
     }
     QQC2.CheckBox { id: breathe; text: "Breathing: the resolution rises and falls" }
     RowLayout {
@@ -114,6 +115,13 @@ Kirigami.FormLayout {
                 {text: "Boosted (outside your rule)", value: "boosted"}]
         setting: root.cfg_ColourMode
         onPicked: v => root.cfg_ColourMode = v
+    }
+    Choice {
+        Kirigami.FormData.label: "The picture's colours:"
+        model: [{text: "Main (the most used)", value: "main"},
+                {text: "Spread (the 3 farthest apart)", value: "spread"}]
+        setting: root.cfg_Palette
+        onPicked: v => root.cfg_Palette = v
     }
     QQC2.CheckBox { id: byHour; text: "Colours by the hour (day original, dusk duotone, night monochrome)" }
     QQC2.CheckBox { id: cycle; text: "Palette cycling" }

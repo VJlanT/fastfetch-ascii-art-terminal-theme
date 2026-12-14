@@ -12,6 +12,7 @@ whole screen, at its real proportions. Used by logo-browse (key c).
 Konsole, kitty, WezTerm and Ghostty show pictures directly (kitty image protocol);
 other terminals get chafa if it is installed, else the picture opens in a viewer.
 """
+import json
 import base64
 import fcntl
 import importlib.machinery
@@ -70,6 +71,18 @@ def panel_logo(name, height):
     return surface
 
 
+def desktop_size(name):
+    """"200 columns, square": what the wallpaper was drawn with."""
+    try:
+        with open(os.path.join(lw.LIVE_DIR, name + ".json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return f"{d['cols']} columns, {d['format']}"
+    except (OSError, ValueError, KeyError):
+        used = {}
+        lw.art(name, os.path.join(LOGOS, name + ".txt"), used)
+        return f"{used['cols']} columns, {used['format']}"
+
+
 def picture(name, width=None, height=None, desktop_only=False):
     """The side-by-side picture (or the desktop alone); fitted into width x height
     pixels when given."""
@@ -103,7 +116,7 @@ def picture(name, width=None, height=None, desktop_only=False):
         cr.set_source_surface(left, x, label_h)
         cr.paint()
         x += left.get_width() + gap
-    label(x, "desktop  " + (f"{lw.COLS} columns" if lw.photo_for(name) else "same as terminal (no photo)")
+    label(x, "desktop  " + (desktop_size(name) if lw.photo_for(name) else "same as terminal (no photo)")
           + ("" if has_logo or desktop_only else "   (not in the terminal)"))
     if os.path.exists(wall):
         img = cairo.ImageSurface.create_from_png(wall)

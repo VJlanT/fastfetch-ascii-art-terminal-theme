@@ -5,8 +5,16 @@ art on a black background, centred, in a monospace font, saved as
 
 A screen has much more room than a terminal, so when the logo's photo is in
 ~/Pictures/logos-in/done the wallpaper is drawn again from the photo with more
-columns (150 by default: same characters, contrast and colours as the logo, just
-finer), with its empty borders removed. Logos without a photo use the logo itself.
+columns (same characters, contrast and colours as the logo, just finer), with its
+empty borders removed. Logos without a photo use the logo itself.
+
+How many columns depends on the picture's format (height / width, once its empty
+borders are removed): the wider the picture, the more the screen has room for, so
+the characters show without hiding the image:
+    wide       under 0.65   (16:9 and wider)   300 columns
+    landscape  0.65 - 0.9   (3:2, 4:3)         250
+    square     0.9 - 1.12                      200
+    portrait   1.12 and up  (4:5 up to phone)  150
 
 For the living wallpaper (wall live on), each wallpaper also gets its photo cropped
 the same way and a small description (palette, sizes) in
@@ -18,12 +26,17 @@ pictures of removed logos are deleted. Run automatically by logo-wallpapers.path
 
   logo-wallpapers           update the folder (only what changed)
   logo-wallpapers --all     redraw every picture
+  logo-wallpapers --formats the wallpapers by format, with their columns
 
 Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_size = 1920x1080
     wallpaper_font = CaskaydiaMono Nerd Font Mono
     wallpaper_fill = 0.85        # how much of the screen the art may cover
-    wallpaper_cols = 150         # columns when drawing from the photo
+    wallpaper_cols = auto        # by format (above), or one number for all
+    wallpaper_cols_wide = 300    # the columns of each format, when auto
+    wallpaper_cols_landscape = 250
+    wallpaper_cols_square = 200
+    wallpaper_cols_portrait = 150
 """
 import importlib.machinery
 import json
@@ -45,10 +58,13 @@ CONF = os.path.join(HOME, ".config", "logo-convert.conf")
 SIZE = (1920, 1080)
 FONT = "CaskaydiaMono Nerd Font Mono"
 FILL = 0.85
-COLS = 150
+COLS = None                    # None: by format (FORMATS); a number: the same for all
+BASE = 150                     # columns used to find the empty borders (same crop at any size)
+# format name, largest height / width, columns
+FORMATS = [["wide", 0.65, 300], ["landscape", 0.9, 250], ["square", 1.12, 200], ["portrait", float("inf"), 150]]
 DONE_DIR = os.path.join(HOME, "Pictures", "logos-in", "done")
 LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
-LIVE_VERSION = 2              # raise when the description changes: every one is redone
+LIVE_VERSION = 4              # raise when the description changes: every one is redone
 LIVE_MAX = 2048                # wider crops are scaled down for the living wallpaper
 PALETTE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "logo-palette")
 # the converter (same folder as this script) does the photo -> characters part
@@ -72,8 +88,12 @@ def load_settings():
             SIZE = tuple(int(v) for v in value.split("x"))
         elif key == "wallpaper_font" and value:
             FONT = value
-        elif key == "wallpaper_cols" and value.isdigit() and 20 <= int(value) <= 400:
-            COLS = int(value)
+        elif key == "wallpaper_cols":
+            COLS = int(value) if value.isdigit() and 20 <= int(value) <= 400 else None
+        elif key.startswith("wallpaper_cols_") and value.isdigit() and 20 <= int(value) <= 400:
+            for f in FORMATS:
+                if key == "wallpaper_cols_" + f[0]:
+                    f[2] = int(value)
         elif key == "wallpaper_fill":
             try:
                 FILL = min(1.0, max(0.2, float(value)))
@@ -92,26 +112,36 @@ def photo_for(name):
     return None
 
 
+def format_of(ratio):
+    """(format name, columns) for a picture of this height / width."""
+    for name, top, cols in FORMATS:
+        if ratio < top:
+            return name, (COLS or cols)
+    return FORMATS[-1][0], (COLS or FORMATS[-1][2])
+
+
 def art(name, logo, used=None):
-    """The lines to draw: from the photo at COLS columns (empty borders removed),
-    or the logo itself when there is no photo. `used`, a dict, receives the photo
-    and the part of it that was drawn."""
+    """The lines to draw: from the photo (empty borders removed), with the columns of
+    its format, or the logo itself when there is no photo. `used`, a dict, receives the
+    photo, the part of it that was drawn, its format and columns."""
     photo = photo_for(name)
     if photo:
         try:
             raw, w, h = convert.decode(photo)
-            lines, ink = convert.render(raw, w, (0, 0, w, h), COLS)
+            lines, ink = convert.render(raw, w, (0, 0, w, h), BASE)
             box = convert.content_box(ink)
             crop = (0, 0, w, h)
-            if box and box != (0, 0, COLS, len(ink)):
+            if box and box != (0, 0, BASE, len(ink)):
                 c0, r0, c1, r1 = box
                 rows = len(ink)
-                crop = (int(c0 * w / COLS), int(r0 * h / rows),
-                        max(int(c0 * w / COLS) + 1, round(c1 * w / COLS)),
+                crop = (int(c0 * w / BASE), int(r0 * h / rows),
+                        max(int(c0 * w / BASE) + 1, round(c1 * w / BASE)),
                         max(int(r0 * h / rows) + 1, round(r1 * h / rows)))
-                lines, _ = convert.render(raw, w, crop, COLS)
+            fmt, cols = format_of((crop[3] - crop[1]) / (crop[2] - crop[0]))
+            if crop != (0, 0, w, h) or cols != BASE:
+                lines, _ = convert.render(raw, w, crop, cols)
             if used is not None:
-                used.update(photo=photo, crop=crop)
+                used.update(photo=photo, crop=crop, format=fmt, cols=cols)
             return lines
         except Exception:
             pass                                   # unreadable photo: use the logo
@@ -179,15 +209,17 @@ def render(lines, out):
     os.replace(tmp, out)            # the slideshow never sees a half-written picture
 
 
-def palette(logo, lines):
-    """The 3 theme colours, as the prompt uses them: from the logo when there is one."""
+def palette(name, logo, lines, spread=False):
+    """The 3 theme colours, as the prompt uses them: from the logo when there is one.
+    spread: the 3 colours farthest apart instead."""
     tmp = None
     if logo is None:
         tmp = os.path.join(LIVE_DIR, ".palette.txt")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
     try:
-        out = subprocess.run([sys.executable, PALETTE, logo or tmp], capture_output=True, text=True).stdout.split()
+        args = ["--spread"] if spread else ["--as", name]
+        out = subprocess.run([sys.executable, PALETTE, *args, logo or tmp], capture_output=True, text=True).stdout.split()
     finally:
         if tmp:
             os.remove(tmp)
@@ -199,12 +231,12 @@ def write_live(name, logo, lines, used):
     os.makedirs(LIVE_DIR, exist_ok=True)
     cells = [c for row in parse(lines) for c in row if c[0] != " "]
     lums = sorted(255 * (.299 * r + .587 * g + .114 * b) for _, (r, g, b) in cells)
-    cols, rows = max((len(r) for r in parse(lines)), default=COLS), len(lines)
+    cols, rows = max((len(r) for r in parse(lines)), default=BASE), len(lines)
     x0, top, advance, line_h, _ = layout(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), cols, rows)
     data = {"v": LIVE_VERSION, "name": name, "cols": cols, "rows": rows,
             "size": list(SIZE), "area": [x0, top, cols * advance, rows * line_h],
             "font": FONT, "fill": FILL, "contrast": convert.CONTRAST, "brightness": convert.BRIGHTNESS,
-            "ramp": convert.RAMP, "pal": palette(logo, lines), "mid": lums[len(lums) // 2] if lums else 128,
+            "ramp": convert.RAMP, "pal": palette(name, logo, lines), "far": palette(name, logo, lines, spread=True), "mid": lums[len(lums) // 2] if lums else 128,
             "png": "file://" + urllib.parse.quote(os.path.join(OUT_DIR, name + ".png"))}
     image = os.path.join(LIVE_DIR, name + ".jpg")
     if used:
@@ -215,7 +247,8 @@ def write_live(name, logo, lines, used):
                         "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0}{scale}", "-q:v", "2", tmp], check=True)
         os.replace(tmp, image)
         bw, bh = convert.image_size(image)
-        data.update(photo="file://" + urllib.parse.quote(image), bw=bw, bh=bh, ratio=(y1 - y0) / (x1 - x0))
+        data.update(photo="file://" + urllib.parse.quote(image), bw=bw, bh=bh, ratio=(y1 - y0) / (x1 - x0),
+                    format=used.get("format"))
     elif os.path.exists(image):
         os.remove(image)
     tmp = os.path.join(LIVE_DIR, name + ".json.tmp")
@@ -298,10 +331,35 @@ def sync(redo):
     return logos, made, removed
 
 
+def formats():
+    """The wallpapers by format (from what the living wallpaper data recorded)."""
+    groups = {f[0]: [] for f in FORMATS}
+    other = []
+    for name in sorted(snapshot(), key=str.lower):
+        try:
+            with open(os.path.join(LIVE_DIR, name + ".json"), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        if "ratio" in d:
+            groups[format_of(d["ratio"])[0]].append(name)
+        else:
+            other.append(name)
+    for name, top, cols in FORMATS:
+        print(f"{name} ({COLS or cols} columns): {len(groups[name])}")
+        print("   " + ", ".join(groups[name]) if groups[name] else "   -")
+    if other:
+        print(f"no photo, drawn as the logo: {len(other)}")
+        print("   " + ", ".join(other))
+
+
 def main():
     load_settings()
     if any(a in ("-h", "--help") for a in sys.argv[1:]):
         print(__doc__)
+        return
+    if "--formats" in sys.argv[1:]:
+        formats()
         return
     os.makedirs(OUT_DIR, exist_ok=True)
     redo = "--all" in sys.argv[1:]

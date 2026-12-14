@@ -36,6 +36,8 @@ layout(std140, binding = 0) uniform buf {
     float glide; float oldMode; float oldCycleOn;
     vec4 oldA0; vec4 oldA1; vec4 oldA2;
     vec4 oldB0; vec4 oldB1; vec4 oldB2;
+    vec4 oldPalA0; vec4 oldPalA1; vec4 oldPalA2;     // the picture's colours before (main / spread)
+    vec4 oldPalB0; vec4 oldPalB1; vec4 oldPalB2;
     float csweep;
     // reactions
     float shimmer; float sweep; float sweepPeriod; float dim;
@@ -113,8 +115,14 @@ vec3 modeColourWith(float mode, float cycleOn, vec3 cy0, vec3 cy1, vec3 cy2,
         float br = l0 >= l1 && l0 >= l2 ? 0.0 : l1 >= l2 ? 1.0 : 2.0;
         k = luma(c) < mid ? dk : br;
     }
-    if (cycleOn > 0.5)
-        return palColour(mod(k + floor(time / cyclePeriod + idx / nglyph * 2.999), 3.0), cy0, cy1, cy2);
+    if (cycleOn > 0.5) {
+        // each colour holds, then glides into the next (no jump, even when two of
+        // the colours are close and the third is far)
+        float ph = time / cyclePeriod + idx / nglyph * 2.999;
+        float s = floor(ph);
+        float f = smoothstep(0.45, 1.0, fract(ph));
+        return mix(palColour(mod(k + s, 3.0), cy0, cy1, cy2), palColour(mod(k + s + 1.0, 3.0), cy0, cy1, cy2), f);
+    }
     return palColour(k, p0, p1, p2);
 }
 
@@ -122,13 +130,13 @@ vec3 modeColourWith(float mode, float cycleOn, vec3 cy0, vec3 cy1, vec3 cy2,
 vec3 colourA(vec3 c, float idx, vec2 p) {
     vec3 now = modeColourWith(mode, cycleOn, cycA0.rgb, cycA1.rgb, cycA2.rgb, c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
     if (glide >= 1.0) return now;
-    vec3 before = modeColourWith(oldMode, oldCycleOn, oldA0.rgb, oldA1.rgb, oldA2.rgb, c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
+    vec3 before = modeColourWith(oldMode, oldCycleOn, oldA0.rgb, oldA1.rgb, oldA2.rgb, c, idx, p, areaA, oldPalA0.rgb, oldPalA1.rgb, oldPalA2.rgb, midA);
     return mix(before, now, glide);
 }
 vec3 colourB(vec3 c, float idx, vec2 p) {
     vec3 now = modeColourWith(mode, cycleOn, cycB0.rgb, cycB1.rgb, cycB2.rgb, c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
     if (glide >= 1.0) return now;
-    vec3 before = modeColourWith(oldMode, oldCycleOn, oldB0.rgb, oldB1.rgb, oldB2.rgb, c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
+    vec3 before = modeColourWith(oldMode, oldCycleOn, oldB0.rgb, oldB1.rgb, oldB2.rgb, c, idx, p, areaB, oldPalB0.rgb, oldPalB1.rgb, oldPalB2.rgb, midB);
     return mix(before, now, glide);
 }
 

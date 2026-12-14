@@ -169,7 +169,9 @@ Item {
 
     // --- colours -----------------------------------------------------------------------
     function col(hex) { return Qt.color("#" + hex); }
-    function palOf(p, i) { return p && p.pal ? col(p.pal[i]) : Qt.color("white"); }
+    // the picture's 3 colours: its main ones, or the 3 farthest apart (Palette: spread)
+    function picPal(p, kind) { return p ? (kind === "spread" && p.far && p.far.length === 3 ? p.far : p.pal) : null; }
+    function palOf(p, i, kind) { const q = picPal(p, kind === undefined ? colourSettings.palette : kind); return q ? col(q[i]) : Qt.color("white"); }
     // the 3 colours a picture cycles through: its own, or the same chosen ones for all
     function cyclePalFor(p, s) {
         if (s.source === "custom") return s.custom.map(x => Qt.color(x));
@@ -178,10 +180,12 @@ Item {
             return presets[keys[Math.floor(t / (cyclePeriod * 3)) % keys.length]].map(col);
         }
         if (presets[s.source]) return presets[s.source].map(col);
-        return p && p.pal ? p.pal.map(col) : [Qt.color("white"), Qt.color("white"), Qt.color("white")];
+        const q = picPal(p, s.palette);
+        return q ? q.map(col) : [Qt.color("white"), Qt.color("white"), Qt.color("white")];
     }
     readonly property var colourSettings: ({
         mode: modes[colourMode] !== undefined ? modes[colourMode] : 0, cycle: cycle, source: cycleSource,
+        palette: String(c("Palette", "main")),
         custom: [String(c("Custom1", "#ff2bd6")), String(c("Custom2", "#22d3ee")), String(c("Custom3", "#ffd166"))]
     })
     readonly property var cycA: cyclePalFor(picA, colourSettings)
@@ -277,6 +281,12 @@ Item {
         property color oldB0: view.oldB[0]
         property color oldB1: view.oldB[1]
         property color oldB2: view.oldB[2]
+        property color oldPalA0: view.palOf(view.picA, 0, view.oldSettings.palette)
+        property color oldPalA1: view.palOf(view.picA, 1, view.oldSettings.palette)
+        property color oldPalA2: view.palOf(view.picA, 2, view.oldSettings.palette)
+        property color oldPalB0: view.palOf(view.picB, 0, view.oldSettings.palette)
+        property color oldPalB1: view.palOf(view.picB, 1, view.oldSettings.palette)
+        property color oldPalB2: view.palOf(view.picB, 2, view.oldSettings.palette)
         property real csweep: view.colourSweep ? 1 : 0
         property real shimmer: view.shimmer
         property real sweep: view.sweep ? 1 : 0

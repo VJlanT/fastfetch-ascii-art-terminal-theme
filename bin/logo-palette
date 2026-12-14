@@ -6,14 +6,38 @@ many characters use each colour. Similar shades are grouped together, colours
 too dark to read on a dark terminal are left out or brightened, and the three
 picked colours are kept visibly different from each other.
 Prints nothing if the logo has no colours.
+
+Some pictures have their colours in many shades (a pink panel drawn in twenty pinks)
+next to large greys or creams: counting shades then misses them. For those logos,
+colour families work better: greys, whites and creams are left out, the rest is
+grouped by hue, and the three biggest families give the colours.
+
+  logo-palette LOGO.txt        the 3 colours of a logo
+  logo-palette --hues NAME     colour families for this logo, or back to normal
+                               (saved in ~/.config/logo-convert.conf: palette_hues)
+  logo-palette --hues          the logos that use colour families
+  logo-palette --spread LOGO   the 3 colours of the logo that are farthest apart
+                               (each used by enough characters to be seen)
 """
+import colorsys
+import json
+import os
 import re
+import subprocess
 import sys
 
 BUCKET = 32          # group shades: 8 levels per channel
 MIN_DISTANCE = 70    # how different the picked colours must be (RGB distance)
 TOO_DARK = 30        # luminance below this is treated as background and ignored
 MIN_LUMA = 110       # picked colours are brightened up to at least this
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(HOME, ".config", "logo-convert.conf")
+LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
+LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
+HUE_SECTORS = 12     # colour families: 30 degrees of hue each
+MIN_SATURATION = 0.18  # below this a colour is a grey, a white or a cream: no family
+MIN_SECTOR_GAP = 2   # families at least 60 degrees apart
 
 CODE = re.compile(r"\x1b\[38;2;(\d+);(\d+);(\d+)m([^\x1b\s])")
 
@@ -42,9 +66,139 @@ def brighten(c):
     return tuple(out)
 
 
-def main(path):
+def hue_names():
+    """The logos set to colour families (palette_hues = A, B in the settings)."""
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            key, _, value = line.split("#", 1)[0].partition("=")
+            if key.strip().lower() == "palette_hues":
+                return [n.strip() for n in value.split(",") if n.strip()]
+    except OSError:
+        pass
+    return []
+
+
+def save_hue_names(names):
+    lines = open(CONF, encoding="utf-8").read().split("\n") if os.path.isfile(CONF) else []
+    new = "palette_hues = " + ", ".join(names) + "   # logos coloured by colour families (logo-palette --hues)"
+    for i, line in enumerate(lines):
+        if line.split("#", 1)[0].partition("=")[0].strip().lower() == "palette_hues":
+            if names:
+                lines[i] = new
+            else:
+                del lines[i]
+            break
+    else:
+        if names:
+            if lines and lines[-1] == "":
+                lines.insert(len(lines) - 1, new)
+            else:
+                lines.append(new)
+    with open(CONF, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) if lines and lines[-1] == "" else "\n".join(lines) + "\n")
+
+
+def by_hue(text):
+    """Up to 3 colours: the biggest hue families, greys left out."""
+    fam = {}
+    for m in CODE.finditer(text):
+        c = tuple(int(v) for v in m.groups()[:3])
+        if luma(c) < TOO_DARK:
+            continue
+        h, s, _ = colorsys.rgb_to_hsv(*(v / 255 for v in c))
+        if s < MIN_SATURATION:
+            continue
+        f = fam.setdefault(round(h * HUE_SECTORS) % HUE_SECTORS, [0, 0, 0, 0])
+        f[0] += 1
+        f[1] += c[0]
+        f[2] += c[1]
+        f[3] += c[2]
+    out = []
+    for k, f in sorted(fam.items(), key=lambda kv: kv[1][0], reverse=True):
+        gap = lambda j: min(abs(k - j), HUE_SECTORS - abs(k - j))
+        if all(gap(j) >= MIN_SECTOR_GAP for j, _ in out):
+            out.append((k, brighten((f[1] // f[0], f[2] // f[0], f[3] // f[0]))))
+        if len(out) == 3:
+            break
+    return [c for _, c in out]
+
+
+def apart(a, b):
+    """How different two colours look (red-mean weighted RGB distance)."""
+    rm = (a[0] + b[0]) / 2
+    dr, dg, db = (x - y for x, y in zip(a, b))
+    return ((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db) ** 0.5
+
+
+def spread(text):
+    """3 colours of the picture as far apart from each other as possible: the pair
+    farthest apart, then the colour farthest from both. Colours used by very few
+    characters (noise, edges) are not candidates."""
+    buckets = {}
+    total = 0
+    for m in CODE.finditer(text):
+        c = tuple(int(v) for v in m.groups()[:3])
+        if luma(c) < TOO_DARK:
+            continue
+        total += 1
+        b = buckets.setdefault(tuple(v // BUCKET for v in c), [0, 0, 0, 0])
+        b[0] += 1
+        b[1] += c[0]
+        b[2] += c[1]
+        b[3] += c[2]
+    if not buckets:
+        return []
+    least = max(3, total * 0.004)
+    cands = [(b[0], brighten((b[1] // b[0], b[2] // b[0], b[3] // b[0]))) for b in buckets.values() if b[0] >= least]
+    if not cands:
+        cands = [max(((b[0], brighten((b[1] // b[0], b[2] // b[0], b[3] // b[0]))) for b in buckets.values()))]
+    cands.sort(reverse=True)
+    cols = [c for _, c in cands[:120]]                       # the 120 most used are plenty
+    if len(cols) == 1:
+        return cols
+    a, b = max(((x, y) for i, x in enumerate(cols) for y in cols[i + 1:]), key=lambda xy: apart(*xy))
+    picked = [a, b]
+    rest = [c for c in cols if c not in picked]
+    if rest:
+        picked.append(max(rest, key=lambda c: min(apart(c, p) for p in picked)))
+    # the most used one first (the "main" colour of the duo and mono modes)
+    rank = {c: i for i, c in enumerate(cols)}
+    return sorted(picked, key=lambda c: rank[c])
+
+
+def toggle(name):
+    names = hue_names()
+    if not os.path.isfile(os.path.join(LOGOS, name + ".txt")):
+        sys.exit(f"logo-palette: no logo called {name}")
+    if name in names:
+        names.remove(name)
+        print(f"{name}: back to the usual colours")
+    else:
+        names.append(name)
+        print(f"{name}: colours by colour family")
+    save_hue_names(names)
+    # the living wallpaper keeps the colours with its picture: make it again
+    try:
+        os.remove(os.path.join(LIVE_DIR, name + ".json"))
+    except OSError:
+        pass
+    here = os.path.dirname(os.path.realpath(__file__))
+    subprocess.run([os.path.join(here, "logo-wallpapers")], stdout=subprocess.DEVNULL)
+    print("   " + "  ".join(subprocess.run([sys.executable, os.path.realpath(__file__), os.path.join(LOGOS, name + ".txt")],
+                                          capture_output=True, text=True).stdout.split()))
+    print("   new terminals use them (or: exec fish)")
+
+
+def main(path, name=None):
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
+    name = name or os.path.splitext(os.path.basename(path))[0]
+    if name in hue_names():
+        picked = by_hue(text)
+        if len(picked) == 3:
+            for c in picked:
+                print("%02x%02x%02x" % c)
+            return 0
 
     buckets = {}  # bucket key -> [count, sum r, sum g, sum b]
     for m in CODE.finditer(text):
@@ -84,7 +238,24 @@ def main(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("usage: logo-palette LOGO.txt", file=sys.stderr)
+    args = sys.argv[1:]
+    if args[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+    elif args[:1] == ["--spread"] and len(args) == 2:
+        picked = spread(open(args[1], encoding="utf-8", errors="replace").read())
+        while picked and len(picked) < 3:            # one colour only: lighter variants
+            picked.append(tuple(min(255, v + 50) for v in picked[-1]))
+        for c in picked:
+            print("%02x%02x%02x" % c)
+    elif args[:1] == ["--hues"]:
+        if len(args) == 2:
+            toggle(args[1])
+        else:
+            print("\n".join(hue_names()) or "no logo uses colour families (logo-palette --hues NAME)")
+    elif len(args) == 3 and args[0] == "--as":         # a file that is not named after its logo
+        sys.exit(main(args[2], args[1]))
+    elif len(args) == 1:
+        sys.exit(main(args[0]))
+    else:
+        print("usage: logo-palette LOGO.txt | --hues [NAME]", file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(sys.argv[1]))

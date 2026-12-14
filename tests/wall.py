@@ -21,7 +21,7 @@ names = ["Alpha", "Beta", "Gamma", "SmokinA", "SmokinB"]
 for n in names:
     open(f"{w.PICS}/{n}.png", "w").close()
 shown, desktop = [], {"saved": [{"screen": 0, "plugin": "org.kde.slideshow", "conf": {"SlideInterval": 300}}]}
-w.show = lambda name: shown.append(name)
+w.show = lambda name, settings=None: shown.append(name)
 w.read_wallpaper = lambda: desktop["saved"]
 w.write_wallpaper = lambda saved: desktop.__setitem__("restored", saved)
 fails = 0
@@ -119,8 +119,8 @@ for n in names:                                      # the tick test removed one
 run("live", "on")
 st = w.load()
 check(st["live"] and st["on"], "wall live on: living mode, slideshow started")
-w.show = lambda name: (shown.append(name), real_show.__globals__.update(
-    load=w.load, plasma=w.plasma, LIVE_DIR=w.LIVE_DIR, PICS=w.PICS), real_show(name))
+w.show = lambda name, settings=None: (shown.append(name), real_show.__globals__.update(
+    load=w.load, plasma=w.plasma, LIVE_DIR=w.LIVE_DIR, PICS=w.PICS), real_show(name, settings))
 scripts.clear()
 run("set", "Gamma")
 check(scripts and "fastfetch.livingascii" in scripts[-1] and "Gamma.jpg" in scripts[-1] and "org.kde.image" not in scripts[-1],
@@ -163,6 +163,79 @@ def same_default(kind, mine, theirs):
 same = all(k in schema and same_default(v[0], v[1], schema[k][1]) for k, v in w.FX_KEYS.items())
 check(same and set(schema) - {"Picture"} == set(w.FX_KEYS), "wall fx: same settings and defaults as the plugin (main.xml)")
 check(w.key_code("Meta+Shift+W") == 0x12000057 and w.key_code("ctrl+alt+F2") == 0x0D000031, "wall panel key: shortcuts turned into KDE key codes")
+
+# wall random: a new mix at every picture, never the same twice, own settings back after
+mine = {k: v[1] for k, v in w.FX_KEYS.items()}
+mine.update(Transition="cut", ColourMode="white", Breathe=True)
+w.fx_read = lambda: dict(mine)
+w.LIVE_PATHS = [d]
+check(run("live", "off")[0] == 0 and run("random", "on")[0] != 0, "wall random on: refused in still mode (nothing to mix)")
+run("live", "on")
+scripts.clear()
+code, out = run("random", "on")
+if code: print("      got:", out)
+st = w.load()
+check(code == 0 and st["random"]["saved"]["Transition"] == "cut" and 'writeConfig(k, settings[k])' in scripts[-1]
+      and '"Transition"' in scripts[-1], "wall random on: own settings kept aside, a first mix written")
+mixes = []
+for _ in range(12):
+    scripts.clear()
+    run("next")
+    mixes.append(w.load()["random"]["last"])
+    if not ('"Transition"' in scripts[-1] and scripts[-1].index('"Transition"') < scripts[-1].index('"Picture"')):
+        break
+check(len(mixes) == 12, "wall random: every new picture comes with a new mix, written before the picture")
+check(all(sum(a[k] != b[k] for k in a) >= 3 for a, b in zip(mixes, mixes[1:])), "wall random: never the same mix twice in a row (3 settings change at least)")
+check(all(m["Transition"] != "cut" and m["ColourMode"] != "white" for m in mixes) and len({m["Transition"] for m in mixes}) > 1,
+      "wall random: only lively choices (no cut, no plain white), and they vary")
+before = w.load()["random"]["last"]
+code, out = run("random", "now")
+check(code == 0 and w.load()["random"]["last"] != before, "wall random now: a new mix without changing the picture")
+scripts.clear()
+code, out = run("random", "off")
+check(code == 0 and w.load()["random"] is None and '"cut"' in scripts[-1] and '"white"' in scripts[-1], "wall random off: own settings written back")
+scripts.clear()
+run("next")
+check('"Transition"' not in scripts[-1], "wall random off: pictures come with no mix again")
+check(run("random", "off")[0] != 0 and run("random", "now")[0] != 0, "wall random: off or now when not on, refused")
+
+# wall test: stops everything, shows test pictures, then puts the desktop back exactly
+tdir = f"{d}/sizes"
+os.makedirs(tdir)
+for f in ["a - 150.png", "a - 200.png", "b - 150.png"]:
+    open(f"{tdir}/{f}", "w").close()
+w.LIVE_PATHS = [d]
+run("live", "on")
+run("set", "Beta")
+st = w.load()
+st["every"], st["changed"] = 600, time.time() - 100          # 500 s left before the next change
+w.save(st)
+desktop["saved"] = [{"screen": 0, "plugin": "fastfetch.livingascii", "conf": {"Picture": "{beta}"}}]
+desktop.pop("restored", None)
+scripts.clear()
+code, out = run("test", "on", tdir)
+check(code == 0 and "a%20-%20150.png" in scripts[-1] and "org.kde.image" in scripts[-1] and "1/3" in out,
+      "wall test on: the desktop shows the first test picture")
+n = len(shown)
+st = w.load(); st["changed"] -= 10 ** 6; w.save(st)
+run("tick")
+check(len(shown) == n, "wall test: the timer changes nothing")
+check(run("next")[0] != 0 and run("set", "Gamma")[0] != 0 and run("live", "off")[0] != 0 and len(shown) == n,
+      "wall test: picture and mode commands wait until test mode is off")
+run("test", "next"); run("test", "next")
+check("b%20-%20150.png" in scripts[-1], "wall test next: through the folder")
+run("test", "next")
+check("a%20-%20150.png" in scripts[-1], "wall test next: back to the first after the last")
+run("test", "set", "200")
+check("a%20-%20200.png" in scripts[-1] and w.load()["test"]["index"] == 1, "wall test set: by part of the name")
+run("test", "prev")
+check(w.load()["test"]["index"] == 0, "wall test prev")
+code, out = run("test", "off")
+st = w.load()
+check(code == 0 and desktop.get("restored") == desktop["saved"] and st["test"] is None,
+      "wall test off: the desktop exactly as before (plugin and picture)")
+check(abs((st["every"] - (time.time() - st["changed"])) - 500) < 5, "wall test off: the slideshow goes on with the time it had left")
+check(run("test", "off")[0] != 0 and run("test", "on", f"{d}/nothing")[0] != 0, "wall test: off twice, or an empty folder, refused")
 run("off")
 shutil.rmtree(d)
 sys.exit(1 if fails else 0)

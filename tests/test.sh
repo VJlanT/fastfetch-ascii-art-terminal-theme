@@ -214,7 +214,9 @@ import importlib.machinery, json, os
 m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
 m.load_settings()
 d = json.load(open(os.path.join(m.LIVE_DIR, "zz-t-pipe.json")))
-assert d["v"] == m.LIVE_VERSION and len(d["pal"]) == 3 and d["cols"] == m.COLS, d
+assert d["v"] == m.LIVE_VERSION and len(d["pal"]) == 3 and d["cols"] == m.format_of(d["ratio"])[1], d
+assert d["format"] == m.format_of(d["ratio"])[0], d
+assert len(d["far"]) == 3 and all(len(c) == 6 for c in d["far"]), d["far"]
 img = os.path.join(m.LIVE_DIR, "zz-t-pipe.jpg")
 assert os.path.exists(img) and d["photo"].endswith("zz-t-pipe.jpg")
 lines = m.art("zz-t-pipe", os.path.join(m.LOGO_DIR, "zz-t-pipe.txt"))
@@ -226,16 +228,43 @@ EOF
   waitfor "[ ! -e ~/.local/share/fastfetch-ascii-art-terminal-theme/live/zz-t-pipe.json ]" 30 \
     && ok "living wallpaper data removed with its wallpaper" || bad "living wallpaper data" "zz-t-pipe.json left behind"
   cp "$SQUARE" "$DONE/zz-t-wide.jpg"; printf 'x\n' > "$OUT/zz-t-wide.txt"
-  python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo at 150 columns; logo without photo uses the logo" || bad "wallpaper columns" "see above"
+  python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo with the columns of its format; logo without photo uses the logo" || bad "wallpaper columns" "see above"
 import importlib.machinery, os, re, sys
 m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
 vis = lambda l: len(re.sub(r"\x1b\[[0-9;]*m", "", l))
-lines = m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt"))
-assert max(map(vis, lines)) == m.COLS == 150, f"width {max(map(vis, lines))}"
+used = {}
+lines = m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt"), used)
+x0, y0, x1, y1 = used["crop"]
+assert used["format"] == "square" and max(map(vis, lines)) == used["cols"] == 200, (used, max(map(vis, lines)))
 os.remove(os.path.join(sys.argv[1], "zz-t-wide.jpg"))
 assert m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt")) == ["x"], "no-photo fallback"
 EOF
   rm -f "$OUT/zz-t-wide.txt" "$DONE/zz-t-wide.jpg"
+  # spread palette: the 3 colours farthest apart, rare ones ignored
+  python3 -I - <<'EOF' && ok "logo-palette --spread: the 3 colours farthest apart, a few stray characters ignored" || bad "spread palette" "see above"
+import importlib.machinery, os
+m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/bin/logo-palette")).load_module()
+cell = lambda r, g, b, n: f"\x1b[38;2;{r};{g};{b}m#" * n
+text = cell(200, 40, 40, 500) + cell(170, 30, 30, 400) + cell(40, 60, 210, 120) + cell(40, 200, 60, 80) + cell(250, 250, 0, 1)
+got = m.spread(text)
+hues = sorted("rgb"[max(range(3), key=lambda i: c[i])] for c in got)
+assert hues == ["b", "g", "r"] and got[0][0] > got[0][2], got        # red, blue, green; the yellow speck left out
+EOF
+  # formats: wide 300, landscape 250, square 200, portrait 150; settings can change them
+  python3 -I - <<'EOF' && ok "formats: wide 300, landscape 250, square 200, portrait and taller 150 columns; settings override" || bad "formats" "see above"
+import importlib.machinery, os, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+got = [m.format_of(r) for r in (9 / 16, 0.64, 0.66, 3 / 4, 0.89, 0.91, 1.0, 1.11, 1.13, 4 / 3, 2.2)]
+assert got == [("wide", 300)] * 2 + [("landscape", 250)] * 3 + [("square", 200)] * 3 + [("portrait", 150)] * 3, got
+conf = tempfile.mktemp()
+open(conf, "w").write("wallpaper_cols_square = 180\n")
+m.CONF = conf; m.load_settings()
+assert m.format_of(1.0) == ("square", 180) and m.format_of(0.5) == ("wide", 300)
+open(conf, "w").write("wallpaper_cols = 120\n")
+m.load_settings()
+assert m.format_of(0.5) == ("wide", 120) and m.format_of(2.0) == ("portrait", 120), "one number for all"
+os.remove(conf)
+EOF
   printf '\e[38;2;200;30;30m$$$$\e[0m\n' > "$OUT/zz-t-wall.txt"
   waitfor "[ -f $WP/zz-t-wall.png ]" 20 && ok "wallpaper drawn automatically for a new logo" || bad "wallpaper sync" "no picture for a new logo"
   rm -f "$OUT/zz-t-wall.txt"
@@ -262,10 +291,11 @@ systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "
 echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in json|preview) exec "%s" "$@" ;; esac\necho "ok: $*"\n' "$T" "$HOME/.local/bin/wall" > "$T/wall"
+  # json as the real one, but never in test mode (you may be in the middle of one)
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
   chmod +x "$T/wall"
-  # move to "transition", next choice; colour version on; picker: type "a", Enter; next picture
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjljjk /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  # (living mode, slideshow on) move to "transition", next choice; colour version on; picker: type "a", Enter; next picture
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjljjk /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys change settings, pick a picture, go to the next one ($got)";;
@@ -291,6 +321,40 @@ assert all(d(rgb[i], rgb[j]) >= 49 for i in range(3) for j in range(i+1, 3)), "n
 EOF
 printf 'plain\n' > "$OUT/zz-t-plain.txt"
 [ -z "$(logo-palette "$OUT/zz-t-plain.txt")" ] && ok "palette: logo without colours gives nothing" || bad "palette plain" "printed colours"
+# colour families (logo-palette --hues): a pink in many shades beats a big grey and cream
+python3 -I - <<'EOF' && ok "palette --hues: colour families for the chosen logos only; settings file kept" || bad "palette hues" "see above"
+import importlib.machinery, os, tempfile, io, contextlib
+m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/bin/logo-palette")).load_module()
+d = tempfile.mkdtemp()
+m.CONF = os.path.join(d, "conf")
+cell = lambda c: "\x1b[38;2;%d;%d;%dm#" % c
+art = (cell((200, 200, 195)) * 60 + cell((110, 112, 100)) * 50              # cream, grey: the most cells
+       + cell((210, 170, 60)) * 30                                            # yellow
+       + "".join(cell((180 + 8 * i, 90 + 4 * i, 130 + 5 * i)) * 4 for i in range(8))  # pink, 8 shades
+       + "".join(cell((70 + 6 * i, 140 + 6 * i, 80 + 5 * i)) * 4 for i in range(6)))  # green, 6 shades
+logo = os.path.join(d, "Three.txt")
+open(logo, "w").write(art + "\n")
+def run(*a):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        m.main(*a)
+    return out.getvalue().split()
+hue = lambda h: __import__("colorsys").rgb_to_hsv(*(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+before = run(logo)
+assert any(hue(c)[1] < 0.18 for c in before), ("usual colours: a grey or cream expected", before)
+open(m.CONF, "w").write("max_rows = 45\nkeep = A, B\n")
+m.save_hue_names(["Three"])
+after = run(logo)
+families = sorted(round(hue(c)[0] * 12) % 12 for c in after)
+assert len(after) == 3 and all(hue(c)[1] >= 0.18 for c in after), after
+assert families in ([1, 4, 11], [0, 1, 4]), (after, families)       # yellow, green, pink
+assert run(logo, "Other") == before, "another logo keeps the usual colours"
+assert run(os.path.join(d, "Three.txt"), "Three") == after, "--as NAME, as logo-wallpapers calls it"
+text = open(m.CONF).read()
+assert "max_rows = 45" in text and "keep = A, B" in text and m.hue_names() == ["Three"], text
+m.save_hue_names([])
+assert m.hue_names() == [] and "palette_hues" not in open(m.CONF).read() and run(logo) == before
+EOF
 
 res=$(ffish '
 fish_greeting >/dev/null

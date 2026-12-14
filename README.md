@@ -10,7 +10,7 @@ so each new terminal gets a matching colour scheme.
 
 Drop a `.jpg` into `~/Pictures/logos-in` and it is converted to 80-column coloured
 ASCII art automatically (image to ASCII, like online ASCII art generators, but local).
-Each photo also becomes a finer 150-column ASCII art wallpaper for a desktop slideshow,
+Each photo also becomes a finer ASCII art wallpaper (150 to 300 columns, by format) for a desktop slideshow,
 controlled from the shell with `wall`.
 Works on Linux with fish, fastfetch, Konsole or any truecolor terminal, and was made
 on CachyOS / Arch Linux with KDE Plasma.
@@ -40,8 +40,8 @@ Open a new terminal after installing.
 
 ## Use
 
-One photo gives two things: an 80-column **logo** in the terminal, and a 150-column
-**wallpaper** for the desktop. Terminal commands start with `logo-`, desktop commands
+One photo gives two things: an 80-column **logo** in the terminal, and a finer
+**wallpaper** for the desktop (150 to 300 columns, see [Wallpaper formats](#wallpaper-formats)). Terminal commands start with `logo-`, desktop commands
 with `wall`, so the two never get mixed up. Tab completes commands and names.
 
 ### Adding photos
@@ -82,8 +82,10 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | Order | `wall order random` (each picture once before any repeats) / `wall order name` |
 | Look through the wallpapers | `wall browse [NAME] [--desktop-only] [--since 2h] [--last 5]` (see [Browsing](#browsing)) |
 | Living wallpaper on / off (see below) | `wall live on` / `wall live off` |
-| Its settings, from the terminal | `wall fx` (all, with their values) / `wall fx transition focus` |
-| The sidebar (see below) | `wall panel` / `wall panel key Meta+Shift+W` |
+| Its settings, from the terminal | `wall fx` (all, with their values) / `wall fx speed` (one) / `wall fx transition focus` (change one) |
+| A new mix of effects at every picture (see below) | `wall random on` / `wall random now` / `wall random off` |
+| Test pictures on the desktop, then back (see below) | `wall test on [FOLDER]` / `wall test next` / `wall test off` |
+| The sidebar (see below) | `wall panel` (open / close) / `wall panel key Meta+Shift+W` (its shortcut) |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
@@ -101,9 +103,22 @@ back to the still pictures.
 | Family | Settings (`wall fx NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
-| Reactions | `columns` (0 = 150, as the PNG; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `night-dim` on/off |
-| Colours | `colour-mode` original, palette, mono, duo, white, boosted · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
+| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `night-dim` on/off |
+| Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
 | Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) |
+
+```sh
+wall fx                          # every setting, its value and what it accepts
+wall fx cycle-source             # the value of one
+wall fx cycle-source sunset      # change it (Tab completes names and values)
+wall fx transition fo            # the first letters are enough: focus
+wall fx speed 9                  # out of range: kept at the limit (3)
+```
+
+Colours stay smooth: in a transition each picture keeps its own colours (the one
+leaving in its colours, the one coming in its colours from its first character), and
+changing a colour setting (mode, cycled palette, your colours, or the hour with
+`colour-by-hour`) glides from the old colours to the new ones in under a second.
 
 Only `boosted` and the cycle palettes other than `picture` use colours that are not in
 the picture. The same settings are in the desktop's wallpaper settings (right-click the
@@ -115,8 +130,13 @@ desktop, **Desktop and Wallpaper**) and in the sidebar.
 again. To open and close it with a key, choose one once:
 
 ```sh
-wall panel key Meta+Shift+W      # wall panel key none: remove it
+wall panel key Meta+Shift+W      # Meta is the Windows key
+wall panel key none              # no shortcut any more
 ```
+
+The shortcut is a normal KDE one: it is listed as **Wall panel** in System Settings,
+**Shortcuts**, where it can be changed too. `wall panel key` refuses a combination
+another shortcut already uses.
 
 It shows the picture on screen, small and in its colours, with its 3 colours, then
 every setting of the slideshow and of the living wallpaper. The bottom line shows the
@@ -133,6 +153,37 @@ every setting of the slideshow and of the living wallpaper. The bottom line show
 | `q` `Esc` | close |
 
 The mouse works too: click a line to select it, click again to change it.
+
+The sidebar uses two commands of its own, which can be handy in scripts:
+`wall json` (everything it shows, as JSON) and `wall preview NAME [COLUMNS] [ROWS]`
+(a picture as coloured characters, as JSON).
+
+### Random mix
+
+`wall random on` (or *random mix* in the sidebar) gives every new picture its own mix:
+transition, colour mode, main or spread palette, cycling and its colours, breathing,
+shimmer and sweeps. Two pictures in a row never share the same mix (at least 3 of
+these differ), and the picture's own colours come up more often than the presets.
+`wall random now` (`r` in the sidebar) picks a new mix without changing the picture;
+`wall random off` puts your own settings back exactly.
+
+Palette cycling holds each colour, then glides into the next, so a palette with two
+close colours and a far one changes smoothly instead of flashing.
+
+### Test mode
+
+To try pictures on the real desktop without touching the slideshow, put them in a
+folder (`~/Pictures/wall-size-test` by default) and:
+
+```sh
+wall test on [FOLDER]     # the timer stops, the desktop shows the first picture
+wall test next            # or prev, or: wall test set 3, wall test set 250
+wall test off             # exactly what was there before, the timer goes on
+```
+
+While it is on, the commands that change the desktop (`next`, `set`, `live`...) wait
+until it is off. In the sidebar it is the **tests** section: *test mode* turns it on and
+off, *test picture* (or `n` `p`) goes through the pictures.
 
 ### Browsing
 
@@ -206,11 +257,33 @@ max_rows = 45                    # tallest terminal logo, in rows
 trim = yes                       # remove empty borders
 keep = KurapikaHand, PiccoloMoon # logos --refit must never change
 wallpaper_size = 1920x1080       # your screen
-wallpaper_cols = 150             # detail of the wallpapers
+wallpaper_cols = auto            # detail of the wallpapers: by format, or one number for all
+wallpaper_cols_wide = 300        # the columns of each format (see Wallpaper formats)
+wallpaper_cols_landscape = 250
+wallpaper_cols_square = 200
+wallpaper_cols_portrait = 150
 wallpaper_fill = 0.85            # how much of the screen the art covers
 wallpaper_font = CaskaydiaMono Nerd Font Mono
 ```
 After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
+
+### Wallpaper formats
+
+A wallpaper has as many columns as its format allows: the characters should show
+without hiding the image. A wide picture fills the screen's width and has room for
+many; a tall one is limited by the screen's height, so more columns would only make
+its characters tiny. The format is the picture's height ÷ width once its empty
+borders are removed:
+
+| Format | Height ÷ width | Columns | Example |
+|---|---|---|---|
+| wide | under 0.65 (16:9 and wider) | 300 | LookSignalis |
+| landscape | 0.65 to 0.9 (3:2, 4:3) | 250 | CapSounion |
+| square | 0.9 to 1.12 | 200 | MontanaPalmers |
+| portrait | 1.12 and taller (4:5 up to a phone) | 150 | AriesNoShion |
+
+`logo-wallpapers --formats` lists every wallpaper by format. To try other sizes on
+the real desktop, draw test pictures into a folder and use [test mode](#test-mode).
 
 ## How it works
 
@@ -236,8 +309,9 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 - **Watchers** (`systemd/logo-convert.path`, `systemd/logo-wallpapers.path`): run the
   converter when a photo arrives, and redraw the wallpapers when the logos change. The
   photo reaches `done/` before its logo is written, so the wallpaper is drawn from it.
-- **Wallpapers** (`bin/logo-wallpapers`): the same conversion at 150 columns from the
-  photo in `done/`, empty borders removed, drawn with pycairo, centred on black. A logo
+- **Wallpapers** (`bin/logo-wallpapers`): the same conversion from the photo in
+  `done/`, with the columns of its format (the empty borders are found at 150 columns,
+  so the crop is the same at any size), empty borders removed, drawn with pycairo, centred on black. A logo
   without its photo is drawn as it is. Only the logo's colours are used (the smooth
   edges of the letters fade into black).
 - **Slideshow** (`bin/wall`, `systemd/wall.timer`): a timer checks every minute and sets
@@ -298,7 +372,8 @@ sidebar for a few seconds without taking the keyboard, against a stand-in `wall`
 ./uninstall.sh
 ```
 
-Your previous wallpaper is put back. Logos, photos, wallpapers and backups are kept.
+Your previous wallpaper is put back, and the Living ASCII plugin, the sidebar and its
+shortcut are removed. Logos, photos, wallpapers and backups are kept.
 
 ## License
 

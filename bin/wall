@@ -27,12 +27,20 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           drop-both: both; logo-undo reverses the last one)
   wall restore NAME       bring a removed wallpaper back
   wall live on            living wallpaper: the pictures are drawn live as ASCII,
-                          with transitions and effects (set them in the desktop's
-                          wallpaper settings, "Living ASCII")
+                          with transitions and effects (set them with wall fx,
+                          the sidebar, or the desktop's wallpaper settings)
   wall live off           back to the still pictures
   wall fx                 the living wallpaper's settings and their values
+  wall fx NAME            the value of one
   wall fx NAME VALUE      change one, e.g. wall fx transition focus,
                           wall fx cycle-source sunset, wall fx columns 200
+  wall random on / off     a new mix of transition, colours and effects at every
+                          picture (never the same twice in a row); off: your own
+                          settings back. wall random now: a new mix right away
+  wall test on [FOLDER]   test mode: everything stops and the desktop shows the
+                          pictures of FOLDER (default ~/Pictures/wall-size-test)
+  wall test next / prev   the next / previous test picture (wall test set 3: the 3rd)
+  wall test off           back to exactly what was on the desktop before
   wall panel              open or close the sidebar
   wall panel key COMBO    open/close it with a keyboard shortcut, e.g.
                           wall panel key Meta+Shift+W  (wall panel key none: remove)
@@ -53,13 +61,14 @@ STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".l
 STATE = os.path.join(STATE_DIR, "state.json")
 SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")
 # settings of the wallpaper plugins that `wall off` puts back
-SAVED_KEYS = ["Image", "SlidePaths", "SlideInterval", "SlideshowMode", "SlideshowFoldersFirst",
+SAVED_KEYS = ["Picture", "Image", "SlidePaths", "SlideInterval", "SlideshowMode", "SlideshowFoldersFirst",
               "UncheckedSlides", "FillMode", "Color", "Blur"]
 LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
 LIVE_PLUGIN = "fastfetch.livingascii"
 LIVE_PATHS = [os.path.join(HOME, ".local", "share", "plasma", "wallpapers", LIVE_PLUGIN),
               os.path.join("/usr", "share", "plasma", "wallpapers", LIVE_PLUGIN)]
-DEFAULT = {"live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
+TEST_DIR = os.path.join(HOME, "Pictures", "wall-size-test")
+DEFAULT = {"random": None, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
            "history": [], "queue": [], "changed": 0, "saved": None}
 
 
@@ -115,17 +124,24 @@ def live_data(name):
         return {"name": name, "png": "file://" + urllib.parse.quote(os.path.join(PICS, name + ".png"))}
 
 
-def show(name):
-    """Put one picture on every desktop: centred on black, nothing stretched."""
+def show(name, settings=None):
+    """Put one picture on every desktop: centred on black, nothing stretched.
+    settings: living wallpaper settings to write first (the picture then comes in with them)."""
     if load()["live"]:
         plasma(f"""
+const settings = {js(settings or {})};
 for (const d of desktops()) {{
     if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
+    for (const k in settings) d.writeConfig(k, settings[k]);
     d.writeConfig("Picture", {js(json.dumps(live_data(name)))});
 }}""")
         return
-    path = os.path.join(PICS, name + ".png")
+    show_png(os.path.join(PICS, name + ".png"))
+
+
+def show_png(path):
+    """A still picture on every desktop, centred on black."""
     plasma(f"""
 for (const d of desktops()) {{
     if (d.wallpaperPlugin != "org.kde.image") d.wallpaperPlugin = "org.kde.image";
@@ -178,7 +194,7 @@ FX = [
         ("TransitionColour", "bool", False, None, "colour version"),
         ("Speed", "num", 1.0, (0.3, 3, 0.1, "x"), "speed")]),
     ("Reactions", [
-        ("Columns", "int", 0, (0, 400, 10, ""), "columns"),
+        ("Columns", "int", 0, (0, 400, 10, ""), "columns"),       # 0: as the PNG (by format)
         ("Breathe", "bool", False, None, "breathing"),
         ("BreatheMin", "int", 110, (10, 400, 10, ""), "  from"),
         ("BreatheMax", "int", 190, (10, 400, 10, ""), "  to"),
@@ -190,6 +206,7 @@ FX = [
         ("NightDim", "bool", False, None, "dim at night")]),
     ("Colours", [
         ("ColourMode", "choice", "original", MODES, "mode"),
+        ("Palette", "choice", "main", ["main", "spread"], "picture colours"),
         ("ColourByHour", "bool", False, None, "by the hour"),
         ("Cycle", "bool", True, None, "palette cycling"),
         ("CycleSource", "choice", "picture", SOURCES, "  colours"),
@@ -391,9 +408,154 @@ def panel_running():
         return None
 
 
+# --- random mix -------------------------------------------------------------------
+RANDOM_KEYS = ["Transition", "TransitionColour", "ColourMode", "Palette", "Cycle", "CycleSource",
+               "Breathe", "Shimmer", "Sweep", "ColourSweep"]
+
+
+def random_mix(last=None):
+    """A mix of settings, at least 3 of them different from the last one."""
+    for _ in range(100):
+        mix = {
+            "Transition": random.choice(["morph", "focus", "typein", "fade"]),
+            "TransitionColour": random.random() < 0.5,
+            "ColourMode": random.choice(["original", "original", "palette", "mono", "duo", "boosted"]),
+            "Palette": random.choice(["main", "spread"]),
+            "Cycle": random.random() < 0.5,
+            # mostly the picture's own colours (your rule), now and then a preset
+            "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
+            "Breathe": random.random() < 0.3,
+            "Shimmer": random.random() < 0.3,
+            "Sweep": random.random() < 0.3,
+            "ColourSweep": random.random() < 0.2,
+        }
+        if not last or sum(mix[k] != last.get(k) for k in mix) >= 3:
+            return mix
+    return mix
+
+
+def random_cmd(st, rest):
+    sub = rest[0] if rest else "status"
+    r = st["random"]
+    if sub == "on":
+        if r:
+            sys.exit("wall random: already on")
+        if not st["live"]:
+            sys.exit("wall random: it mixes the living wallpaper's settings: wall live on first")
+        vals = fx_read()
+        mix = random_mix()
+        st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": mix}
+        save(st)
+        apply_settings(mix)
+        print("wall random: on, a new mix at every picture (wall random off: your settings back)")
+        print("   " + random_text(mix))
+    elif sub == "now":
+        if not r:
+            sys.exit("wall random: not on (wall random on)")
+        mix = random_mix(r.get("last"))
+        r["last"] = mix
+        save(st)
+        apply_settings(mix)
+        print("wall random: " + random_text(mix))
+    elif sub == "off":
+        if not r:
+            sys.exit("wall random: not on")
+        apply_settings(r["saved"])
+        st["random"] = None
+        save(st)
+        print("wall random: off, your own settings are back")
+    elif sub == "status":
+        print("wall random: " + (("on, now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
+    else:
+        sys.exit("wall random: on | now | off")
+
+
+def random_text(mix):
+    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep") if mix.get(k)]
+    colours = mix["ColourMode"] + (f", {mix['Palette']} palette" if mix["ColourMode"] != "original" or mix["Cycle"] else "")
+    if mix["Cycle"]:
+        colours += f", cycling {mix['CycleSource']}"
+    return f"{mix['Transition']} · {colours}" + (" · " + ", ".join(on) if on else "")
+
+
+def apply_settings(values):
+    plasma(f"""
+const settings = {js(values)};
+for (const d of desktops()) {{
+    d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
+    for (const k in settings) d.writeConfig(k, settings[k]);
+}}""")
+
+
+# --- test mode ---------------------------------------------------------------------
+def test_files(folder):
+    if not os.path.isdir(folder):
+        return []
+    return sorted((f for f in os.listdir(folder) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))), key=str.lower)
+
+
+def test_show(st):
+    t = st["test"]
+    show_png(os.path.join(t["folder"], t["files"][t["index"]]))
+    save(st)
+    print(f"wall test: {t['index'] + 1}/{len(t['files'])}  {os.path.splitext(t['files'][t['index']])[0]}")
+
+
+def test_cmd(st, rest):
+    sub = rest[0] if rest else "status"
+    t = st["test"]
+    if sub == "on":
+        if t:
+            sys.exit("wall test: already on (wall test off to go back)")
+        folder = os.path.abspath(os.path.expanduser(rest[1])) if len(rest) > 1 else TEST_DIR
+        files = test_files(folder)
+        if not files:
+            sys.exit(f"wall test: no pictures in {folder}")
+        left = st["every"] - (time.time() - st["changed"]) if st["on"] else None
+        st["test"] = {"folder": folder, "files": files, "index": 0, "saved": read_wallpaper(), "left": left}
+        test_show(st)
+    elif sub == "off":
+        if not t:
+            sys.exit("wall test: test mode is not on")
+        if t["saved"]:
+            write_wallpaper(t["saved"])
+        if t["left"] is not None:                    # the slideshow goes on where it was
+            st["changed"] = time.time() - (st["every"] - t["left"])
+        st["test"] = None
+        save(st)
+        print("wall test: off, your desktop is back" + (f" ({st['current']})" if st["on"] else ""))
+    elif sub in ("next", "prev", "set"):
+        if not t:
+            sys.exit("wall test: start it first: wall test on")
+        n = len(t["files"])
+        if sub == "set":
+            word = " ".join(rest[1:])
+            if word.isdigit() and 1 <= int(word) <= n:
+                t["index"] = int(word) - 1
+            else:
+                hits = [i for i, f in enumerate(t["files"]) if word.lower() in f.lower()]
+                if not hits:
+                    sys.exit(f"wall test: no test picture matching '{word}'")
+                t["index"] = hits[0]
+        else:
+            t["index"] = (t["index"] + (1 if sub == "next" else -1)) % n
+        test_show(st)
+    elif sub == "status":
+        if not t:
+            print("wall test: off  (wall test on [FOLDER])")
+        else:
+            print(f"wall test: on, {t['index'] + 1}/{len(t['files'])} {t['files'][t['index']]}  ({t['folder']})")
+    else:
+        sys.exit("wall test: on [FOLDER] | next | prev | set N | off")
+
+
 # --- choosing pictures ---------------------------------------------------------
 def go(st, name, remember=True):
-    show(name)
+    mix = None
+    if st["random"] and st["live"]:
+        mix = random_mix(st["random"].get("last"))
+        st["random"]["last"] = mix
+    show(name, mix)
     if remember and st["current"] and st["current"] != name:
         st["history"] = (st["history"] + [st["current"]])[-100:]
     st["current"] = name
@@ -475,6 +637,9 @@ def main():
     rest = args[1:]
     st = load()
 
+    # test mode: what would change the desktop waits (removing files does not)
+    if st["test"] and cmd in ("on", "off", "next", "prev", "set", "shell", "live"):
+        sys.exit("wall: test mode is on: wall test off puts your desktop back first")
     if cmd in ("-h", "--help", "help"):
         print(__doc__.strip())
     elif cmd == "status":
@@ -574,6 +739,10 @@ def main():
             go(st, st["current"] or following(st), remember=False)
         print("wall: " + ("pictures drawn live as ASCII. Effects: right-click the desktop > Desktop and Wallpaper"
                           if st["live"] else "still pictures again") + f", showing {st['current']}")
+    elif cmd == "test":
+        test_cmd(st, rest)
+    elif cmd == "random":
+        random_cmd(st, rest)
     elif cmd == "fx":
         if not rest:
             vals = fx_read()
@@ -598,11 +767,17 @@ def main():
         fx_write(key, value)
         print(f"wall: {fx_name(key)} {fx_show(value, FX_KEYS[key][0])}")
     elif cmd == "json":                     # everything the sidebar shows, in one go
-        pal = live_data(st["current"]).get("pal") if st["current"] else None
+        live = live_data(st["current"]) if st["current"] else {}
+        pal = live.get("pal")
         vals = fx_read()
         print(json.dumps({
             "on": st["on"], "live": st["live"], "paused": st["paused"], "every": st["every"],
+            "random": bool(st["random"]),
             "order": st["order"], "current": st["current"], "pal": pal or [],
+            "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
+            "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),
+                     "file": os.path.splitext(st["test"]["files"][st["test"]["index"]])[0], "folder": st["test"]["folder"]}
+                    if st["test"] else {"on": False, "folder": TEST_DIR, "count": len(test_files(TEST_DIR))},
             "pictures": pictures(),
             "fx": [{"section": section, "items": [
                 {"key": k, "name": fx_name(k), "label": label, "type": kind, "value": vals[k],
@@ -635,7 +810,7 @@ def main():
                                 start_new_session=True)
         open(PANEL_PID, "w").write(str(proc.pid))
     elif cmd == "tick":                     # run every minute by wall.timer
-        if not st["on"]:
+        if not st["on"] or st["test"]:      # test mode: nothing changes
             return
         gone = st["current"] not in pictures()
         if gone or (not st["paused"] and time.time() - st["changed"] >= st["every"] - 5):

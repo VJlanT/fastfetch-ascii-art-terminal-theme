@@ -1,5 +1,5 @@
 # Tab completion for wall (desktop wallpaper slideshow)
-set -l cmds on off next prev set shell name list every pause resume order browse drop restore live fx panel help
+set -l cmds on off next prev set shell name list every pause resume order browse drop restore live fx random test panel help
 complete -c wall -f
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a on     -d 'start the slideshow'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a off    -d 'stop, put back your wallpaper'
@@ -21,6 +21,7 @@ complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a drop    -d 'remov
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a restore -d 'bring a wallpaper back'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a live   -d 'pictures drawn live (on/off)'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a fx     -d 'living wallpaper settings'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a test   -d 'test mode: try pictures, then back'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a panel  -d 'open or close the sidebar'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a help   -d 'all commands'
 complete -c wall -n "__fish_seen_subcommand_from set drop browse" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
@@ -36,3 +37,7 @@ complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from colour-mode" -a "original palette mono duo white boosted"
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from cycle-source" -a "picture synthwave sunset ocean forest fire ice neon gold tour custom"
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from transition-colour breathe shimmer sweep night-dim colour-by-hour cycle colour-sweep" -a "on off"
+complete -c wall -n "__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set" -a "on off next prev set"
+complete -c wall -n "__fish_seen_subcommand_from test; and __fish_seen_subcommand_from on" -F
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a random -d 'a new mix of effects at every picture'
+complete -c wall -n "__fish_seen_subcommand_from random; and not __fish_seen_subcommand_from on off now" -a "on off now"
