@@ -52,7 +52,7 @@ Item {
     readonly property real t0: Date.now()
     property real hour: new Date().getHours() + new Date().getMinutes() / 60
     readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe
-                                   || transAnim.running || (cycleSource === "tour" && cycle)
+                                   || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
     Timer {
         interval: 1000 / view.fps; repeat: true
         running: view.moving && view.visible
@@ -86,7 +86,7 @@ Item {
     Image { id: img1; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
 
     onPictureJsonChanged: receive()
-    Component.onCompleted: receive()
+    Component.onCompleted: { shownSettings = JSON.stringify(colourSettings); receive(); }
 
     function receive() {
         let p;
@@ -170,16 +170,38 @@ Item {
     // --- colours -----------------------------------------------------------------------
     function col(hex) { return Qt.color("#" + hex); }
     function palOf(p, i) { return p && p.pal ? col(p.pal[i]) : Qt.color("white"); }
-    readonly property var cyclePal: {
-        const src = cycleSource;
-        if (src === "custom") return [c("Custom1", "#ff2bd6"), c("Custom2", "#22d3ee"), c("Custom3", "#ffd166")];
-        if (src === "tour") {
+    // the 3 colours a picture cycles through: its own, or the same chosen ones for all
+    function cyclePalFor(p, s) {
+        if (s.source === "custom") return s.custom.map(x => Qt.color(x));
+        if (s.source === "tour") {
             const keys = Object.keys(presets);
             return presets[keys[Math.floor(t / (cyclePeriod * 3)) % keys.length]].map(col);
         }
-        if (presets[src]) return presets[src].map(col);
-        return picA && picA.pal ? picA.pal.map(col) : [Qt.color("white"), Qt.color("white"), Qt.color("white")];
+        if (presets[s.source]) return presets[s.source].map(col);
+        return p && p.pal ? p.pal.map(col) : [Qt.color("white"), Qt.color("white"), Qt.color("white")];
     }
+    readonly property var colourSettings: ({
+        mode: modes[colourMode] !== undefined ? modes[colourMode] : 0, cycle: cycle, source: cycleSource,
+        custom: [String(c("Custom1", "#ff2bd6")), String(c("Custom2", "#22d3ee")), String(c("Custom3", "#ffd166"))]
+    })
+    readonly property var cycA: cyclePalFor(picA, colourSettings)
+    readonly property var cycB: cyclePalFor(picB, colourSettings)
+
+    // a change of colours (mode, cycling, palette) glides from the old ones to the new
+    property var shownSettings: null
+    property var oldSettings: colourSettings
+    property real glide: 1
+    onColourSettingsChanged: {
+        const now = JSON.stringify(colourSettings);
+        if (shownSettings !== null && shownSettings !== now) {
+            oldSettings = glide < 1 ? oldSettings : JSON.parse(shownSettings);
+            glideAnim.restart();
+        }
+        shownSettings = now;
+    }
+    NumberAnimation { id: glideAnim; target: view; property: "glide"; from: 0; to: 1; duration: 700; easing.type: Easing.InOutQuad }
+    readonly property var oldA: cyclePalFor(picA, oldSettings)
+    readonly property var oldB: cyclePalFor(picB, oldSettings)
 
     // --- the glyph atlas: every character of the ramp, in the wallpaper's font --------
     Item {
@@ -220,7 +242,7 @@ Item {
         property real brightness: view.picA ? view.picA.brightness : 0
         property real time: view.t
         property vector4d areaA: view.areaA
-        property vector4d dimsA: view.dimsOf(view.picA, view.trans === 3 && view.prog < 0.5 ? view.focusCols : view.restingCols(view.picA))
+        property vector4d dimsA: view.dimsOf(view.picA, view.trans === 3 ? view.focusCols : view.restingCols(view.picA))
         property vector4d areaB: view.areaB
         property vector4d dimsB: view.dimsOf(view.picB, view.trans === 3 ? view.focusCols : view.restingCols(view.picB))
         property real hasA: view.picA && view.picA.photo ? 1 : 0
@@ -236,13 +258,25 @@ Item {
         property real trans: view.trans
         property real prog: view.prog
         property real colourVer: view.colourVersion ? 1 : 0
-        property real mode: view.modes[view.colourMode] !== undefined ? view.modes[view.colourMode] : 0
+        property real mode: view.colourSettings.mode
         property real forcePal: view.trans === 3 && view.colourVersion && view.focusCols < 45 ? 1 : 0
         property real cycleOn: view.cycle ? 1 : 0
         property real cyclePeriod: view.cyclePeriod
-        property color cyc0: view.cyclePal[0]
-        property color cyc1: view.cyclePal[1]
-        property color cyc2: view.cyclePal[2]
+        property color cycA0: view.cycA[0]
+        property color cycA1: view.cycA[1]
+        property color cycA2: view.cycA[2]
+        property color cycB0: view.cycB[0]
+        property color cycB1: view.cycB[1]
+        property color cycB2: view.cycB[2]
+        property real glide: view.glide
+        property real oldMode: view.oldSettings.mode
+        property real oldCycleOn: view.oldSettings.cycle ? 1 : 0
+        property color oldA0: view.oldA[0]
+        property color oldA1: view.oldA[1]
+        property color oldA2: view.oldA[2]
+        property color oldB0: view.oldB[0]
+        property color oldB1: view.oldB[1]
+        property color oldB2: view.oldB[2]
         property real csweep: view.colourSweep ? 1 : 0
         property real shimmer: view.shimmer
         property real sweep: view.sweep ? 1 : 0

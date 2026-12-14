@@ -28,7 +28,14 @@ layout(std140, binding = 0) uniform buf {
     float trans; float prog; float colourVer;
     // colours: 0 original, 1 palette, 2 monochrome, 3 duotone, 4 white, 5 boosted
     float mode; float forcePal;
-    float cycleOn; float cyclePeriod; vec4 cyc0; vec4 cyc1; vec4 cyc2;
+    // palette cycling: each picture cycles its own colours (A and B)
+    float cycleOn; float cyclePeriod;
+    vec4 cycA0; vec4 cycA1; vec4 cycA2;
+    vec4 cycB0; vec4 cycB1; vec4 cycB2;
+    // the colour settings before the last change, faded out while glide goes 0 -> 1
+    float glide; float oldMode; float oldCycleOn;
+    vec4 oldA0; vec4 oldA1; vec4 oldA2;
+    vec4 oldB0; vec4 oldB1; vec4 oldB2;
     float csweep;
     // reactions
     float shimmer; float sweep; float sweepPeriod; float dim;
@@ -75,7 +82,6 @@ vec3 boosted(vec3 c) {
     return min(vec3(1.0), r * min(k, 1.2 / mx));
 }
 
-vec3 cycleColour(float k) { return k < 0.5 ? cyc0.rgb : k < 1.5 ? cyc1.rgb : cyc2.rgb; }
 vec3 palColour(float k, vec3 p0, vec3 p1, vec3 p2) { return k < 0.5 ? p0 : k < 1.5 ? p1 : p2; }
 
 float nearestK(vec3 c, vec3 p0, vec3 p1, vec3 p2) {
@@ -83,8 +89,9 @@ float nearestK(vec3 c, vec3 p0, vec3 p1, vec3 p2) {
     return d2(c, p2) < d2(c, palColour(k, p0, p1, p2)) ? 2.0 : k;
 }
 
-// the colour of a character in the chosen colour mode
-vec3 modeColour(vec3 c, float idx, vec2 p, vec4 area, vec3 p0, vec3 p1, vec3 p2, float mid) {
+// the colour of a character in a colour mode (cyc*: the colours cycled, if cycling)
+vec3 modeColourWith(float mode, float cycleOn, vec3 cy0, vec3 cy1, vec3 cy2,
+                    vec3 c, float idx, vec2 p, vec4 area, vec3 p0, vec3 p1, vec3 p2, float mid) {
     if (csweep > 0.5) {
         float ph = mod(time, sweepPeriod) / sweepPeriod * 1.6 - 0.3;
         vec2 n = (p - area.xy) / area.zw;
@@ -107,8 +114,22 @@ vec3 modeColour(vec3 c, float idx, vec2 p, vec4 area, vec3 p0, vec3 p1, vec3 p2,
         k = luma(c) < mid ? dk : br;
     }
     if (cycleOn > 0.5)
-        return cycleColour(mod(k + floor(time / cyclePeriod + idx / nglyph * 2.999), 3.0));
+        return palColour(mod(k + floor(time / cyclePeriod + idx / nglyph * 2.999), 3.0), cy0, cy1, cy2);
     return palColour(k, p0, p1, p2);
+}
+
+// with the current settings, mixed with the previous ones just after a change
+vec3 colourA(vec3 c, float idx, vec2 p) {
+    vec3 now = modeColourWith(mode, cycleOn, cycA0.rgb, cycA1.rgb, cycA2.rgb, c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
+    if (glide >= 1.0) return now;
+    vec3 before = modeColourWith(oldMode, oldCycleOn, oldA0.rgb, oldA1.rgb, oldA2.rgb, c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
+    return mix(before, now, glide);
+}
+vec3 colourB(vec3 c, float idx, vec2 p) {
+    vec3 now = modeColourWith(mode, cycleOn, cycB0.rgb, cycB1.rgb, cycB2.rgb, c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
+    if (glide >= 1.0) return now;
+    vec3 before = modeColourWith(oldMode, oldCycleOn, oldB0.rgb, oldB1.rgb, oldB2.rgb, c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
+    return mix(before, now, glide);
 }
 
 // shimmer: now and then a character steps a little along the ramp
@@ -128,12 +149,12 @@ void main() {
     vec2 cell, local, cs;
 
     // ---- picture A (on screen) ----
-    bool drawA = hasA > 0.5 && trans != 2.0 && !(trans == 3.0 && prog >= 0.5);
+    bool drawA = hasA > 0.5 && trans != 2.0 && !(trans == 3.0 && prog >= 0.6);
     if (drawA && cellAt(p, areaA, dimsA, cell, local, cs)) {
         vec3 c = pixelOf(photoA, dimsA, cell);
         float idx = rampIndex(c), glow;
-        vec3 col = modeColour(c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
-        float k = 1.0;
+        vec3 col = colourA(c, idx, p);
+        float k = trans == 3.0 ? 1.0 - smoothstep(0.4, 0.6, prog) : 1.0;
         if (trans == 1.0) {                                // morph: down the ramp to a space
             float u = clamp((prog - hash(cell) * 0.4) / 0.6, 0.0, 1.0);
             if (colourVer > 0.5 && u > 0.25)               // colour version: through the 3 colours
@@ -149,12 +170,12 @@ void main() {
     }
 
     // ---- picture B (coming) ----
-    bool drawB = hasB > 0.5 && trans > 0.5 && !(trans == 3.0 && prog < 0.5);
+    bool drawB = hasB > 0.5 && trans > 0.5 && !(trans == 3.0 && prog <= 0.4);
     if (drawB && cellAt(p, areaB, dimsB, cell, local, cs)) {
         vec3 c = pixelOf(photoB, dimsB, cell);
         float idx = rampIndex(c);
-        vec3 col = modeColour(c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
-        float k = 1.0;
+        vec3 col = colourB(c, idx, p);
+        float k = trans == 3.0 ? smoothstep(0.4, 0.6, prog) : 1.0;
         if (trans == 1.0) {                                // morph: up the ramp from a space
             float u = clamp((prog - hash(cell + 17.0) * 0.4) / 0.6, 0.0, 1.0);
             if (colourVer > 0.5 && u < 0.75)
