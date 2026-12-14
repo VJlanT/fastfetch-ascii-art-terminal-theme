@@ -62,7 +62,8 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 |---|---|
 | Name of the logo in this terminal | `logo-name` |
 | Next / previous logo | `logo-next`, `logo-prev` |
-| Look through the logos | `logo-browse` (see [Browsing](#browsing)) |
+| Look through the logos | `logo-browse [NAME] [--since 2h] [--last 5]` (see [Browsing](#browsing)) |
+| Compare one logo's versions, or see its photo | `logo-compare NAME`, `logo-compare NAME --desktop`, `logo-compare NAME --photo` |
 
 ### Desktop: `wall`
 
@@ -79,7 +80,7 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | How often | `wall every 30m` (m, h, d; at least 1m) |
 | Keep this one / change again | `wall pause` / `wall resume` |
 | Order | `wall order random` (each picture once before any repeats) / `wall order name` |
-| Look through the wallpapers | `wall browse` (see [Browsing](#browsing)) |
+| Look through the wallpapers | `wall browse [NAME] [--desktop-only] [--since 2h] [--last 5]` (see [Browsing](#browsing)) |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
@@ -96,6 +97,7 @@ including those kept on the desktop after their logo left the terminal.
 |---|---|---|
 | Goes through | the terminal logos | the desktop wallpapers |
 | Shows | the logo as text | the wallpaper as the whole screen |
+| Other views | `c` compare, `o` original photo | `c` compare, `o` original photo |
 | Start at a given one | `logo-browse 'OnizukaSmokeB&W'` | `wall browse 'OnizukaSmokeB&W'` |
 | Only the newest | `--since 2h`, `--last 5` | `--since 2h`, `--last 5` |
 | Only the desktop-only ones | | `--desktop-only` |
@@ -119,10 +121,16 @@ listed. Quote names with `&`, `?` or spaces. It combines with the options:
 | `r` | (`wall browse`) put it back in the terminal |
 | `q` | quit |
 
-Outside the browsers: `logo-compare NAME` shows the comparison for any name, and
-`logo-compare NAME --desktop` the wallpaper alone, `logo-compare NAME --photo` the original photo. The pictures are shown directly in
-Konsole, kitty, WezTerm and Ghostty; elsewhere through `chafa` if installed, else in a
-picture viewer.
+The same views outside the browsers, for any name:
+
+| Command | Shows |
+|---|---|
+| `logo-compare NAME` | the terminal logo beside the desktop wallpaper |
+| `logo-compare NAME --desktop` | the desktop wallpaper alone |
+| `logo-compare NAME --photo` | the original photo |
+
+The pictures are shown directly in Konsole, kitty, WezTerm and Ghostty; elsewhere
+through `chafa` if installed, else in a picture viewer.
 
 ### Removing
 

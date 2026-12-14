@@ -19,8 +19,9 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall resume             start changing again
   wall order random       random order, every picture once before any repeats
   wall order name         alphabetical order
-  wall browse             look through the wallpapers in the terminal (see:
-                          wall browse --help; --desktop-only, --since, --last)
+  wall browse [NAME]      look through the wallpapers in the terminal, starting
+                          at NAME if given (wall browse --help: --desktop-only,
+                          --since, --last, and the keys)
   wall drop [NAME]        remove a wallpaper (default: the one on screen); the
                           terminal logo stays (logo-drop: terminal only,
                           drop-both: both; logo-undo reverses the last one)
