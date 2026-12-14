@@ -5,6 +5,7 @@ whole screen, at its real proportions. Used by logo-browse (key c).
 
   logo-compare NAME            draw it in this terminal, sized to the window
   logo-compare NAME --desktop  only the desktop wallpaper (also when there is no logo)
+  logo-compare NAME --photo    the original photo it was made from
   logo-compare NAME --png OUT  write the picture to a file instead
   logo-compare --clear         remove the pictures drawn in the terminal
 
@@ -125,17 +126,50 @@ def picture(name, width=None, height=None, desktop_only=False):
     return surface
 
 
+def picture_photo(name, width=None, height=None):
+    """The original photo, with its name above; fitted into width x height pixels."""
+    photo = lw.photo_for(name)
+    if not photo:
+        return None
+    w, h = lw.convert.image_size(photo)
+    label_h = 48
+    scale = min(width / w, (height - label_h) / h) if width and height else 1.0
+    pw, ph = max(1, round(w * scale)), max(1, round(h * scale))
+    tmp = tempfile.mktemp(suffix=".png")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", photo, "-vf", f"scale={pw}:{ph}:flags=lanczos", tmp], check=True)
+    img = cairo.ImageSurface.create_from_png(tmp)
+    os.remove(tmp)
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, max(pw, 400), ph + label_h)
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(0, 0, 0)
+    cr.paint()
+    cr.select_font_face(lw.FONT)
+    cr.set_font_size(label_h * 0.5)
+    cr.set_source_rgb(*LABEL)
+    cr.move_to(0, label_h * 0.7)
+    cr.show_text(f"photo  {os.path.basename(photo)}  {w}x{h}")
+    cr.set_source_surface(img, 0, label_h)
+    cr.paint()
+    return surface
+
+
 def clear():
     if kitty_ok():
         sys.stdout.write("\x1b_Ga=d,d=A,q=2\x1b\\")
         sys.stdout.flush()
 
 
-def show(name, desktop_only=False):
+def show(name, desktop_only=False, photo=False):
     cols, rows, xp, yp = window()
     avail_rows = max(5, rows - 3)                     # room for the name and the keys below
     cw, ch = (xp / cols, yp / rows) if xp and yp else (9.0, 19.0)
-    surface = picture(name, int(cols * cw), int(avail_rows * ch), desktop_only)
+    if photo:
+        surface = picture_photo(name, int(cols * cw), int(avail_rows * ch))
+        if surface is None:
+            print(f"No photo for {name}: it was not made from a photo in ~/Pictures/logos-in/done.")
+            return False
+    else:
+        surface = picture(name, int(cols * cw), int(avail_rows * ch), desktop_only)
     c = max(1, round(surface.get_width() / cw))
     r = max(1, round(surface.get_height() / ch))
     tmp = tempfile.mktemp(suffix=".png")
@@ -160,6 +194,7 @@ def show(name, desktop_only=False):
             print("(opened in your picture viewer)")
     finally:
         os.remove(tmp)
+    return True
 
 
 def main():
@@ -173,15 +208,20 @@ def main():
     name = os.path.basename(args[0])
     name = name[:-4] if name.endswith((".txt", ".png")) else name
     desktop_only = "--desktop" in args
-    args = [a for a in args if a != "--desktop"]
+    photo = "--photo" in args
+    args = [a for a in args if a not in ("--desktop", "--photo")]
     if not os.path.isfile(os.path.join(LOGOS, name + ".txt")) \
             and not os.path.isfile(os.path.join(lw.OUT_DIR, name + ".png")):
         print(f"logo-compare: no logo or wallpaper called {name}", file=sys.stderr)
         return 1
     if len(args) >= 3 and args[1] == "--png":
-        picture(name, desktop_only=desktop_only).write_to_png(args[2])
+        surface = picture_photo(name) if photo else picture(name, desktop_only=desktop_only)
+        if surface is None:
+            print(f"logo-compare: no photo for {name}", file=sys.stderr)
+            return 1
+        surface.write_to_png(args[2])
         return 0
-    show(name, desktop_only)
+    return 0 if show(name, desktop_only, photo) else 1
     return 0
 
 

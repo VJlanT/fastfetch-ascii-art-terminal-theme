@@ -107,6 +107,7 @@ including those kept on the desktop after their logo left the terminal.
 | Enter or `n` | next |
 | `p` | previous |
 | `c` | compare: the terminal logo beside the desktop wallpaper (as the whole screen, real proportions); press again to go back. Stays on while you move. |
+| `o` | the original photo it was made from (press again to go back). Stays on while you move; every other key still works. |
 | `w` | put its wallpaper on the desktop now (starts the slideshow if it is off) |
 | `d` | remove from this side: the terminal in `logo-browse`, the desktop in `wall browse` |
 | `b` | remove from both |
@@ -114,7 +115,7 @@ including those kept on the desktop after their logo left the terminal.
 | `q` | quit |
 
 Outside the browsers: `logo-compare NAME` shows the comparison for any name, and
-`logo-compare NAME --desktop` the wallpaper alone. The pictures are shown directly in
+`logo-compare NAME --desktop` the wallpaper alone, `logo-compare NAME --photo` the original photo. The pictures are shown directly in
 Konsole, kitty, WezTerm and Ghostty; elsewhere through `chafa` if installed, else in a
 picture viewer.
 

@@ -10,8 +10,8 @@ wallpapers kept on the desktop after their terminal logo was removed.
   wall browse --last 5         the 5 most recently added, newest first
   (they can be combined)
 
-Keys: Enter or n = next, p = previous, c = compare with the terminal version (again
-to go back), w = put it on the desktop now, d = remove from the desktop, b = remove
+Keys: Enter or n = next, p = previous, c = compare with the terminal version,
+o = the original photo (press c or o again to go back), w = put it on the desktop now, d = remove from the desktop, b = remove
 from both, r = put it back in the terminal, q = quit.
 """
 import importlib.machinery
@@ -110,20 +110,20 @@ def main():
         print("No wallpapers" + (" added in that time." if timed else " to show."))
         return 1
 
-    k, compare = 0, False
+    k, view = 0, "desktop"          # desktop, compare (c) or photo (o)
     try:
         while 0 <= k < len(names):
             name = names[k]
             cmp.clear()
             sys.stdout.write("\x1b[H\x1b[2J")
             sys.stdout.flush()
-            cmp.show(name, desktop_only=not compare)
+            cmp.show(name, desktop_only=view == "desktop", photo=view == "photo")
             info = f"[{k + 1}/{len(names)}] {name}   terminal: {'yes' if in_terminal(name) else 'no'}"
             if timed:
                 info += f"   added {age(added(name))}"
             print(info)
             try:
-                ans = input("Enter/n = next  p = previous  c = compare  w = on the desktop  d = remove from desktop"
+                ans = input("Enter/n = next  p = previous  c = compare  o = photo  w = on the desktop  d = remove from desktop"
                             "  b = remove both  r = back in terminal  q = quit : ").strip().lower()
             except EOFError:
                 break
@@ -134,9 +134,11 @@ def main():
                     k -= 1
                 else:
                     print("This is the first one."); time.sleep(1)
+            elif ans == "o":
+                view = "desktop" if view == "photo" else "photo"
             elif ans == "c":
-                if in_terminal(name) or compare:
-                    compare = not compare
+                if in_terminal(name) or view == "compare":
+                    view = "desktop" if view == "compare" else "compare"
                 else:
                     print(f"{name} is not in the terminal: nothing to compare with (r puts it back)."); time.sleep(1.5)
             elif ans == "w":

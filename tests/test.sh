@@ -409,6 +409,19 @@ os.remove(out)
 # the desktop panel is a whole 1920x1080 screen; the logo panel (40 rows x 80 columns) is narrower
 assert 1920 + 300 < w < 1920 * 2 and 1080 < h < 1300, (w, h)
 EOF
+out=$(printf 'o\nn\no\nq\n' | KONSOLE_VERSION=1 ffish "logo-browse --last 3" 2>&1)
+[ "$(printf '%s' "$out" | grep -c $'\e_Ga=T,f=100')" = 2 ] && printf '%s' "$out" | grep -q 'zz-t-br3   terminal: yes' \
+  && ok "logo-browse: o = original photo, stays on for the next one, o again goes back" || bad "logo-browse o" "no photo shown"
+python3 -I - "$SQUARE" <<'EOF' && ok "logo-compare --photo: the photo at its own size, name above" || bad "logo-compare --photo" "see above"
+import os, subprocess, struct, sys, tempfile
+out = tempfile.mktemp(suffix=".png")
+subprocess.run([os.path.expanduser("~/.local/bin/logo-compare"), "zz-t-br3", "--photo", "--png", out], check=True)
+w, h = struct.unpack(">II", open(out, "rb").read()[16:24]); os.remove(out)
+assert (w, h) == (400, 236 + 48), (w, h)      # 236x236 photo, at least 400 wide for its name, + label
+EOF
+printf 'x\n' > "$OUT/zz-t-nophoto.txt"
+logo-compare zz-t-nophoto --photo 2>&1 | grep -q 'No photo for zz-t-nophoto' && ok "logo-compare --photo: says when there is no photo" || bad "no photo" "no message"
+rm -f "$OUT/zz-t-nophoto.txt"
 got=$(seq3 'b\nq\n')
 [ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
   && ok "logo-browse: b removes from both, then shows the next one" || bad "logo-browse b" "got '$got'"
@@ -426,6 +439,8 @@ got=$(wb 'n\np\nq\n' "--last 3")
   && ok "wall browse: n = next, p = previous, newest first with --last" || bad "wall browse n/p" "got '$got'"
 got=$(wb 'q\n' "--desktop-only --last 3"); case "$got" in "[1/3] zz-t-wb1   terminal: no;") ok "wall browse --desktop-only: the wallpapers no longer in the terminal";; *) bad "wall browse --desktop-only" "got '$got'";; esac
 printf 'c\nq\n' | wall browse --desktop-only --last 1 2>&1 | grep -q 'nothing to compare' && ok "wall browse: c says when there is no terminal version" || bad "wall browse c" "no message"
+out=$(printf 'o\nq\n' | KONSOLE_VERSION=1 wall browse --desktop-only --last 1 2>&1)
+printf '%s' "$out" | grep -q $'\e_Ga=T,f=100' && ok "wall browse: o = original photo" || bad "wall browse o" "no photo shown"
 printf 'r\nq\n' | wall browse --desktop-only --last 1 >/dev/null 2>&1
 [ -e "$OUT/zz-t-wb1.txt" ] && ok "wall browse: r puts it back in the terminal" || bad "wall browse r" "logo not back"
 printf 'd\nq\n' | wall browse --last 3 >/dev/null 2>&1

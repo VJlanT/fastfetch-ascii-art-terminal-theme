@@ -7,8 +7,9 @@ function logo-browse --description 'Look through the logos: next, previous, show
     # logo-browse --last 5         the 5 most recently added logos, newest first
     # The two can be combined. "Added" = when the photo was converted to a logo.
     # Keys: Enter or n = next, p = previous, c = compare the terminal and desktop
-    # versions side by side (press again to go back), w = show its 150-column wallpaper
-    # on the desktop, d = remove from the terminal, b = remove from both, q = quit.
+    # versions side by side, o = the original photo (press c or o again to go back),
+    # w = show its 150-column wallpaper on the desktop, d = remove from the terminal,
+    # b = remove from both, q = quit.
     argparse h/help 's/since=' 'l/last=' -- $argv
     or return 2
     if set -q _flag_help
@@ -36,14 +37,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
                     set from (math "$now - $m[2] * 3600")
                 case d
                     set from (math "$now - $m[2] * 86400")
-                case c
-                if test $compare = 1
-                    set compare 0
-                    logo-compare --clear
-                else
-                    set compare 1
-                end
-            case w
+                case w
                     set from (math "$now - $m[2] * 604800")
             end
         else
@@ -82,30 +76,33 @@ function logo-browse --description 'Look through the logos: next, previous, show
         return 1
     end
     set -l k 1
-    set -l compare 0
+    set -l view text          # text, compare (c) or photo (o)
     while test $k -ge 1 -a $k -le (count $files)
         set -l f $files[$k]
         set -l name (basename $f .txt)
         set n (count $files)
-        test $compare = 1; and logo-compare --clear
+        test $view != text; and logo-compare --clear
         clear
         set -l info "[$k/$n] $name"
-        if test $compare = 1
-            logo-compare $f
-            if test -e ~/Pictures/logo-wallpapers/$name.png
-                set info "$info   terminal: yes   desktop: yes"
-            else
-                set info "$info   terminal: yes   desktop: no"
-            end
-        else
+        switch $view
+            case compare
+                logo-compare $f
+            case photo
+                logo-compare $f --photo
+        end
+        if test $view = text
             cat $f
             echo
+        else if test -e ~/Pictures/logo-wallpapers/$name.png
+            set info "$info   terminal: yes   desktop: yes"
+        else
+            set info "$info   terminal: yes   desktop: no"
         end
         if test $timed = 1
             set info "$info   added "(__logo_age (stat -c %Y $f))
         end
         echo $info
-        read -P "Enter/n = next  p = previous  c = compare  w = on the desktop  d = remove from terminal  b = remove both  q = quit : " ans
+        read -P "Enter/n = next  p = previous  c = compare  o = photo  w = on the desktop  d = remove from terminal  b = remove both  q = quit : " ans
         switch (string lower -- $ans)
             case '' n
                 set k (math $k + 1)
@@ -116,12 +113,14 @@ function logo-browse --description 'Look through the logos: next, previous, show
                     echo "This is the first one."
                     sleep 1
                 end
-            case c
-                if test $compare = 1
-                    set compare 0
-                    logo-compare --clear
+            case c o
+                set -l want compare
+                test $ans = o; and set want photo
+                logo-compare --clear
+                if test $view = $want
+                    set view text
                 else
-                    set compare 1
+                    set view $want
                 end
             case w
                 # the slideshow has to be on to show a picture; starting it saves your wallpaper
@@ -149,7 +148,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
                 sleep 1
         end
     end
-    test $compare = 1; and logo-compare --clear
+    test $view != text; and logo-compare --clear
 end
 
 # "5 min ago", "3 h ago", "2 days ago", or the date for anything older than a week
