@@ -62,7 +62,8 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 |---|---|
 | Name of the logo in this terminal | `logo-name` |
 | Next / previous logo | `logo-next`, `logo-prev` |
-| Look through all logos | `logo-browse`, then: Enter or `n` = next, `p` = previous, `w` = show its wallpaper on the desktop, `d` = remove from the terminal, `b` = remove from both, `q` = quit |
+| Look through all logos | `logo-browse`, then: Enter or `n` = next, `p` = previous, `c` = compare, `w` = show its wallpaper on the desktop, `d` = remove from the terminal, `b` = remove from both, `q` = quit |
+| Compare the two versions | `c` in `logo-browse` (again to go back), or `logo-compare NAME`: the terminal logo beside the desktop wallpaper, as the whole screen, inside the terminal. Works in Konsole, kitty, WezTerm, Ghostty; elsewhere with `chafa` or in a picture viewer. |
 | Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
 
 ### Desktop: `wall`

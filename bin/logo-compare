@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Show a logo's two versions side by side, inside the terminal: on the left the
+terminal logo (80 columns), on the right the desktop wallpaper (150 columns) as the
+whole screen, at its real proportions. Used by logo-browse (key c).
+
+  logo-compare NAME            draw it in this terminal, sized to the window
+  logo-compare NAME --png OUT  write the picture to a file instead
+  logo-compare --clear         remove the pictures drawn in the terminal
+
+Konsole, kitty, WezTerm and Ghostty show pictures directly (kitty image protocol);
+other terminals get chafa if it is installed, else the picture opens in a viewer.
+"""
+import base64
+import fcntl
+import importlib.machinery
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+
+import cairo
+
+HOME = os.path.expanduser("~")
+BIN = os.path.dirname(os.path.realpath(__file__))
+LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
+lw = importlib.machinery.SourceFileLoader("logo_wallpapers", os.path.join(BIN, "logo-wallpapers")).load_module()
+
+LABEL = (0.75, 0.75, 0.75)      # white, dimmed (anything but the art is white or black)
+FRAME = (0.35, 0.35, 0.35)      # outline of the desktop screen, so its edges show on black
+
+
+def kitty_ok():
+    return bool(os.environ.get("KONSOLE_VERSION")) or os.environ.get("TERM") == "xterm-kitty" \
+        or os.environ.get("TERM_PROGRAM") in ("WezTerm", "ghostty")
+
+
+def window():
+    """Terminal size: (columns, rows, pixel width, pixel height); pixels may be 0."""
+    for fd in (sys.stdout.fileno(), sys.stdin.fileno()):
+        try:
+            rows, cols, xp, yp = struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))
+            if cols:
+                return cols, rows, xp, yp
+        except OSError:
+            pass
+    size = shutil.get_terminal_size()
+    return size.columns, size.lines, 0, 0
+
+
+def panel_logo(name, height):
+    """The terminal logo drawn at the given height, as wide as its own proportions."""
+    lines = open(os.path.join(LOGOS, name + ".txt"), encoding="utf-8", errors="replace").read().rstrip("\n").split("\n")
+    rows = lw.parse(lines)
+    probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1))
+    probe.select_font_face(lw.FONT)
+    probe.set_font_size(100)
+    advance, line_h = probe.text_extents("M").x_advance, probe.font_extents()[2]
+    cols = max((len(r) for r in rows), default=1)
+    width = max(1, round(height * cols * advance / (max(1, len(rows)) * line_h)))
+    lw.SIZE, lw.FILL = (width, height), 1.0
+    tmp = tempfile.mktemp(suffix=".png")
+    lw.render(lines, tmp)
+    surface = cairo.ImageSurface.create_from_png(tmp)
+    os.remove(tmp)
+    return surface
+
+
+def picture(name, width=None, height=None):
+    """The side-by-side picture; fitted into width x height pixels when given."""
+    lw.load_settings()
+    sw, sh = lw.SIZE                                   # the desktop screen
+    wall = os.path.join(lw.OUT_DIR, name + ".png")
+    H = sh                                             # both panels this tall
+    left = panel_logo(name, H)
+    lw.load_settings()
+    label_h, gap, pad = round(H * 0.06), round(H * 0.06), round(H * 0.02)
+    W = pad + left.get_width() + gap + sw + pad
+    total_h = label_h + H + pad
+    scale = min(width / W, height / total_h) if width and height else 1.0
+    surface = cairo.ImageSurface(cairo.FORMAT_RGB24, max(1, round(W * scale)), max(1, round(total_h * scale)))
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(0, 0, 0)
+    cr.paint()
+    cr.scale(scale, scale)
+    cr.select_font_face(lw.FONT)
+    cr.set_font_size(label_h * 0.5)
+
+    def label(x, text):
+        cr.set_source_rgb(*LABEL)
+        cr.move_to(x, label_h * 0.7)
+        cr.show_text(text)
+
+    x = pad
+    label(x, "terminal  80 columns")
+    cr.set_source_surface(left, x, label_h)
+    cr.paint()
+    x += left.get_width() + gap
+    label(x, "desktop  " + (f"{lw.COLS} columns" if lw.photo_for(name) else "same as terminal (no photo)"))
+    if os.path.exists(wall):
+        img = cairo.ImageSurface.create_from_png(wall)
+        cr.save()
+        cr.translate(x, label_h)
+        cr.scale(sw / img.get_width(), H / img.get_height())
+        cr.set_source_surface(img, 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_GOOD)
+        cr.paint()
+        cr.restore()
+    else:
+        cr.set_source_rgb(*LABEL)
+        cr.set_font_size(H * 0.04)
+        cr.move_to(x + sw * 0.3, label_h + H / 2)
+        cr.show_text(f"not on the desktop   (wall restore {name})")
+    cr.set_source_rgb(*FRAME)
+    cr.set_line_width(max(1.0, 2 / scale))
+    cr.rectangle(x, label_h, sw, H)
+    cr.stroke()
+    return surface
+
+
+def clear():
+    if kitty_ok():
+        sys.stdout.write("\x1b_Ga=d,d=A,q=2\x1b\\")
+        sys.stdout.flush()
+
+
+def show(name):
+    cols, rows, xp, yp = window()
+    avail_rows = max(5, rows - 3)                     # room for the name and the keys below
+    cw, ch = (xp / cols, yp / rows) if xp and yp else (9.0, 19.0)
+    surface = picture(name, int(cols * cw), int(avail_rows * ch))
+    c = max(1, round(surface.get_width() / cw))
+    r = max(1, round(surface.get_height() / ch))
+    tmp = tempfile.mktemp(suffix=".png")
+    surface.write_to_png(tmp)
+    try:
+        if kitty_ok():
+            data = base64.b64encode(open(tmp, "rb").read()).decode()
+            out = [" " * max(0, (cols - c) // 2)]
+            chunks = [data[i:i + 4096] for i in range(0, len(data), 4096)]
+            for i, chunk in enumerate(chunks):
+                more = 1 if i < len(chunks) - 1 else 0
+                head = f"a=T,f=100,q=2,c={c},r={r},m={more}" if i == 0 else f"m={more}"
+                out.append(f"\x1b_G{head};{chunk}\x1b\\")
+            sys.stdout.write("".join(out) + "\n")
+            sys.stdout.flush()
+        elif shutil.which("chafa"):
+            subprocess.run(["chafa", f"--size={cols}x{avail_rows}", "--align=center", tmp])
+        else:
+            keep = os.path.join(tempfile.gettempdir(), "logo-compare.png")
+            shutil.copy(tmp, keep)
+            subprocess.Popen(["xdg-open", keep], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("(opened in your picture viewer)")
+    finally:
+        os.remove(tmp)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args[0] == "--clear":
+        clear()
+        return 0
+    name = os.path.basename(args[0])
+    name = name[:-4] if name.endswith((".txt", ".png")) else name
+    if not os.path.isfile(os.path.join(LOGOS, name + ".txt")):
+        print(f"logo-compare: no logo called {name}", file=sys.stderr)
+        return 1
+    if len(args) >= 3 and args[1] == "--png":
+        picture(name).write_to_png(args[2])
+        return 0
+    show(name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

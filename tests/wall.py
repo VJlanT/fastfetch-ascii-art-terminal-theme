@@ -10,6 +10,7 @@ import tempfile
 import time
 from contextlib import redirect_stdout
 
+os.environ.pop("__logo_current", None)    # the terminal running the tests has its own logo
 w = importlib.machinery.SourceFileLoader("wall", os.path.expanduser("~/.local/bin/wall")).load_module()
 d = tempfile.mkdtemp()
 w.PICS, w.STATE_DIR = f"{d}/pics", f"{d}/state"

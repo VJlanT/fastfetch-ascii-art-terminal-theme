@@ -224,7 +224,15 @@ EOF
   waitfor "[ -f $WP/zz-t-wall.png ]" 20 && ok "wallpaper drawn automatically for a new logo" || bad "wallpaper sync" "no picture for a new logo"
   rm -f "$OUT/zz-t-wall.txt"
   waitfor "[ ! -e $WP/zz-t-wall.png ]" 20 && ok "wallpaper removed automatically with its logo" || bad "wallpaper sync" "picture left after the logo was removed"
-  [ "$(ls $WP/*.png 2>/dev/null | grep -v '/zz-t-' | wc -l)" = "$(ls $OUT/*.txt | grep -v '/zz-t-' | wc -l)" ] && ok "one wallpaper per logo" || bad "wallpaper count" "$(ls $WP | wc -l) pictures for $(ls $OUT/*.txt | wc -l) logos"
+  # the desktop should show exactly: the logos, minus wallpapers dropped on their own,
+  # plus wallpapers kept after their logo was dropped (as logo-wallpapers decides)
+  python3 -I - <<'EOF' && ok "one wallpaper per logo (plus the kept, minus the dropped)" || bad "wallpaper count" "see above"
+import importlib.machinery, os
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+want = {n for n in m.snapshot() if not n.startswith("zz-t-")}
+have = {f[:-4] for f in os.listdir(m.OUT_DIR) if f.endswith(".png") and not f.startswith("zz-t-")}
+assert want == have, f"missing {sorted(want - have)[:5]}, extra {sorted(have - want)[:5]}"
+EOF
 else
   echo "SKIP  wallpapers (pycairo not installed)"
 fi
@@ -389,6 +397,18 @@ printf 'n\nw\nq\n' | COLUMNS=80 fish -c "function wall; echo \$argv >> $FAKE/cal
 grep -qx 'on' "$FAKE/calls" && grep -qx 'set zz-t-br2' "$FAKE/calls" \
   && ok "logo-browse: w shows the logo's wallpaper on the desktop (starting the slideshow if off)" || bad "logo-browse w" "calls: $(tr '\n' ';' < "$FAKE/calls")"
 rm -rf "$FAKE"
+out=$(printf 'c\nn\nc\nq\n' | KONSOLE_VERSION=1 ffish "logo-browse --last 3" 2>&1)
+[ "$(printf '%s' "$out" | grep -c $'\e_Ga=T,f=100')" = 2 ] && printf '%s' "$out" | grep -q 'zz-t-br2   terminal: yes   desktop: yes' \
+  && ok "logo-browse: c = compare, stays on for the next logo, c again goes back" || bad "logo-browse c" "no picture or status"
+python3 -I - <<'EOF' && ok "logo-compare: terminal logo beside the whole desktop screen, real proportions" || bad "logo-compare picture" "see above"
+import os, subprocess, struct, tempfile
+out = tempfile.mktemp(suffix=".png")
+subprocess.run([os.path.expanduser("~/.local/bin/logo-compare"), "zz-t-br1", "--png", out], check=True)
+w, h = struct.unpack(">II", open(out, "rb").read()[16:24])
+os.remove(out)
+# the desktop panel is a whole 1920x1080 screen; the logo panel (40 rows x 80 columns) is narrower
+assert 1920 + 300 < w < 1920 * 2 and 1080 < h < 1300, (w, h)
+EOF
 got=$(seq3 'b\nq\n')
 [ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
   && ok "logo-browse: b removes from both, then shows the next one" || bad "logo-browse b" "got '$got'"
