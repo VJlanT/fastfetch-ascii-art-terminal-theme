@@ -422,6 +422,12 @@ EOF
 printf 'x\n' > "$OUT/zz-t-nophoto.txt"
 logo-compare zz-t-nophoto --photo 2>&1 | grep -q 'No photo for zz-t-nophoto' && ok "logo-compare --photo: says when there is no photo" || bad "no photo" "no message"
 rm -f "$OUT/zz-t-nophoto.txt"
+got=$(printf 'n\np\nq\n' | ffish "logo-browse zz-t-br2" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] zz-t-br[0-9]' | sed 's/^\[[0-9]*\/[0-9]*\] //' | tr '\n' ' ')
+[ "$got" = "zz-t-br2 zz-t-br3 zz-t-br2 " ] && ok "logo-browse NAME: starts at that logo, n/p continue from there" || bad "logo-browse NAME" "got '$got'"
+got=$(printf 'q\n' | ffish "logo-browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*')
+[ "$got" = "[1/3] zz-t-br3" ] && ok "logo-browse NAME: any case, combined with --last" || bad "logo-browse NAME --last" "got '$got'"
+out=$(ffish "logo-browse zz-t-br" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 logos' && ok "logo-browse NAME: several matches are listed" || bad "logo-browse ambiguous" "$out"
+out=$(ffish "logo-browse zz-t-none" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q "no logo called 'zz-t-none'" && ok "logo-browse NAME: unknown name says so" || bad "logo-browse unknown" "$out"
 got=$(seq3 'b\nq\n')
 [ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
   && ok "logo-browse: b removes from both, then shows the next one" || bad "logo-browse b" "got '$got'"
@@ -439,6 +445,8 @@ got=$(wb 'n\np\nq\n' "--last 3")
   && ok "wall browse: n = next, p = previous, newest first with --last" || bad "wall browse n/p" "got '$got'"
 got=$(wb 'q\n' "--desktop-only --last 3"); case "$got" in "[1/3] zz-t-wb1   terminal: no;") ok "wall browse --desktop-only: the wallpapers no longer in the terminal";; *) bad "wall browse --desktop-only" "got '$got'";; esac
 printf 'c\nq\n' | wall browse --desktop-only --last 1 2>&1 | grep -q 'nothing to compare' && ok "wall browse: c says when there is no terminal version" || bad "wall browse c" "no message"
+got=$(wb 'q\n' "zz-t-wb2"); case "$got" in *"] zz-t-wb2   terminal: yes;") ok "wall browse NAME: starts at that wallpaper";; *) bad "wall browse NAME" "got '$got'";; esac
+out=$(wall browse zz-t-wb 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 wallpapers' && ok "wall browse NAME: several matches are listed" || bad "wall browse ambiguous" "$out"
 out=$(printf 'o\nq\n' | KONSOLE_VERSION=1 wall browse --desktop-only --last 1 2>&1)
 printf '%s' "$out" | grep -q $'\e_Ga=T,f=100' && ok "wall browse: o = original photo" || bad "wall browse o" "no photo shown"
 printf 'r\nq\n' | wall browse --desktop-only --last 1 >/dev/null 2>&1

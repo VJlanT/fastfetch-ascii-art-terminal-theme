@@ -20,6 +20,6 @@ complete -c wall -n "__fish_seen_subcommand_from browse" -l last -x -d 'the N ne
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a drop    -d 'remove a wallpaper (logo stays)'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a restore -d 'bring a wallpaper back'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a help   -d 'all commands'
-complete -c wall -n "__fish_seen_subcommand_from set drop" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
+complete -c wall -n "__fish_seen_subcommand_from set drop browse" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
 complete -c wall -n "__fish_seen_subcommand_from order" -a "random name"
 complete -c wall -n "__fish_seen_subcommand_from every on" -a "1m 5m 10m 30m 1h 6h 1d"

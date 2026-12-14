@@ -96,11 +96,16 @@ including those kept on the desktop after their logo left the terminal.
 |---|---|---|
 | Goes through | the terminal logos | the desktop wallpapers |
 | Shows | the logo as text | the wallpaper as the whole screen |
+| Start at a given one | `logo-browse 'OnizukaSmokeB&W'` | `wall browse 'OnizukaSmokeB&W'` |
 | Only the newest | `--since 2h`, `--last 5` | `--since 2h`, `--last 5` |
 | Only the desktop-only ones | | `--desktop-only` |
 
 `--since` takes `30m`, `2h`, `3d`, `2w`, `today`, `yesterday`, `monday`, `2026-12-01` or
 `"2026-12-13 14:00"`; with `--since` or `--last` the newest come first. They combine.
+A name opens the browser on that image; `n` / `p` then go on through the others. Part
+of the name is enough (`logo-browse oniz`), in any case; if several match, they are
+listed. Quote names with `&`, `?` or spaces. It combines with the options:
+`wall browse --desktop-only albafica`.
 
 | Key | In both browsers |
 |---|---|

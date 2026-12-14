@@ -4,6 +4,7 @@ counterpart of logo-browse, which goes through the terminal logos). It includes 
 wallpapers kept on the desktop after their terminal logo was removed.
 
   wall browse                  every wallpaper, by name
+  wall browse NAME             start at that one (part of the name is enough)
   wall browse --desktop-only   only the wallpapers that are not in the terminal
   wall browse --since 2h       added in the last 2 hours, newest first
               --since 30m / 3d / 2w / today / yesterday / 2026-12-01
@@ -77,7 +78,7 @@ def main():
     if any(a in ("-h", "--help") for a in args):
         print(__doc__.strip())
         return 0
-    opts = {"since": None, "last": None, "only": False}
+    opts = {"since": None, "last": None, "only": False, "name": None}
     i = 0
     while i < len(args):
         a = args[i]
@@ -89,6 +90,8 @@ def main():
         elif a.startswith(("--since=", "--last=")):
             key, _, value = a[2:].partition("=")
             opts[key] = value
+        elif not a.startswith("-") and opts["name"] is None:
+            opts["name"] = a
         else:
             sys.exit(f"wall browse: unknown option '{a}' (see: wall browse --help)")
         i += 1
@@ -110,7 +113,21 @@ def main():
         print("No wallpapers" + (" added in that time." if timed else " to show."))
         return 1
 
-    k, view = 0, "desktop"          # desktop, compare (c) or photo (o)
+    k = 0
+    if opts["name"]:
+        want = os.path.basename(opts["name"]).lower()
+        want = want[:-4] if want.endswith((".png", ".txt")) else want
+        for test in (lambda n: n.lower() == want, lambda n: n.lower().startswith(want), lambda n: want in n.lower()):
+            hits = [i for i, n in enumerate(names) if test(n)]
+            if hits:
+                break
+        if not hits:
+            sys.exit(f"wall browse: no wallpaper called '{opts['name']}'" + (" in that selection" if timed or opts["only"] else ""))
+        if len(hits) > 1:
+            sys.exit(f"wall browse: '{opts['name']}' matches {len(hits)} wallpapers:\n"
+                     + "\n".join("  " + names[i] for i in hits[:12]))
+        k = hits[0]
+    view = "desktop"          # desktop, compare (c) or photo (o)
     try:
         while 0 <= k < len(names):
             name = names[k]

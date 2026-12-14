@@ -1,5 +1,6 @@
 function logo-browse --description 'Look through the logos: next, previous, show on the desktop, remove'
     # logo-browse                  every logo, by name
+    # logo-browse NAME             start at that logo (part of the name is enough)
     # logo-browse --since 2h       logos added in the last 2 hours, newest first
     #             --since 30m / 3d / 2w     minutes, hours, days, weeks
     #             --since today / yesterday / monday / "3 days ago"
@@ -76,6 +77,39 @@ function logo-browse --description 'Look through the logos: next, previous, show
         return 1
     end
     set -l k 1
+    if set -q argv[1]
+        # start at the logo asked for: exact name, else start of a name, else part of one
+        set -l want (string lower -- (string replace -r '\.txt$' '' -- (basename -- $argv[1])))
+        set -l names (for f in $files; string lower -- (basename $f .txt); end)
+        set -l hits
+        for test in exact start part
+            set hits
+            for i in (seq (count $names))
+                switch $test
+                    case exact
+                        test "$names[$i]" = "$want"; and set -a hits $i
+                    case start
+                        string match -q -- "$want*" $names[$i]; and set -a hits $i
+                    case part
+                        string match -q -- "*$want*" $names[$i]; and set -a hits $i
+                end
+            end
+            set -q hits[1]; and break
+        end
+        if not set -q hits[1]
+            set -l where ""
+            test $timed = 1; and set where " in that selection"
+            echo "logo-browse: no logo called '$argv[1]'$where" >&2
+            return 1
+        else if set -q hits[2]
+            echo "logo-browse: '$argv[1]' matches "(count $hits)" logos:" >&2
+            for i in $hits[1..12]
+                echo "  "(basename $files[$i] .txt) >&2
+            end
+            return 1
+        end
+        set k $hits[1]
+    end
     set -l view text          # text, compare (c) or photo (o)
     while test $k -ge 1 -a $k -le (count $files)
         set -l f $files[$k]
