@@ -1,0 +1,276 @@
+/*
+    The living ASCII wallpaper itself, without anything Plasma-specific (so it can be
+    tested on its own). It receives the picture to show as JSON (written by `wall`,
+    from the files of logo-wallpapers) and its settings as `cfg`.
+
+    The characters are not stored anywhere: the shader (../shaders/ascii.frag) runs the
+    converter of logo-convert on the photo for every frame, which is what makes the
+    transitions, the resolution changes and the colour modes possible.
+*/
+import QtQuick
+
+Item {
+    id: view
+
+    property var cfg: ({})
+    property string pictureJson: ""
+
+    // --- settings, with their defaults ---------------------------------------------
+    function c(key, fallback) {
+        const v = cfg ? cfg[key] : undefined;
+        return v === undefined || v === null || v === "" ? fallback : v;
+    }
+    readonly property string transition: c("Transition", "morph")
+    readonly property bool colourVersion: c("TransitionColour", false)
+    readonly property real speed: Math.max(0.2, Number(c("Speed", 1)))
+    readonly property int columns: Number(c("Columns", 0))
+    readonly property bool breathe: c("Breathe", false)
+    readonly property int breatheMin: Number(c("BreatheMin", 110))
+    readonly property int breatheMax: Number(c("BreatheMax", 190))
+    readonly property real breathePeriod: Math.max(2, Number(c("BreathePeriod", 12)))
+    readonly property real shimmer: c("Shimmer", false) ? Number(c("ShimmerAmount", 0.03)) : 0
+    readonly property bool sweep: c("Sweep", false)
+    readonly property real sweepPeriod: Math.max(2, Number(c("SweepEvery", 8)))
+    readonly property bool nightDim: c("NightDim", false)
+    readonly property string colourMode: c("ColourByHour", false) ? hourMode : c("ColourMode", "original")
+    readonly property bool cycle: c("Cycle", true)
+    readonly property string cycleSource: c("CycleSource", "picture")
+    readonly property real cyclePeriod: Math.max(0.5, Number(c("CyclePeriod", 2.5)))
+    readonly property bool colourSweep: c("ColourSweep", false)
+    readonly property int fps: Math.max(5, Math.min(60, Number(c("Fps", 30))))
+
+    readonly property var modes: ({original: 0, palette: 1, mono: 2, duo: 3, white: 4, boosted: 5})
+    readonly property var presets: ({
+        synthwave: ["ff2bd6", "22d3ee", "7c3aed"], sunset: ["ff7a18", "ff3d6e", "8b2fc9"],
+        ocean: ["00b4d8", "0077b6", "90e0ef"], forest: ["2d6a4f", "95d5b2", "d8f3dc"],
+        fire: ["ffba08", "e85d04", "9d0208"], ice: ["e0fbfc", "98c1d9", "3d5a80"],
+        neon: ["39ff14", "ff073a", "00e5ff"], gold: ["ffd166", "c0c0c0", "8d6e3f"]
+    })
+
+    // --- the clock -------------------------------------------------------------------
+    property real t: 0
+    readonly property real t0: Date.now()
+    property real hour: new Date().getHours() + new Date().getMinutes() / 60
+    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe
+                                   || transAnim.running || (cycleSource === "tour" && cycle)
+    Timer {
+        interval: 1000 / view.fps; repeat: true
+        running: view.moving && view.visible
+        onTriggered: view.t = ((Date.now() - view.t0) / 1000) % 3600
+    }
+    Timer {
+        interval: 60000; repeat: true; running: true
+        onTriggered: { const d = new Date(); view.hour = d.getHours() + d.getMinutes() / 60; }
+    }
+    readonly property string hourMode: hour >= 7 && hour < 18 ? "original"
+        : (hour >= 18 && hour < 21) || (hour >= 5 && hour < 7) ? "duo" : "mono"
+    readonly property real dim: {
+        if (!nightDim && !c("ColourByHour", false)) return 1;
+        const h = hour;
+        if (h >= 8 && h < 19) return 1;
+        if (h >= 22 || h < 5) return 0.45;
+        if (h >= 19) return 1 - 0.55 * (h - 19) / 3;
+        if (h < 8) return 0.45 + 0.55 * (h - 5) / 3;
+        return 1;
+    }
+
+    // --- the two pictures: the one on screen (front) and the one coming ---------------
+    property var pics: [null, null]
+    property int front: 0
+    property var waiting: null
+    readonly property var picA: pics[front]
+    readonly property var picB: pics[1 - front]
+    function imageOf(i) { return i === 0 ? img0 : img1; }
+
+    Image { id: img0; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
+    Image { id: img1; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
+
+    onPictureJsonChanged: receive()
+    Component.onCompleted: receive()
+
+    function receive() {
+        let p;
+        try { p = JSON.parse(pictureJson); } catch (e) { return; }
+        if (!p || !p.name) return;
+        if (transAnim.running) { transAnim.stop(); finish(); }
+        if (picA && picA.name === p.name) {                // same picture, redrawn
+            pics = front === 0 ? [p, pics[1]] : [pics[0], p];
+            return;
+        }
+        const slot = picA ? 1 - front : front;
+        waiting = {slot: slot, pic: p};
+        const img = imageOf(slot), url = p.photo || "";
+        if (img.source.toString() === url && (img.status === Image.Ready || url === "")) loaded();
+        else img.source = url;
+        if (url === "") loaded();
+    }
+
+    function loaded() {
+        if (!waiting) return;
+        const img = imageOf(waiting.slot);
+        if (waiting.pic.photo && img.status !== Image.Ready && img.status !== Image.Error) return;
+        const w = waiting; waiting = null;
+        const p = w.pic;
+        if (p.photo && img.status === Image.Error) p.photo = "";   // show the PNG instead
+        pics = w.slot === 0 ? [p, pics[1]] : [pics[0], p];
+        if (w.slot === front) return;                       // first picture: no transition
+        start();
+    }
+
+    // --- transitions -----------------------------------------------------------------
+    property int trans: 0          // 0 none, 1 morph, 2 type-in, 3 focus, 4 fade
+    property real prog: 0
+    function start() {
+        let kind = ({morph: 1, typein: 2, focus: 3, fade: 4, cut: 0})[transition];
+        if (kind === undefined) kind = 1;
+        if (!picA || !picA.photo || !picB || !picB.photo) kind = kind === 0 ? 0 : 4;
+        if (kind === 0) { finish(); return; }
+        trans = kind;
+        prog = 0;
+        const base = {1: 1800, 2: 2400, 3: 2800, 4: 900}[kind] * (colourVersion && kind !== 4 ? 1.4 : 1);
+        transAnim.duration = base / speed;
+        transAnim.restart();
+    }
+    function finish() { front = 1 - front; trans = 0; prog = 0; }
+    NumberAnimation { id: transAnim; target: view; property: "prog"; from: 0; to: 1; onFinished: view.finish() }
+
+    // --- where the pictures go, and with how many columns ------------------------------
+    FontMetrics { id: fm; font.family: view.picA ? view.picA.font : "monospace"; font.pixelSize: 64 }
+    readonly property real adv: fm.advanceWidth("M")
+    readonly property real lineH: fm.lineSpacing
+    readonly property string ramp: picA && picA.ramp ? picA.ramp : " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
+
+    // where the PNG wallpaper has its text, scaled to this screen as the PNG would be
+    function areaOf(p) {
+        if (!p || !p.area) return Qt.vector4d(0, 0, 1, 1);
+        const k = Math.min(width / p.size[0], height / p.size[1]);
+        const ox = (width - p.size[0] * k) / 2, oy = (height - p.size[1] * k) / 2;
+        return Qt.vector4d(ox + p.area[0] * k, oy + p.area[1] * k, p.area[2] * k, p.area[3] * k);
+    }
+    function dimsOf(p, cols) {
+        if (!p || !p.photo) return Qt.vector4d(1, 1, 1, 1);
+        const n = Math.max(1, Math.round(cols));
+        const rows = n === p.cols ? p.rows : Math.max(1, Math.round(n * p.ratio / 2));
+        return Qt.vector4d(p.bw, p.bh, n, rows);
+    }
+    function mixArea(a, b, k) { return Qt.vector4d(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, a.w + (b.w - a.w) * k); }
+    function ease(x) { return x * x * (3 - 2 * x); }
+
+    // columns of the picture on screen when no transition changes them
+    function restingCols(p) {
+        if (!p) return 150;
+        if (breathe) return breatheMin + (breatheMax - breatheMin) * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / breathePeriod));
+        return columns > 0 ? columns : p.cols;
+    }
+    readonly property real focusCols: prog < 0.5 ? restingCols(picA) + (7 - restingCols(picA)) * ease(prog * 2)
+                                                 : 7 + (restingCols(picB) - 7) * ease(prog * 2 - 1)
+    readonly property var areaA: trans === 3 ? mixArea(areaOf(picA), areaOf(picB), ease(Math.min(1, Math.max(0, (prog - 0.3) / 0.4)))) : areaOf(picA)
+    readonly property var areaB: trans === 3 ? areaA : areaOf(picB)
+
+    // --- colours -----------------------------------------------------------------------
+    function col(hex) { return Qt.color("#" + hex); }
+    function palOf(p, i) { return p && p.pal ? col(p.pal[i]) : Qt.color("white"); }
+    readonly property var cyclePal: {
+        const src = cycleSource;
+        if (src === "custom") return [c("Custom1", "#ff2bd6"), c("Custom2", "#22d3ee"), c("Custom3", "#ffd166")];
+        if (src === "tour") {
+            const keys = Object.keys(presets);
+            return presets[keys[Math.floor(t / (cyclePeriod * 3)) % keys.length]].map(col);
+        }
+        if (presets[src]) return presets[src].map(col);
+        return picA && picA.pal ? picA.pal.map(col) : [Qt.color("white"), Qt.color("white"), Qt.color("white")];
+    }
+
+    // --- the glyph atlas: every character of the ramp, in the wallpaper's font --------
+    Item {
+        id: atlasRow
+        width: view.ramp.length * view.adv
+        height: view.lineH
+        Repeater {
+            model: view.ramp.length
+            Text {
+                x: index * view.adv
+                width: view.adv; height: view.lineH
+                text: view.ramp.charAt(index)
+                textFormat: Text.PlainText
+                color: "white"
+                font.family: fm.font.family
+                font.pixelSize: 64
+            }
+        }
+    }
+    ShaderEffectSource { id: atlasTex; sourceItem: atlasRow; hideSource: true; mipmap: true; smooth: true }
+
+    // --- the picture ----------------------------------------------------------------
+    Rectangle { anchors.fill: parent; color: "black" }
+
+    ShaderEffect {
+        id: fx
+        anchors.fill: parent
+        visible: !!view.picA && !!view.picA.photo || (view.trans > 0 && !!view.picB && !!view.picB.photo)
+        fragmentShader: Qt.resolvedUrl("../shaders/ascii.frag.qsb")
+
+        property variant atlas: atlasTex
+        property variant photoA: view.imageOf(view.front)
+        property variant photoB: view.imageOf(1 - view.front)
+        property vector2d viewSize: Qt.vector2d(width, height)
+        property real dpr: Screen.devicePixelRatio || 1
+        property real nglyph: view.ramp.length
+        property real contrast: view.picA ? view.picA.contrast : 1.1
+        property real brightness: view.picA ? view.picA.brightness : 0
+        property real time: view.t
+        property vector4d areaA: view.areaA
+        property vector4d dimsA: view.dimsOf(view.picA, view.trans === 3 && view.prog < 0.5 ? view.focusCols : view.restingCols(view.picA))
+        property vector4d areaB: view.areaB
+        property vector4d dimsB: view.dimsOf(view.picB, view.trans === 3 ? view.focusCols : view.restingCols(view.picB))
+        property real hasA: view.picA && view.picA.photo ? 1 : 0
+        property real hasB: view.picB && view.picB.photo ? 1 : 0
+        property color palA0: view.palOf(view.picA, 0)
+        property color palA1: view.palOf(view.picA, 1)
+        property color palA2: view.palOf(view.picA, 2)
+        property real midA: view.picA ? view.picA.mid : 128
+        property color palB0: view.palOf(view.picB, 0)
+        property color palB1: view.palOf(view.picB, 1)
+        property color palB2: view.palOf(view.picB, 2)
+        property real midB: view.picB ? view.picB.mid : 128
+        property real trans: view.trans
+        property real prog: view.prog
+        property real colourVer: view.colourVersion ? 1 : 0
+        property real mode: view.modes[view.colourMode] !== undefined ? view.modes[view.colourMode] : 0
+        property real forcePal: view.trans === 3 && view.colourVersion && view.focusCols < 45 ? 1 : 0
+        property real cycleOn: view.cycle ? 1 : 0
+        property real cyclePeriod: view.cyclePeriod
+        property color cyc0: view.cyclePal[0]
+        property color cyc1: view.cyclePal[1]
+        property color cyc2: view.cyclePal[2]
+        property real csweep: view.colourSweep ? 1 : 0
+        property real shimmer: view.shimmer
+        property real sweep: view.sweep ? 1 : 0
+        property real sweepPeriod: view.sweepPeriod
+        property real dim: view.dim
+    }
+
+    // a wallpaper without its photo (made from the logo only): the PNG, as before
+    Image {
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectFit
+        source: view.picA && !view.picA.photo ? view.picA.png : ""
+        opacity: view.trans === 4 ? 1 - view.prog : 1
+        smooth: true
+    }
+    Image {
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectFit
+        source: view.trans > 0 && view.picB && !view.picB.photo ? view.picB.png : ""
+        opacity: view.prog
+        smooth: true
+    }
+
+    Text {
+        anchors.centerIn: parent
+        visible: !view.picA
+        color: "#888"
+        font.pixelSize: 18
+        text: "Living ASCII wallpaper: start it with  wall live on"
+    }
+}

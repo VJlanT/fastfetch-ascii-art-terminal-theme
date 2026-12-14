@@ -1,0 +1,159 @@
+/*
+    Settings page of Living ASCII (right-click the desktop > Desktop and Wallpaper),
+    in the three families of the demo: transitions, reactions, colours.
+*/
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC2
+import org.kde.kquickcontrols as KQuickControls
+import org.kde.kirigami as Kirigami
+
+Kirigami.FormLayout {
+    id: root
+    twinFormLayouts: parentLayout
+    property alias formLayout: root
+
+    // string settings, kept in step with their combo boxes below
+    property string cfg_Transition
+    property string cfg_ColourMode
+    property string cfg_CycleSource
+    property alias cfg_TransitionColour: transColour.checked
+    property alias cfg_Speed: speed.value
+    property alias cfg_Columns: columns.value
+    property alias cfg_Breathe: breathe.checked
+    property alias cfg_BreatheMin: breatheMin.value
+    property alias cfg_BreatheMax: breatheMax.value
+    property alias cfg_BreathePeriod: breathePeriod.value
+    property alias cfg_Shimmer: shimmer.checked
+    property alias cfg_ShimmerAmount: shimmerAmount.value
+    property alias cfg_Sweep: sweep.checked
+    property alias cfg_SweepEvery: sweepEvery.value
+    property alias cfg_NightDim: nightDim.checked
+    property alias cfg_ColourByHour: byHour.checked
+    property alias cfg_Cycle: cycle.checked
+    property alias cfg_CyclePeriod: cyclePeriod.value
+    property alias cfg_Custom1: custom1.color
+    property alias cfg_Custom2: custom2.color
+    property alias cfg_Custom3: custom3.color
+    property alias cfg_ColourSweep: colourSweep.checked
+    property alias cfg_Fps: fps.value
+
+    component Choice: QQC2.ComboBox {
+        property string setting
+        signal picked(string value)
+        textRole: "text"
+        valueRole: "value"
+        Component.onCompleted: currentIndex = Math.max(0, indexOfValue(setting))
+        onSettingChanged: currentIndex = Math.max(0, indexOfValue(setting))
+        onActivated: picked(currentValue)
+    }
+
+    // ---- transitions -------------------------------------------------------------
+    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "Transitions: when the picture changes" }
+    Choice {
+        Kirigami.FormData.label: "Transition:"
+        model: [{text: "Morph: down the ramp and back up", value: "morph"},
+                {text: "Focus: coarse blocks, then sharp again", value: "focus"},
+                {text: "Type-in: printed like the terminal", value: "typein"},
+                {text: "Fade", value: "fade"},
+                {text: "None", value: "cut"}]
+        setting: root.cfg_Transition
+        onPicked: v => root.cfg_Transition = v
+    }
+    QQC2.CheckBox { id: transColour; text: "Colour version (through the 3 colours, or white first)" }
+    RowLayout {
+        Kirigami.FormData.label: "Speed:"
+        QQC2.Slider { id: speed; from: 0.3; to: 3; stepSize: 0.1 }
+        QQC2.Label { text: speed.value.toFixed(1) + "×" }
+    }
+
+    // ---- reactions -----------------------------------------------------------------
+    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "Reactions: on the picture on screen" }
+    RowLayout {
+        Kirigami.FormData.label: "Columns:"
+        QQC2.SpinBox { id: columns; from: 0; to: 400; stepSize: 10 }
+        QQC2.Label { text: columns.value === 0 ? "as the PNG (150)" : "same space, " + (columns.value < 150 ? "bigger" : "smaller") + " characters" }
+    }
+    QQC2.CheckBox { id: breathe; text: "Breathing: the resolution rises and falls" }
+    RowLayout {
+        Kirigami.FormData.label: "Between:"
+        enabled: breathe.checked
+        QQC2.SpinBox { id: breatheMin; from: 10; to: 400; stepSize: 10 }
+        QQC2.Label { text: "and" }
+        QQC2.SpinBox { id: breatheMax; from: 10; to: 400; stepSize: 10 }
+        QQC2.Label { text: "columns, one breath every" }
+        QQC2.SpinBox { id: breathePeriod; from: 2; to: 120 }
+        QQC2.Label { text: "s" }
+    }
+    QQC2.CheckBox { id: shimmer; text: "Shimmer: characters flicker along the ramp" }
+    RowLayout {
+        Kirigami.FormData.label: "Amount:"
+        enabled: shimmer.checked
+        QQC2.Slider { id: shimmerAmount; from: 0.005; to: 0.2; stepSize: 0.005 }
+        QQC2.Label { text: Math.round(shimmerAmount.value * 100) + "% of the characters" }
+    }
+    QQC2.CheckBox { id: sweep; text: "Light sweep" }
+    RowLayout {
+        Kirigami.FormData.label: "Every:"
+        enabled: sweep.checked || colourSweep.checked
+        QQC2.SpinBox { id: sweepEvery; from: 2; to: 120 }
+        QQC2.Label { text: "seconds (light and colour sweeps)" }
+    }
+    QQC2.CheckBox { id: nightDim; text: "Dimmer at night" }
+
+    // ---- colours -----------------------------------------------------------------
+    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "Colours" }
+    Choice {
+        Kirigami.FormData.label: "Colour mode:"
+        enabled: !byHour.checked
+        model: [{text: "Original", value: "original"},
+                {text: "Palette (the 3 theme colours)", value: "palette"},
+                {text: "Monochrome", value: "mono"},
+                {text: "Duotone", value: "duo"},
+                {text: "White", value: "white"},
+                {text: "Boosted (outside your rule)", value: "boosted"}]
+        setting: root.cfg_ColourMode
+        onPicked: v => root.cfg_ColourMode = v
+    }
+    QQC2.CheckBox { id: byHour; text: "Colours by the hour (day original, dusk duotone, night monochrome)" }
+    QQC2.CheckBox { id: cycle; text: "Palette cycling" }
+    Choice {
+        Kirigami.FormData.label: "Colours to cycle:"
+        enabled: cycle.checked
+        model: [{text: "The picture's 3 colours", value: "picture"},
+                {text: "Synthwave (outside your rule)", value: "synthwave"},
+                {text: "Sunset (outside your rule)", value: "sunset"},
+                {text: "Ocean (outside your rule)", value: "ocean"},
+                {text: "Forest (outside your rule)", value: "forest"},
+                {text: "Fire (outside your rule)", value: "fire"},
+                {text: "Ice (outside your rule)", value: "ice"},
+                {text: "Neon (outside your rule)", value: "neon"},
+                {text: "Gold and silver (outside your rule)", value: "gold"},
+                {text: "A tour of all the palettes (outside your rule)", value: "tour"},
+                {text: "My own 3 colours (outside your rule)", value: "custom"}]
+        setting: root.cfg_CycleSource
+        onPicked: v => root.cfg_CycleSource = v
+    }
+    RowLayout {
+        Kirigami.FormData.label: "My 3 colours:"
+        enabled: cycle.checked && root.cfg_CycleSource === "custom"
+        KQuickControls.ColorButton { id: custom1 }
+        KQuickControls.ColorButton { id: custom2 }
+        KQuickControls.ColorButton { id: custom3 }
+    }
+    RowLayout {
+        Kirigami.FormData.label: "One step every:"
+        enabled: cycle.checked
+        QQC2.Slider { id: cyclePeriod; from: 0.5; to: 10; stepSize: 0.5 }
+        QQC2.Label { text: cyclePeriod.value.toFixed(1) + " s" }
+    }
+    QQC2.CheckBox { id: colourSweep; text: "Colour sweep: a band shows the original colours" }
+
+    // ---- cost ------------------------------------------------------------------------
+    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: "Smoothness" }
+    RowLayout {
+        Kirigami.FormData.label: "Frames per second:"
+        QQC2.SpinBox { id: fps; from: 5; to: 60 }
+        QQC2.Label { text: "only while something moves; a still picture costs nothing" }
+    }
+}

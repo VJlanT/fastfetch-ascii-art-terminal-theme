@@ -25,6 +25,15 @@ for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/funct
 for f in "$REPO"/fish/completions/*.fish; do remove "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 remove "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 remove "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+LIVE="$HOME/.local/share/plasma/wallpapers/fastfetch.livingascii"
+if [ -L "$LIVE" ] && [ "$(readlink "$LIVE")" = "$REPO/plasma/living-ascii" ]; then rm "$LIVE"; say "removed  $LIVE"
+elif [ -d "$LIVE" ] && diff -rq "$REPO/plasma/living-ascii" "$LIVE" >/dev/null 2>&1; then rm -r "$LIVE"; say "removed  $LIVE"
+elif [ -e "$LIVE" ]; then say "kept     $LIVE (changed since install)"; fi
+rm -rf "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"
+if [ -f "$HOME/.local/share/applications/wall-panel.desktop" ]; then
+  python3 "$REPO/bin/wall" panel key none >/dev/null 2>&1 || true
+  rm -f "$HOME/.local/share/applications/wall-panel.desktop"; say "removed  sidebar shortcut"
+fi
 
 CONFIG="$HOME/.config/fish/config.fish"
 if [ -f "$CONFIG" ] && grep -q 'fastfetch-ascii-art-terminal-theme' "$CONFIG"; then

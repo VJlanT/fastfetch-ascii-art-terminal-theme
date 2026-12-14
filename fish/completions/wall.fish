@@ -1,5 +1,5 @@
 # Tab completion for wall (desktop wallpaper slideshow)
-set -l cmds on off next prev set shell name list every pause resume order browse drop restore help
+set -l cmds on off next prev set shell name list every pause resume order browse drop restore live fx panel help
 complete -c wall -f
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a on     -d 'start the slideshow'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a off    -d 'stop, put back your wallpaper'
@@ -19,7 +19,20 @@ complete -c wall -n "__fish_seen_subcommand_from browse" -l since -x -a "30m 2h 
 complete -c wall -n "__fish_seen_subcommand_from browse" -l last -x -d 'the N newest'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a drop    -d 'remove a wallpaper (logo stays)'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a restore -d 'bring a wallpaper back'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a live   -d 'pictures drawn live (on/off)'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a fx     -d 'living wallpaper settings'
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a panel  -d 'open or close the sidebar'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a help   -d 'all commands'
 complete -c wall -n "__fish_seen_subcommand_from set drop browse" -a "(path basename -E ~/Pictures/logo-wallpapers/*.png)"
 complete -c wall -n "__fish_seen_subcommand_from order" -a "random name"
 complete -c wall -n "__fish_seen_subcommand_from every on" -a "1m 5m 10m 30m 1h 6h 1d"
+complete -c wall -n "__fish_seen_subcommand_from live" -a "on off"
+complete -c wall -n "__fish_seen_subcommand_from panel; and not __fish_seen_subcommand_from key" -a key -d 'set its keyboard shortcut'
+complete -c wall -n "__fish_seen_subcommand_from key" -a "Meta+Shift+W none"
+# wall fx NAME VALUE: the names, then the values of that setting
+set -l fxnames transition transition-colour speed columns breathe breathe-min breathe-max breathe-period shimmer shimmer-amount sweep sweep-every night-dim colour-mode colour-by-hour cycle cycle-source cycle-period custom1 custom2 custom3 colour-sweep fps
+complete -c wall -n "__fish_seen_subcommand_from fx; and not __fish_seen_subcommand_from $fxnames" -a "$fxnames"
+complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from transition" -a "morph focus typein fade cut"
+complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from colour-mode" -a "original palette mono duo white boosted"
+complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from cycle-source" -a "picture synthwave sunset ocean forest fire ice neon gold tour custom"
+complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from transition-colour breathe shimmer sweep night-dim colour-by-hour cycle colour-sweep" -a "on off"

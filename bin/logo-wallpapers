@@ -8,6 +8,11 @@ A screen has much more room than a terminal, so when the logo's photo is in
 columns (150 by default: same characters, contrast and colours as the logo, just
 finer), with its empty borders removed. Logos without a photo use the logo itself.
 
+For the living wallpaper (wall live on), each wallpaper also gets its photo cropped
+the same way and a small description (palette, sizes) in
+~/.local/share/fastfetch-ascii-art-terminal-theme/live: the plugin draws the
+characters itself from them.
+
 The folder is kept in step with the logos: new or changed logos get a new picture,
 pictures of removed logos are deleted. Run automatically by logo-wallpapers.path.
 
@@ -24,7 +29,9 @@ import importlib.machinery
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.parse
 
 try:
     import cairo
@@ -40,6 +47,10 @@ FONT = "CaskaydiaMono Nerd Font Mono"
 FILL = 0.85
 COLS = 150
 DONE_DIR = os.path.join(HOME, "Pictures", "logos-in", "done")
+LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
+LIVE_VERSION = 2              # raise when the description changes: every one is redone
+LIVE_MAX = 2048                # wider crops are scaled down for the living wallpaper
+PALETTE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "logo-palette")
 # the converter (same folder as this script) does the photo -> characters part
 convert = importlib.machinery.SourceFileLoader(
     "logo_convert", os.path.join(os.path.dirname(os.path.realpath(__file__)), "logo-convert")).load_module()
@@ -81,15 +92,17 @@ def photo_for(name):
     return None
 
 
-def art(name, logo):
+def art(name, logo, used=None):
     """The lines to draw: from the photo at COLS columns (empty borders removed),
-    or the logo itself when there is no photo."""
+    or the logo itself when there is no photo. `used`, a dict, receives the photo
+    and the part of it that was drawn."""
     photo = photo_for(name)
     if photo:
         try:
             raw, w, h = convert.decode(photo)
             lines, ink = convert.render(raw, w, (0, 0, w, h), COLS)
             box = convert.content_box(ink)
+            crop = (0, 0, w, h)
             if box and box != (0, 0, COLS, len(ink)):
                 c0, r0, c1, r1 = box
                 rows = len(ink)
@@ -97,6 +110,8 @@ def art(name, logo):
                         max(int(c0 * w / COLS) + 1, round(c1 * w / COLS)),
                         max(int(r0 * h / rows) + 1, round(r1 * h / rows)))
                 lines, _ = convert.render(raw, w, crop, COLS)
+            if used is not None:
+                used.update(photo=photo, crop=crop)
             return lines
         except Exception:
             pass                                   # unreadable photo: use the logo
@@ -127,6 +142,20 @@ def parse(lines):
     return rows
 
 
+def layout(cr, cols, rows):
+    """Where the art goes on the picture: left, top, cell width, line height, ascent.
+    Leaves cr at the font size used."""
+    w, h = SIZE
+    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(100)
+    advance = cr.text_extents("M").x_advance          # one character cell, at size 100
+    line_h = cr.font_extents()[2]                      # line height, at size 100
+    cr.set_font_size(100 * min(w * FILL / (cols * advance), h * FILL / (rows * line_h)))
+    advance = cr.text_extents("M").x_advance          # at the real size: whole pixels
+    ascent, _, line_h = cr.font_extents()[:3]
+    return (w - cols * advance) / 2, (h - rows * line_h) / 2, advance, line_h, ascent
+
+
 def render(lines, out):
     rows = parse(lines)
     w, h = SIZE
@@ -135,17 +164,9 @@ def render(lines, out):
     cr.set_source_rgb(0, 0, 0)
     cr.paint()
     if rows:
-        cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        cr.set_font_size(100)
-        advance = cr.text_extents("M").x_advance          # one character cell, at size 100
-        line_h = cr.font_extents()[2]                      # line height, at size 100
         cols = max(len(r) for r in rows)
-        size = 100 * min(w * FILL / (cols * advance), h * FILL / (len(rows) * line_h))
-        cr.set_font_size(size)
-        advance = cr.text_extents("M").x_advance
-        ascent, _, line_h = cr.font_extents()[:3]
-        x0 = (w - cols * advance) / 2
-        y0 = (h - len(rows) * line_h) / 2 + ascent
+        x0, top, advance, line_h, ascent = layout(cr, cols, len(rows))
+        y0 = top + ascent
         for y, cells in enumerate(rows):
             for x, (ch, colour) in enumerate(cells):
                 if ch == " ":
@@ -156,6 +177,62 @@ def render(lines, out):
     tmp = out + ".tmp.png"
     surface.write_to_png(tmp)
     os.replace(tmp, out)            # the slideshow never sees a half-written picture
+
+
+def palette(logo, lines):
+    """The 3 theme colours, as the prompt uses them: from the logo when there is one."""
+    tmp = None
+    if logo is None:
+        tmp = os.path.join(LIVE_DIR, ".palette.txt")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+    try:
+        out = subprocess.run([sys.executable, PALETTE, logo or tmp], capture_output=True, text=True).stdout.split()
+    finally:
+        if tmp:
+            os.remove(tmp)
+    return out[:3] if len(out) >= 3 else ["ffffff", "c0c0c0", "808080"]
+
+
+def write_live(name, logo, lines, used):
+    """What the living wallpaper needs to draw this wallpaper itself."""
+    os.makedirs(LIVE_DIR, exist_ok=True)
+    cells = [c for row in parse(lines) for c in row if c[0] != " "]
+    lums = sorted(255 * (.299 * r + .587 * g + .114 * b) for _, (r, g, b) in cells)
+    cols, rows = max((len(r) for r in parse(lines)), default=COLS), len(lines)
+    x0, top, advance, line_h, _ = layout(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1, 1)), cols, rows)
+    data = {"v": LIVE_VERSION, "name": name, "cols": cols, "rows": rows,
+            "size": list(SIZE), "area": [x0, top, cols * advance, rows * line_h],
+            "font": FONT, "fill": FILL, "contrast": convert.CONTRAST, "brightness": convert.BRIGHTNESS,
+            "ramp": convert.RAMP, "pal": palette(logo, lines), "mid": lums[len(lums) // 2] if lums else 128,
+            "png": "file://" + urllib.parse.quote(os.path.join(OUT_DIR, name + ".png"))}
+    image = os.path.join(LIVE_DIR, name + ".jpg")
+    if used:
+        x0, y0, x1, y1 = used["crop"]
+        scale = f",scale={LIVE_MAX}:-1:flags=neighbor" if x1 - x0 > LIVE_MAX else ""
+        tmp = image + ".tmp.jpg"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", used["photo"], "-frames:v", "1",
+                        "-vf", f"crop={x1 - x0}:{y1 - y0}:{x0}:{y0}{scale}", "-q:v", "2", tmp], check=True)
+        os.replace(tmp, image)
+        bw, bh = convert.image_size(image)
+        data.update(photo="file://" + urllib.parse.quote(image), bw=bw, bh=bh, ratio=(y1 - y0) / (x1 - x0))
+    elif os.path.exists(image):
+        os.remove(image)
+    tmp = os.path.join(LIVE_DIR, name + ".json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, os.path.join(LIVE_DIR, name + ".json"))
+
+
+def live_ok(name, newest):
+    f = os.path.join(LIVE_DIR, name + ".json")
+    try:
+        if os.path.getmtime(f) < newest:
+            return False
+        with open(f, encoding="utf-8") as fh:
+            return json.load(fh).get("v") == LIVE_VERSION
+    except (OSError, ValueError):
+        return False
 
 
 DESK = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "desktop.json")
@@ -197,17 +274,27 @@ def sync(redo):
         if logo is None and photo is None:     # desktop only, nothing to redraw it from
             continue
         newest = max(mtime, os.path.getmtime(photo) if photo else 0)
-        if not redo and os.path.exists(out) and os.path.getmtime(out) >= newest:
+        png_ok = not redo and os.path.exists(out) and os.path.getmtime(out) >= newest
+        if png_ok and live_ok(name, newest):
             continue
         try:
-            render(art(name, logo), out)
-            made += 1
-        except FileNotFoundError:              # logo removed while drawing
+            used = {}
+            lines = art(name, logo, used)
+            if not png_ok:
+                render(lines, out)
+                made += 1
+            write_live(name, logo, lines, used)
+        except (FileNotFoundError, subprocess.CalledProcessError):   # removed while drawing
             pass
     for f in os.listdir(OUT_DIR):
         if f.endswith(".png") and f[:-4] not in logos:
             os.remove(os.path.join(OUT_DIR, f))
             removed += 1
+    if os.path.isdir(LIVE_DIR):
+        for f in os.listdir(LIVE_DIR):
+            stem = f.rsplit(".", 1)[0]
+            if f.endswith((".json", ".jpg")) and stem not in logos:
+                os.remove(os.path.join(LIVE_DIR, f))
     return logos, made, removed
 
 

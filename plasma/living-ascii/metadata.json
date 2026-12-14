@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [{ "Name": "VJlanT" }],
+        "Category": "",
+        "Description": "Your logo wallpapers drawn live as coloured ASCII, with transitions, reactions and colour modes. Controlled with the wall command.",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "fastfetch.livingascii",
+        "License": "MIT",
+        "Name": "Living ASCII",
+        "Website": "https://github.com/VJlanT/fastfetch-ascii-art-terminal-theme"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-KDE-ParentApp": "org.kde.plasmashell"
+}

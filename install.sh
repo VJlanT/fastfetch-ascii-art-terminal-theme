@@ -75,6 +75,20 @@ for f in "$REPO"/fish/functions/*.fish; do place "$f" "$HOME/.config/fish/functi
 for f in "$REPO"/fish/completions/*.fish; do place "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 place "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
 place "$REPO/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+# the living wallpaper plugin (wall live on), a folder
+LIVE="$HOME/.local/share/plasma/wallpapers/fastfetch.livingascii"
+if [ "$MODE" = copy ]; then
+  { [ -e "$LIVE" ] || [ -L "$LIVE" ]; } && { [ -L "$LIVE" ] && rm "$LIVE" || backup "$LIVE"; }
+  mkdir -p "$(dirname "$LIVE")"; cp -r "$REPO/plasma/living-ascii" "$LIVE"; say "copied   $LIVE"
+else
+  place "$REPO/plasma/living-ascii" "$LIVE"
+fi
+# the sidebar (wall panel): next to the scripts when linked, copied otherwise
+if [ "$MODE" = copy ]; then
+  rm -rf "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"
+  mkdir -p "$HOME/.local/share/fastfetch-ascii-art-terminal-theme"
+  cp -r "$REPO/panel" "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"; say "copied   sidebar"
+fi
 mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
 
 # load fastfetch-ascii-art-terminal-theme from config.fish (once)

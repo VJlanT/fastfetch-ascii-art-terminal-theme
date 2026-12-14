@@ -81,11 +81,58 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | Keep this one / change again | `wall pause` / `wall resume` |
 | Order | `wall order random` (each picture once before any repeats) / `wall order name` |
 | Look through the wallpapers | `wall browse [NAME] [--desktop-only] [--since 2h] [--last 5]` (see [Browsing](#browsing)) |
+| Living wallpaper on / off (see below) | `wall live on` / `wall live off` |
+| Its settings, from the terminal | `wall fx` (all, with their values) / `wall fx transition focus` |
+| The sidebar (see below) | `wall panel` / `wall panel key Meta+Shift+W` |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
 slideshow (right-click the desktop, **Desktop and Wallpaper**, **Slideshow**, add the
 folder) if you prefer it to `wall`; don't use both at once.
+
+### Living wallpaper
+
+`wall live on` swaps the still pictures for **Living ASCII**, a Plasma wallpaper that
+draws the same pictures live, character by character, from their photos: the same
+characters, colours and place on the screen as the PNG, but they can move. Every
+`wall` command keeps working; changing picture plays a transition. `wall live off` goes
+back to the still pictures.
+
+| Family | Settings (`wall fx NAME VALUE`) |
+|---|---|
+| Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
+| Reactions | `columns` (0 = 150, as the PNG; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `night-dim` on/off |
+| Colours | `colour-mode` original, palette, mono, duo, white, boosted · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
+| Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) |
+
+Only `boosted` and the cycle palettes other than `picture` use colours that are not in
+the picture. The same settings are in the desktop's wallpaper settings (right-click the
+desktop, **Desktop and Wallpaper**) and in the sidebar.
+
+### Sidebar
+
+`wall panel` opens a terminal-like sidebar on the left of the screen, and closes it
+again. To open and close it with a key, choose one once:
+
+```sh
+wall panel key Meta+Shift+W      # wall panel key none: remove it
+```
+
+It shows the picture on screen, small and in its colours, with its 3 colours, then
+every setting of the slideshow and of the living wallpaper. The bottom line shows the
+`wall` command each change ran.
+
+| Key | |
+|---|---|
+| `j` `k` (or ↓ ↑) | move |
+| `h` `l` (or ← →) | change the value; on *picture*: previous / next |
+| `Enter` / `Space` | toggle, or type a colour on *my colour 1-3* |
+| `/` | choose a picture by name: type to filter, ↑ ↓, `Enter` |
+| `n` `p` | next / previous picture |
+| `g` `G` | top / bottom |
+| `q` `Esc` | close |
+
+The mouse works too: click a line to select it, click again to change it.
 
 ### Browsing
 
@@ -196,6 +243,17 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 - **Slideshow** (`bin/wall`, `systemd/wall.timer`): a timer checks every minute and sets
   the next picture through Plasma's scripting interface (`qdbus6`). Its state is in
   `~/.local/state/logo-wall/`.
+- **Living wallpaper** (`plasma/living-ascii`): a Plasma 6 wallpaper plugin. Its shader
+  (`contents/shaders/ascii.frag`, compiled with `plasma/build-shader.sh`) runs the
+  converter on the GPU for every frame: centre pixel, contrast, ramp, colour, drawn
+  from an atlas of the ramp's characters in the wallpaper font. That is what makes
+  transitions, resolution changes and colour modes cheap. `logo-wallpapers` gives it,
+  for each wallpaper, the photo cropped as the PNG and a description (sizes, place
+  on the screen, 3 colours) in `~/.local/share/fastfetch-ascii-art-terminal-theme/live/`;
+  `wall` hands the picture to show to the plugin through Plasma's scripting interface.
+- **Sidebar** (`panel/wall-panel.qml`): a QML window docked on the left with
+  layer-shell, run by `qml6`. It reads and changes everything through `wall`
+  (`wall json`, `wall fx`, `wall preview`), so it has no state of its own.
 - **Browsers** (`fish/functions/logo-browse.fish`, `bin/wall-browse`) and **comparison**
   (`bin/logo-compare`): the picture is drawn with pycairo, sized to the terminal window,
   and sent with the kitty image protocol.
@@ -219,6 +277,8 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 | Logos | `~/.config/fastfetch/logos/*.txt` |
 | Photos | `~/Pictures/logos-in/done/` |
 | Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
+| Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` |
+| Living wallpaper settings | Plasma's (`wall fx`, the sidebar, or the desktop's wallpaper settings) |
 | Settings | `~/.config/logo-convert.conf` |
 | Removed logos, wallpapers and photos | the Trash |
 
@@ -229,7 +289,8 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 ```
 
 They use generated test images and only `zz-t-*` file names, and clean up after
-themselves. The `wall` tests never touch your desktop.
+themselves. The `wall` tests never touch your desktop; the sidebar test opens the
+sidebar for a few seconds without taking the keyboard, against a stand-in `wall`.
 
 ## Uninstall
 

@@ -44,7 +44,7 @@ cleanup(){
   rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-* ~/Pictures/logo-wallpapers/zz-t-*
   rmdir "$FAILED" 2>/dev/null
   # the wallpaper watcher may still be drawing a test logo: let it finish, then tidy
-  sleep 2; rm -f ~/Pictures/logo-wallpapers/zz-t-*
+  sleep 2; rm -f ~/Pictures/logo-wallpapers/zz-t-* ~/.local/share/fastfetch-ascii-art-terminal-theme/live/zz-t-*
   python3 -c 'import json,os,sys; p=os.path.expanduser("~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json")
 if os.path.exists(p):
     d=json.load(open(p)); d={k:{n:t for n,t in v.items() if not n.startswith("zz-t-")} for k,v in d.items()}; json.dump(d,open(p,"w"),indent=1,sort_keys=True)' 
@@ -208,7 +208,23 @@ EOF
   waitfor "[ -f $DONE/zz-t-pipe-1.jpg ] && [ \"\$(md5sum < $png)\" != '$old' ]" 60; sleep 3
   cmp -s "$TALL" "$DONE/zz-t-pipe.jpg" && cmp -s "$SQUARE" "$DONE/zz-t-pipe-1.jpg" && same150 zz-t-pipe \
     && ok "same name again: the new photo replaces the logo and the wallpaper, old photo kept aside" || bad "replacing a photo" "wallpaper or done/ not updated"
+  # the living wallpaper gets the same picture: the photo cropped as the PNG, and its description
+  python3 -I - <<'EOF' && ok "living wallpaper data: cropped photo and description, matching the PNG" || bad "living wallpaper data" "see above"
+import importlib.machinery, json, os
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m.load_settings()
+d = json.load(open(os.path.join(m.LIVE_DIR, "zz-t-pipe.json")))
+assert d["v"] == m.LIVE_VERSION and len(d["pal"]) == 3 and d["cols"] == m.COLS, d
+img = os.path.join(m.LIVE_DIR, "zz-t-pipe.jpg")
+assert os.path.exists(img) and d["photo"].endswith("zz-t-pipe.jpg")
+lines = m.art("zz-t-pipe", os.path.join(m.LOGO_DIR, "zz-t-pipe.txt"))
+assert d["rows"] == len(lines), (d["rows"], len(lines))
+assert m.convert.image_size(img) == (d["bw"], d["bh"])
+assert d["area"][2] > 0 and d["area"][3] > 0 and d["size"] == list(m.SIZE)
+EOF
   rm -f "$OUT/zz-t-pipe.txt" "$DONE"/zz-t-pipe*.jpg
+  waitfor "[ ! -e ~/.local/share/fastfetch-ascii-art-terminal-theme/live/zz-t-pipe.json ]" 30 \
+    && ok "living wallpaper data removed with its wallpaper" || bad "living wallpaper data" "zz-t-pipe.json left behind"
   cp "$SQUARE" "$DONE/zz-t-wide.jpg"; printf 'x\n' > "$OUT/zz-t-wide.txt"
   python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo at 150 columns; logo without photo uses the logo" || bad "wallpaper columns" "see above"
 import importlib.machinery, os, re, sys
@@ -242,6 +258,24 @@ while read -r line; do
   case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
 done < <(python3 -I "$HERE/wall.py" 2>&1)
 systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "wall.timer" "not active"
+
+echo "== sidebar (wall panel), against a stand-in wall that only records"
+if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  T=$(mktemp -d)
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in json|preview) exec "%s" "$@" ;; esac\necho "ok: $*"\n' "$T" "$HOME/.local/bin/wall" > "$T/wall"
+  chmod +x "$T/wall"
+  # move to "transition", next choice; colour version on; picker: type "a", Enter; next picture
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjljjk /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
+  case "$got" in
+    "fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys change settings, pick a picture, go to the next one ($got)";;
+    *) bad "sidebar keys" "recorded: ${got:-nothing}";;
+  esac
+  [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"
+  rm -rf "$T"
+else
+  echo "      skipped: needs qml6 and a Wayland session"
+fi
 
 echo "== palette"
 pal=$(logo-palette "$COLOURED_LOGO")

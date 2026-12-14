@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="Picture" type="String"><label>The picture on screen, as JSON (written by wall)</label><default></default></entry>
+    <entry name="Transition" type="String"><label>focus, morph, typein, fade or cut</label><default>morph</default></entry>
+    <entry name="TransitionColour" type="Bool"><label>Colour version of the transition</label><default>false</default></entry>
+    <entry name="Speed" type="Double"><label>Speed of the transitions</label><default>1</default></entry>
+    <entry name="Columns" type="Int"><label>Columns of the picture on screen (0: as the PNG, 150)</label><default>0</default></entry>
+    <entry name="Breathe" type="Bool"><label>Resolution slowly rises and falls</label><default>false</default></entry>
+    <entry name="BreatheMin" type="Int"><default>110</default></entry>
+    <entry name="BreatheMax" type="Int"><default>190</default></entry>
+    <entry name="BreathePeriod" type="Int"><label>Seconds per breath</label><default>12</default></entry>
+    <entry name="Shimmer" type="Bool"><default>false</default></entry>
+    <entry name="ShimmerAmount" type="Double"><label>Share of characters shimmering</label><default>0.03</default></entry>
+    <entry name="Sweep" type="Bool"><label>Light sweep</label><default>false</default></entry>
+    <entry name="SweepEvery" type="Int"><label>Seconds between sweeps</label><default>8</default></entry>
+    <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>
+    <entry name="ColourMode" type="String"><label>original, palette, mono, duo, white or boosted</label><default>original</default></entry>
+    <entry name="ColourByHour" type="Bool"><label>The hour chooses the colour mode</label><default>false</default></entry>
+    <entry name="Cycle" type="Bool"><label>Palette cycling</label><default>true</default></entry>
+    <entry name="CycleSource" type="String"><label>picture, a preset name, tour or custom</label><default>picture</default></entry>
+    <entry name="CyclePeriod" type="Double"><label>Seconds per step</label><default>2.5</default></entry>
+    <entry name="Custom1" type="Color"><default>#ff2bd6</default></entry>
+    <entry name="Custom2" type="Color"><default>#22d3ee</default></entry>
+    <entry name="Custom3" type="Color"><default>#ffd166</default></entry>
+    <entry name="ColourSweep" type="Bool"><label>A band showing the original colours</label><default>false</default></entry>
+    <entry name="Fps" type="Int"><label>Frames per second while something moves</label><default>30</default></entry>
+  </group>
+</kcfg>

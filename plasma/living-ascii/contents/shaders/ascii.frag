@@ -1,0 +1,185 @@
+// The converter of logo-convert, on the GPU: every character cell samples the centre
+// pixel of its part of the photo, turns its brightness into a character of the ramp
+// (with the same contrast), and draws that character from the glyph atlas in the
+// pixel's colour. Two pictures (A on screen, B coming) for the transitions.
+//
+// Compile after a change:  plasma/build-shader.sh
+#version 440
+
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    vec2 viewSize;      // item size in pixels
+    float dpr;          // device pixels per item pixel
+    float nglyph;       // characters in the ramp
+    float contrast;
+    float brightness;
+    float time;         // seconds
+    // picture A (on screen) and B (coming): area on screen, photo size, columns, rows
+    vec4 areaA; vec4 dimsA;
+    vec4 areaB; vec4 dimsB;
+    float hasA; float hasB;
+    vec4 palA0; vec4 palA1; vec4 palA2; float midA;
+    vec4 palB0; vec4 palB1; vec4 palB2; float midB;
+    // transition: 0 none, 1 morph, 2 type-in, 3 focus, 4 fade
+    float trans; float prog; float colourVer;
+    // colours: 0 original, 1 palette, 2 monochrome, 3 duotone, 4 white, 5 boosted
+    float mode; float forcePal;
+    float cycleOn; float cyclePeriod; vec4 cyc0; vec4 cyc1; vec4 cyc2;
+    float csweep;
+    // reactions
+    float shimmer; float sweep; float sweepPeriod; float dim;
+};
+layout(binding = 1) uniform sampler2D atlas;
+layout(binding = 2) uniform sampler2D photoA;
+layout(binding = 3) uniform sampler2D photoB;
+
+float hash(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)) * 255.0; }
+float d2(vec3 a, vec3 b) { vec3 d = a - b; return dot(d, d); }
+
+// which cell of a picture this pixel is in
+bool cellAt(vec2 p, vec4 area, vec4 dims, out vec2 cell, out vec2 local, out vec2 csize) {
+    csize = area.zw / dims.zw;
+    vec2 q = (p - area.xy) / csize;
+    cell = floor(q);
+    local = q - cell;
+    return q.x >= 0.0 && q.y >= 0.0 && q.x < dims.z && q.y < dims.w;
+}
+
+// the centre pixel of the cell, exactly as render() picks it
+vec3 pixelOf(sampler2D photo, vec4 dims, vec2 cell) {
+    vec2 px = min(dims.xy - 1.0, floor((cell + 0.5) * dims.xy / dims.zw));
+    return texture(photo, (px + 0.5) / dims.xy).rgb;
+}
+
+float rampIndex(vec3 c) {
+    float l = clamp((luma(c) - 128.0) * contrast + 128.0 + brightness, 0.0, 255.0);
+    return floor(l * (nglyph - 1.0) / 255.0 + 0.5);
+}
+
+float glyph(float idx, vec2 local, vec2 csize) {
+    if (idx < 0.5) return 0.0;
+    vec2 uv = vec2((idx + local.x) / nglyph, local.y);
+    vec2 px = csize * dpr;
+    return textureGrad(atlas, uv, vec2(1.0 / (nglyph * px.x), 0.0), vec2(0.0, 1.0 / px.y)).a;
+}
+
+vec3 boosted(vec3 c) {
+    float mx = max(max(c.r, c.g), max(c.b, 0.004)), mn = min(min(c.r, c.g), c.b);
+    vec3 r = mn + (c - mn) * 1.6;
+    float k = 1.0 / max(max(r.r, r.g), max(r.b, 0.004));
+    return min(vec3(1.0), r * min(k, 1.2 / mx));
+}
+
+vec3 cycleColour(float k) { return k < 0.5 ? cyc0.rgb : k < 1.5 ? cyc1.rgb : cyc2.rgb; }
+vec3 palColour(float k, vec3 p0, vec3 p1, vec3 p2) { return k < 0.5 ? p0 : k < 1.5 ? p1 : p2; }
+
+float nearestK(vec3 c, vec3 p0, vec3 p1, vec3 p2) {
+    float k = d2(c, p1) < d2(c, p0) ? 1.0 : 0.0;
+    return d2(c, p2) < d2(c, palColour(k, p0, p1, p2)) ? 2.0 : k;
+}
+
+// the colour of a character in the chosen colour mode
+vec3 modeColour(vec3 c, float idx, vec2 p, vec4 area, vec3 p0, vec3 p1, vec3 p2, float mid) {
+    if (csweep > 0.5) {
+        float ph = mod(time, sweepPeriod) / sweepPeriod * 1.6 - 0.3;
+        vec2 n = (p - area.xy) / area.zw;
+        if (abs(n.x * 0.7 + n.y * 0.3 - ph) < 0.09) return c;
+    }
+    float m = forcePal > 0.5 ? 1.0 : mode;
+    if (cycleOn > 0.5 && m < 0.5) m = 1.0;
+    if (m < 0.5) return c;
+    if (m > 3.5 && m < 4.5) return vec3(1.0);
+    if (m > 4.5) return boosted(c);
+    float k;
+    if (m < 1.5) {                                    // nearest of the 3 colours
+        k = nearestK(c, p0, p1, p2);
+    } else if (m < 2.5) {                             // the main colour
+        k = 0.0;
+    } else {                                          // darkest or brightest colour
+        float l0 = luma(p0), l1 = luma(p1), l2 = luma(p2);
+        float dk = l0 <= l1 && l0 <= l2 ? 0.0 : l1 <= l2 ? 1.0 : 2.0;
+        float br = l0 >= l1 && l0 >= l2 ? 0.0 : l1 >= l2 ? 1.0 : 2.0;
+        k = luma(c) < mid ? dk : br;
+    }
+    if (cycleOn > 0.5)
+        return cycleColour(mod(k + floor(time / cyclePeriod + idx / nglyph * 2.999), 3.0));
+    return palColour(k, p0, p1, p2);
+}
+
+// shimmer: now and then a character steps a little along the ramp
+float shimmerIndex(float idx, vec2 cell, out float glow) {
+    glow = 0.0;
+    if (shimmer <= 0.0 || idx < 0.5) return idx;
+    float slot = floor(time * 6.0 + hash(cell) * 6.0);
+    if (hash(cell + slot * 0.731) >= shimmer) return idx;
+    glow = 0.25;
+    float step = (hash(cell * 1.7 + slot) < 0.5 ? -1.0 : 1.0) * (1.0 + floor(hash(cell + slot * 3.1) * 3.0));
+    return clamp(idx + step, 1.0, nglyph - 1.0);
+}
+
+void main() {
+    vec2 p = qt_TexCoord0 * viewSize;
+    vec3 outc = vec3(0.0);
+    vec2 cell, local, cs;
+
+    // ---- picture A (on screen) ----
+    bool drawA = hasA > 0.5 && trans != 2.0 && !(trans == 3.0 && prog >= 0.5);
+    if (drawA && cellAt(p, areaA, dimsA, cell, local, cs)) {
+        vec3 c = pixelOf(photoA, dimsA, cell);
+        float idx = rampIndex(c), glow;
+        vec3 col = modeColour(c, idx, p, areaA, palA0.rgb, palA1.rgb, palA2.rgb, midA);
+        float k = 1.0;
+        if (trans == 1.0) {                                // morph: down the ramp to a space
+            float u = clamp((prog - hash(cell) * 0.4) / 0.6, 0.0, 1.0);
+            if (colourVer > 0.5 && u > 0.25)               // colour version: through the 3 colours
+                col = palColour(nearestK(c, palA0.rgb, palA1.rgb, palA2.rgb), palA0.rgb, palA1.rgb, palA2.rgb);
+            idx = floor(idx * (1.0 - min(1.0, u * 2.0)) + 0.5);
+        } else if (trans == 4.0) {
+            k = 1.0 - prog;
+        } else {
+            idx = shimmerIndex(idx, cell, glow);
+            col = mix(col, vec3(1.0), glow);
+        }
+        outc += col * glyph(idx, local, cs) * k;
+    }
+
+    // ---- picture B (coming) ----
+    bool drawB = hasB > 0.5 && trans > 0.5 && !(trans == 3.0 && prog < 0.5);
+    if (drawB && cellAt(p, areaB, dimsB, cell, local, cs)) {
+        vec3 c = pixelOf(photoB, dimsB, cell);
+        float idx = rampIndex(c);
+        vec3 col = modeColour(c, idx, p, areaB, palB0.rgb, palB1.rgb, palB2.rgb, midB);
+        float k = 1.0;
+        if (trans == 1.0) {                                // morph: up the ramp from a space
+            float u = clamp((prog - hash(cell + 17.0) * 0.4) / 0.6, 0.0, 1.0);
+            if (colourVer > 0.5 && u < 0.75)
+                col = palColour(nearestK(c, palB0.rgb, palB1.rgb, palB2.rgb), palB0.rgb, palB1.rgb, palB2.rgb);
+            idx = floor(idx * max(0.0, u * 2.0 - 1.0) + 0.5);
+        } else if (trans == 2.0) {                         // type-in, behind a cursor block
+            float typeEnd = colourVer > 0.5 ? 0.55 : 0.97;
+            float at = prog / typeEnd * dimsB.z * dimsB.w;
+            float i = cell.y * dimsB.z + cell.x;
+            if (i > floor(at)) idx = 0.0;
+            if (i == floor(at) && prog < typeEnd) { outc = vec3(1.0); }
+            if (colourVer > 0.5 && prog < typeEnd + (1.0 - typeEnd) * cell.y / dimsB.w) col = vec3(1.0);
+        } else if (trans == 4.0) {
+            k = prog;
+        }
+        outc += col * glyph(idx, local, cs) * k;
+    }
+
+    // light sweep: a band that lights the characters up toward white
+    if (sweep > 0.5 && trans < 0.5 && hasA > 0.5) {
+        float ph = mod(time, sweepPeriod) / sweepPeriod * 1.6 - 0.3;
+        vec2 n = (p - areaA.xy) / areaA.zw;
+        float b = smoothstep(0.12, 0.0, abs(n.x * 0.7 + n.y * 0.3 - ph));
+        outc = mix(outc, vec3(1.0) * max(max(outc.r, outc.g), outc.b), b * 0.6) * (1.0 + b * 0.5);
+    }
+
+    fragColor = vec4(min(outc * dim, vec3(1.0)), 1.0) * qt_Opacity;
+}
