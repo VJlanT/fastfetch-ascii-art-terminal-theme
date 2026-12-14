@@ -174,6 +174,8 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 - **Automatic fitting**: a photo that fits and has no empty border gives exactly the
   logo above. Otherwise:
   - empty rows at the top and bottom (dark areas that only print spaces) are removed;
+  - a thin strip cut off from the subject by empty space above or below it (a phone's
+    home bar, a credit line, a page number) does not count as content;
   - a logo taller than 45 rows has its empty borders cropped from the photo and is
     made narrower until it fits, keeping its proportions.
 

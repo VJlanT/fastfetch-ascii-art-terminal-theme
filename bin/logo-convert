@@ -193,7 +193,65 @@ def content_box(ink):
         if c0 < c1 and not col_full(c1 - 1): c1 -= 1; changed = True
     if r0 >= r1 or c0 >= c1:
         return None
+    # a thin strip above or below the subject, cut off from it by empty space (a phone's
+    # home bar, a credit line, a page number) is not content: drop it and trim again.
+    # Thicker pieces, and pieces at the sides (a title, a flower), are kept.
+    band = island(ink, (c0, r0, c1, r1), "rows")
+    if band:
+        return content_box_within(ink, band)
     return c0, r0, c1, r1
+
+
+ISLAND_GAP = 0.05      # empty space between a piece and the subject: at least 5% of the size
+ISLAND_INK = 0.03      # a piece at the edge with less than 3% of the ink is dropped,
+ISLAND_THIN = 0.04     # if it is at most 4% of the size thick
+
+
+def island(ink, box, axis):
+    """The box without small pieces at its edges that empty space separates from the
+    rest; None when there is nothing to drop."""
+    c0, r0, c1, r1 = box
+    if axis == "rows":
+        line = [sum(ink[r][c0:c1]) for r in range(r0, r1)]
+    else:
+        line = [sum(ink[r][c] for r in range(r0, r1)) for c in range(c0, c1)]
+    width = c1 - c0 if axis == "rows" else r1 - r0
+    empty = lambda v: v <= EMPTY * width
+    # groups of non-empty lines, separated by long empty gaps
+    gap = max(2, round(ISLAND_GAP * len(line)))
+    groups, start, last = [], None, None
+    for i, v in enumerate(line):
+        if empty(v):
+            continue
+        if start is None:
+            start = i
+        elif i - last > gap:
+            groups.append((start, last + 1))
+            start = i
+        last = i
+    if start is not None:
+        groups.append((start, last + 1))
+    total = sum(line) or 1
+    weight = lambda g: sum(line[g[0]:g[1]])
+    thin = lambda g: g[1] - g[0] <= max(1, ISLAND_THIN * len(line))
+    while len(groups) > 1 and weight(groups[0]) < ISLAND_INK * total and thin(groups[0]):
+        groups.pop(0)
+    while len(groups) > 1 and weight(groups[-1]) < ISLAND_INK * total and thin(groups[-1]):
+        groups.pop()
+    lo, hi = groups[0][0], groups[-1][1]
+    if lo == 0 and hi == len(line):
+        return None
+    return (c0, r0 + lo, c1, r0 + hi) if axis == "rows" else (c0 + lo, r0, c0 + hi, r1)
+
+
+def content_box_within(ink, box):
+    """content_box restricted to box (cells), in the coordinates of the whole grid."""
+    c0, r0, c1, r1 = box
+    inner = content_box([row[c0:c1] for row in ink[r0:r1]])
+    if inner is None:
+        return box
+    a, b, c, d = inner
+    return c0 + a, r0 + b, c0 + c, r0 + d
 
 
 def plan(path):

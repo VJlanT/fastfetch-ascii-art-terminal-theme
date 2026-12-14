@@ -67,6 +67,22 @@ check(n and not t and rows <= m.MAX_ROWS and abs(cols * 1400 / 400 / 2 - rows) <
 lines, cols, rows, t, n = m.plan(black)
 check(not t and cols == 80, "all-black photo: left as it is")
 
+# 5b. a thin strip cut off from the subject (a phone's home bar) is not content;
+#     a piece at the side, or a thick one, is kept
+def box150(path):
+    raw, w, h = m.decode(path)
+    _, ink = m.render(raw, w, (0, 0, w, h), 150)
+    return m.content_box(ink), len(ink)
+bar = make("bar.jpg", "testsrc2=size=600x600", "pad=600:1000:0:0:black,drawbox=x=250:y=985:w=100:h=6:color=white:t=fill")
+box, rows = box150(bar)
+check(box is not None and box[3] <= round(rows * 0.6) + 1, f"thin bar below the subject: not content (crop ends at row {box and box[3]} of {rows})")
+side = make("side.jpg", "testsrc2=size=500x500", "pad=800:500:0:0:black,drawbox=x=760:y=100:w=30:h=300:color=white:t=fill")
+box, rows = box150(side)
+check(box is not None and box[2] >= 145, "piece at the side of the subject: kept")
+thick = make("thick.jpg", "testsrc2=size=600x600", "pad=600:1000:0:0:black,drawbox=x=280:y=860:w=40:h=130:color=white:t=fill")
+box, rows = box150(thick)
+check(box is not None and box[3] >= rows - 2, "thick piece below the subject: kept")
+
 # 6. max_rows from the settings file
 saved = (m.MAX_ROWS, m.CONF)
 with tempfile.NamedTemporaryFile("w", suffix=".conf", delete=False) as f:
