@@ -62,9 +62,7 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 |---|---|
 | Name of the logo in this terminal | `logo-name` |
 | Next / previous logo | `logo-next`, `logo-prev` |
-| Look through all logos | `logo-browse`, then: Enter or `n` = next, `p` = previous, `c` = compare, `w` = show its wallpaper on the desktop, `d` = remove from the terminal, `b` = remove from both, `q` = quit |
-| Compare the two versions | `c` in `logo-browse` (again to go back), or `logo-compare NAME`: the terminal logo beside the desktop wallpaper, as the whole screen, inside the terminal. Works in Konsole, kitty, WezTerm, Ghostty; elsewhere with `chafa` or in a picture viewer. |
-| Look through the newest logos | `logo-browse --since 2h` (also `30m`, `3d`, `2w`, `yesterday`, `2026-12-01`), `logo-browse --last 5` |
+| Look through the logos | `logo-browse` (see [Browsing](#browsing)) |
 
 ### Desktop: `wall`
 
@@ -81,12 +79,44 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | How often | `wall every 30m` (m, h, d; at least 1m) |
 | Keep this one / change again | `wall pause` / `wall resume` |
 | Order | `wall order random` (each picture once before any repeats) / `wall order name` |
-| Look through the wallpapers in the terminal | `wall browse`: same keys as `logo-browse`, plus `r` = put it back in the terminal; `d` removes from the desktop only. `--desktop-only` shows only the wallpapers no longer in the terminal; `--since` and `--last` work as in `logo-browse` |
+| Look through the wallpapers | `wall browse` (see [Browsing](#browsing)) |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
 slideshow (right-click the desktop, **Desktop and Wallpaper**, **Slideshow**, add the
 folder) if you prefer it to `wall`; don't use both at once.
+
+### Browsing
+
+Two browsers, one per side, with the same keys. Both show the pictures inside the
+terminal: `logo-browse` the terminal logos, `wall browse` the desktop wallpapers,
+including those kept on the desktop after their logo left the terminal.
+
+| | `logo-browse` | `wall browse` |
+|---|---|---|
+| Goes through | the terminal logos | the desktop wallpapers |
+| Shows | the logo as text | the wallpaper as the whole screen |
+| Only the newest | `--since 2h`, `--last 5` | `--since 2h`, `--last 5` |
+| Only the desktop-only ones | | `--desktop-only` |
+
+`--since` takes `30m`, `2h`, `3d`, `2w`, `today`, `yesterday`, `monday`, `2026-12-01` or
+`"2026-12-13 14:00"`; with `--since` or `--last` the newest come first. They combine.
+
+| Key | In both browsers |
+|---|---|
+| Enter or `n` | next |
+| `p` | previous |
+| `c` | compare: the terminal logo beside the desktop wallpaper (as the whole screen, real proportions); press again to go back. Stays on while you move. |
+| `w` | put its wallpaper on the desktop now (starts the slideshow if it is off) |
+| `d` | remove from this side: the terminal in `logo-browse`, the desktop in `wall browse` |
+| `b` | remove from both |
+| `r` | (`wall browse`) put it back in the terminal |
+| `q` | quit |
+
+Outside the browsers: `logo-compare NAME` shows the comparison for any name, and
+`logo-compare NAME --desktop` the wallpaper alone. The pictures are shown directly in
+Konsole, kitty, WezTerm and Ghostty; elsewhere through `chafa` if installed, else in a
+picture viewer.
 
 ### Removing
 
@@ -101,6 +131,7 @@ folder) if you prefer it to `wall`; don't use both at once.
 | the last removal, whatever the command | `logo-undo` |
 | a logo (and its wallpaper) | `logo-restore NAME` (`logo-restore` alone lists them) |
 | a wallpaper only | `wall restore NAME` |
+| a terminal logo, while browsing the wallpapers | `r` in `wall browse` |
 
 Removed files go to the Trash. A photo stays in `done/` while the terminal or the
 desktop still uses it, and goes to the Trash once neither does. A new photo with the
@@ -149,6 +180,9 @@ After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
 - **Slideshow** (`bin/wall`, `systemd/wall.timer`): a timer checks every minute and sets
   the next picture through Plasma's scripting interface (`qdbus6`). Its state is in
   `~/.local/state/logo-wall/`.
+- **Browsers** (`fish/functions/logo-browse.fish`, `bin/wall-browse`) and **comparison**
+  (`bin/logo-compare`): the picture is drawn with pycairo, sized to the terminal window,
+  and sent with the kitty image protocol.
 - **Removal** (`bin/art-drop`, behind `logo-drop`, `wall drop` and `drop-both`): which
   wallpapers are kept without a logo, or removed while the logo stays, is written in
   `~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json`.
