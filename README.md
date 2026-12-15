@@ -44,6 +44,13 @@ One photo gives two things: an 80-column **logo** in the terminal, and a finer
 **wallpaper** for the desktop (150 to 300 columns, see [Wallpaper formats](#wallpaper-formats)). Terminal commands start with `logo-`, desktop commands
 with `wall`, so the two never get mixed up. Tab completes commands and names.
 
+**For the desktop, you don't need to type anything.** Open the [sidebar](#sidebar) with
+`wall panel` (or the key you give it, `Meta+Shift+W` for instance) and everything is
+there: the picture, the slideshow, the living wallpaper's effects and colours, the
+random mix, saved configurations, tests. Each change it makes is shown at its bottom as
+the `wall` command it ran, so the commands below are only for those who like to type,
+or for scripts.
+
 ### Adding photos
 
 | What | How |
@@ -67,7 +74,9 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 
 ### Desktop: `wall`
 
-Start the slideshow once with `wall on`; it then changes picture by itself.
+The [sidebar](#sidebar) does all of this with a few keys; the commands are the same
+things, typed. Start the slideshow once (`wall on`, or *slideshow* in the sidebar); it
+then changes picture by itself.
 
 | What | How |
 |---|---|
@@ -95,7 +104,7 @@ folder) if you prefer it to `wall`; don't use both at once.
 
 ### Living wallpaper
 
-`wall live on` swaps the still pictures for **Living ASCII**, a Plasma wallpaper that
+`wall live on` (*drawn: live* in the sidebar) swaps the still pictures for **Living ASCII**, a Plasma wallpaper that
 draws the same pictures live, character by character, from their photos: the same
 characters, colours and place on the screen as the PNG, but they can move. Every
 `wall` command keeps working; changing picture plays a transition. `wall live off` goes
