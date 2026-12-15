@@ -37,6 +37,68 @@ Item {
     readonly property bool cursorOn: c("Cursor", false)
     readonly property bool ripple: c("Ripple", false)
     readonly property real rippleEvery: Math.max(8, Number(c("RippleEvery", 45)))
+    readonly property bool decay: c("Decay", false)
+    readonly property real decayEvery: Math.max(10, Number(c("DecayEvery", 40)))
+    readonly property real crt: c("Crt", false) ? Number(c("CrtStrength", 0.5)) : 0
+    readonly property real light: c("Sunlight", false) ? Number(c("LightStrength", 0.5)) : 0
+    readonly property real lightFrom: Number(c("LightFrom", 7))
+    readonly property real lightTo: Number(c("LightTo", 19))
+    readonly property real pulseAmount: c("Pulse", false) ? Number(c("PulseStrength", 0.6)) : 0
+    readonly property bool lens: c("Lens", false)
+    readonly property real lensSize: Number(c("LensSize", 160))
+    readonly property bool dust: c("Dust", false)
+
+    // --- music pulse: the level of the sound, from `wall audio` (127.0.0.1 only) -------
+    // When it does not answer, needAudio() asks the Plasma side to start it.
+    signal needAudio()
+    property real level: 0
+    property real bass: 0
+    property real askedAudio: 0
+    Timer {
+        interval: 50; repeat: true; running: view.pulseAmount > 0
+        onRunningChanged: if (!running) { view.level = 0; view.bass = 0; }
+        onTriggered: {
+            const x = new XMLHttpRequest();
+            x.onreadystatechange = () => {
+                if (x.readyState !== XMLHttpRequest.DONE) return;
+                const v = x.status === 200 ? x.responseText.split(" ").map(Number) : null;
+                if (v && v.length === 2) { view.level = v[0]; view.bass = v[1]; return; }
+                view.level = 0; view.bass = 0;
+                if (Date.now() - view.askedAudio > 5000) { view.askedAudio = Date.now(); view.needAudio(); }
+            };
+            x.open("GET", "http://127.0.0.1:47833/");
+            x.send();
+        }
+    }
+
+    // --- mouse lens: where the pointer is over the desktop (-1: nowhere) ----------------
+    property real lensX: -1
+    property real lensY: -1
+    // On the desktop the icons' layer (Folder View) lies over the wallpaper and takes the
+    // hover itself, so the pointer is followed from the window's root item instead: a
+    // HoverHandler there sees the pointer over everything, without taking anything away.
+    Component { id: hoverMaker; HoverHandler { blocking: false } }
+    property var hover: null
+    readonly property Item hoverRoot: Window.window ? Window.window.contentItem : null
+    onHoverRootChanged: if (hoverRoot && !hover) hover = hoverMaker.createObject(hoverRoot)
+    readonly property bool hovering: lens && hover !== null && hover.hovered
+    readonly property point lensPoint: hovering ? mapFromItem(null, hover.point.scenePosition.x, hover.point.scenePosition.y) : Qt.point(-1, -1)
+    onLensPointChanged: { lensX = hovering ? lensPoint.x : -1; lensY = hovering ? lensPoint.y : -1; }
+    onHoveringChanged: if (!hovering) { lensX = -1; lensY = -1; }
+    // the ramp's places of the dust characters
+    readonly property var dustIdx: [Math.max(1, ramp.indexOf(".")), Math.max(1, ramp.indexOf("'")), Math.max(1, ramp.indexOf("*"))]
+
+    // where the sun is: from the left at LightFrom to the right at LightTo, highest at
+    // the middle of the day, gone at night (worked out once a minute)
+    property real hourNow: 0
+    Timer {
+        interval: 60000; repeat: true; running: true; triggeredOnStart: true
+        onTriggered: { const d = new Date(); view.hourNow = d.getHours() + d.getMinutes() / 60; }
+    }
+    readonly property real dayFrac: (hourNow - lightFrom) / Math.max(1, lightTo - lightFrom)
+    readonly property real lightUp: dayFrac <= 0 || dayFrac >= 1 ? 0 : Math.sqrt(Math.sin(Math.PI * dayFrac))
+    readonly property real lightX: -0.3 + 1.6 * dayFrac
+    readonly property real lightY: 0.65 - 0.75 * lightUp
     readonly property string colourMode: c("ColourByHour", false) ? hourMode : c("ColourMode", "original")
     readonly property bool cycle: c("Cycle", true)
     readonly property string cycleSource: c("CycleSource", "picture")
@@ -56,7 +118,7 @@ Item {
     property real t: 0
     readonly property real t0: Date.now()
     property real hour: new Date().getHours() + new Date().getMinutes() / 60
-    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple
+    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple || decay || crt > 0 || pulseAmount > 0 || dust || (lens && lensX >= 0)
                                    || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
     Timer {
         interval: 1000 / view.fps; repeat: true
@@ -165,7 +227,8 @@ Item {
     function restingCols(p) {
         if (!p) return 150;
         if (breathe) return breatheMin + (breatheMax - breatheMin) * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / breathePeriod));
-        return columns > 0 ? columns : p.cols;
+        const base = columns > 0 ? columns : p.cols;
+        return pulseAmount > 0 ? base * (1 - 0.05 * pulseAmount * bass) : base;   // breathes with the bass
     }
     readonly property real focusCols: prog < 0.5 ? restingCols(picA) + (7 - restingCols(picA)) * ease(prog * 2)
                                                  : 7 + (restingCols(picB) - 7) * ease(prog * 2 - 1)
@@ -301,6 +364,19 @@ Item {
         property real driftPeriod: view.driftPeriod
         property real ripple: view.ripple ? 1 : 0
         property real rippleEvery: view.rippleEvery
+        property real decay: view.decay ? 1 : 0
+        property real decayEvery: view.decayEvery
+        property real crt: view.crt
+        property real light: view.light
+        property real lightX: view.lightX
+        property real lightY: view.lightY
+        property real lightUp: view.lightUp
+        property real pulse: view.pulseAmount * Math.max(view.level, view.bass)
+        property real lens: view.lens && view.lensX >= 0 ? 1 : 0
+        property vector2d lensAt: Qt.vector2d(view.lensX, view.lensY)
+        property real lensR: view.lensSize
+        property real dust: view.dust ? 1 : 0
+        property vector4d dustIdx: Qt.vector4d(view.dustIdx[0], view.dustIdx[1], view.dustIdx[2], 0)
     }
 
     // a wallpaper without its photo (made from the logo only): the PNG, as before
@@ -325,7 +401,7 @@ Item {
     Item {
         id: prompt
         readonly property var area: view.areaOf(view.picA)
-        readonly property var dims: view.dimsOf(view.picA, view.restingCols(view.picA))
+        readonly property var dims: view.dimsOf(view.picA, view.columns > 0 ? view.columns : (view.picA ? view.picA.cols : 150))
         readonly property real cw: area.z / Math.max(1, dims.z)
         readonly property real ch: Math.max(9, area.w / Math.max(1, dims.w))
         property string typed: ""

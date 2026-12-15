@@ -183,6 +183,11 @@ Window {
         if (!t.on) {
             r.push({kind: "head", text: "tests"});
             r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: false});
+            const base = f => String(f || "").split("/").pop();
+            const folders = (t.folders || []).map(base);
+            if (folders.length > 1)
+                r.push({kind: "wall", key: "testfolder", label: "  folder", type: "choice", choices: folders, value: base(t.folder),
+                        paths: t.folders});
             r.push({kind: "act", key: "testinfo", label: "", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
         }
         const keep = list.currentIndex;
@@ -292,6 +297,7 @@ Window {
         else if (r.key === "order") act(["order", v]);
         else if (r.key === "drawn") act(["live", v === "live" ? "on" : "off"]);
         else if (r.key === "testmode") act(["test", v ? "on" : "off"]);
+        else if (r.key === "testfolder") act(["test", "folder", r.paths[r.choices.indexOf(v)]]);
         else if (r.key === "random") act(["random", v ? "on" : "off"]);
     }
     // a key held down changes a value many times: send only the last one

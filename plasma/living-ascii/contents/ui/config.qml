@@ -36,6 +36,19 @@ Kirigami.FormLayout {
     property alias cfg_Cursor: cursor.checked
     property alias cfg_Ripple: ripple.checked
     property alias cfg_RippleEvery: rippleEvery.value
+    property alias cfg_Decay: decay.checked
+    property alias cfg_DecayEvery: decayEvery.value
+    property alias cfg_Crt: crt.checked
+    property real cfg_CrtStrength
+    property alias cfg_Sunlight: sunlight.checked
+    property real cfg_LightStrength
+    property alias cfg_LightFrom: lightFrom.value
+    property alias cfg_LightTo: lightTo.value
+    property alias cfg_Pulse: pulse.checked
+    property real cfg_PulseStrength
+    property alias cfg_Lens: lens.checked
+    property alias cfg_LensSize: lensSize.value
+    property alias cfg_Dust: dust.checked
     property alias cfg_ColourByHour: byHour.checked
     property alias cfg_Cycle: cycle.checked
     property alias cfg_CyclePeriod: cyclePeriod.value
@@ -123,6 +136,46 @@ Kirigami.FormLayout {
         QQC2.SpinBox { id: rippleEvery; from: 10; to: 600; stepSize: 5 }
         QQC2.Label { text: "seconds" }
     }
+    QQC2.CheckBox { id: decay; text: "Decay: patches of characters crumble and build up again" }
+    RowLayout {
+        Kirigami.FormData.label: "Every:"
+        enabled: decay.checked
+        QQC2.SpinBox { id: decayEvery; from: 10; to: 600; stepSize: 5 }
+        QQC2.Label { text: "seconds" }
+    }
+    QQC2.CheckBox { id: crt; text: "Old screen: a band rolling down, scanlines, a slight flicker" }
+    RowLayout {
+        Kirigami.FormData.label: "Strength:"
+        enabled: crt.checked
+        QQC2.SpinBox { from: 10; to: 100; stepSize: 10; value: Math.round(root.cfg_CrtStrength * 100); onValueModified: root.cfg_CrtStrength = value / 100 }
+        QQC2.Label { text: "percent" }
+    }
+    QQC2.CheckBox { id: sunlight; text: "Sunlight: a light crosses the picture with the hours of the day" }
+    RowLayout {
+        Kirigami.FormData.label: "Light:"
+        enabled: sunlight.checked
+        QQC2.SpinBox { from: 10; to: 100; stepSize: 10; value: Math.round(root.cfg_LightStrength * 100); onValueModified: root.cfg_LightStrength = value / 100 }
+        QQC2.Label { text: "percent, from" }
+        QQC2.SpinBox { id: lightFrom; from: 0; to: 23 }
+        QQC2.Label { text: "h to" }
+        QQC2.SpinBox { id: lightTo; from: 1; to: 24 }
+        QQC2.Label { text: "h" }
+    }
+    QQC2.CheckBox { id: pulse; text: "Music pulse: the picture beats with the sound playing (level only, on this computer)" }
+    RowLayout {
+        Kirigami.FormData.label: "Strength:"
+        enabled: pulse.checked
+        QQC2.SpinBox { from: 10; to: 100; stepSize: 10; value: Math.round(root.cfg_PulseStrength * 100); onValueModified: root.cfg_PulseStrength = value / 100 }
+        QQC2.Label { text: "percent" }
+    }
+    QQC2.CheckBox { id: lens; text: "Mouse lens: finer characters around the pointer" }
+    RowLayout {
+        Kirigami.FormData.label: "Lens radius:"
+        enabled: lens.checked
+        QQC2.SpinBox { id: lensSize; from: 40; to: 600; stepSize: 20 }
+        QQC2.Label { text: "pixels" }
+    }
+    QQC2.CheckBox { id: dust; text: "Dust: faint characters drifting up through the black" }
     QQC2.CheckBox { id: nightDim; text: "Dimmer at night" }
 
     // ---- colours -----------------------------------------------------------------

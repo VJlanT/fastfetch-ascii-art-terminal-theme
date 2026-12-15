@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import json
 import time
 from contextlib import redirect_stdout
 
@@ -188,6 +189,15 @@ check(len(mixes) == 12, "wall random: every new picture comes with a new mix, wr
 check(all(sum(a[k] != b[k] for k in a) >= 3 for a, b in zip(mixes, mixes[1:])), "wall random: never the same mix twice in a row (3 settings change at least)")
 check(all(m["Transition"] != "cut" and m["ColourMode"] != "white" for m in mixes) and len({m["Transition"] for m in mixes}) > 1,
       "wall random: only lively choices (no cut, no plain white), and they vary")
+ok, last = True, None
+for _ in range(2000):
+    m = w.random_mix(last)
+    moving = m["Breathe"] + m["Drift"]
+    ok &= moving <= 1 and not (moving and m["Transition"] == "focus")
+    ok &= m["Shimmer"] + m["Ripple"] + m["Decay"] <= 2 and m["Sweep"] + m["Sunlight"] + m["Crt"] + m["ColourSweep"] <= 1
+    ok &= last is None or m["Transition"] != last["Transition"]
+    last = m
+check(ok, "wall random: by family (one motion at most, none after focus; one light; two character effects), no transition twice")
 before = w.load()["random"]["last"]
 code, out = run("random", "now")
 check(code == 0 and w.load()["random"]["last"] != before, "wall random now: a new mix without changing the picture")
@@ -198,6 +208,14 @@ scripts.clear()
 run("next")
 check('"Transition"' not in scripts[-1], "wall random off: pictures come with no mix again")
 check(run("random", "off")[0] != 0 and run("random", "now")[0] != 0, "wall random: off or now when not on, refused")
+
+# wall audio: the sound level for the music pulse (no sound card needed: made-up samples)
+import array as _array, math as _math
+quiet = [_array.array("h", [0] * 512).tobytes()] * 10
+loud = [_array.array("h", [int(12000 * _math.sin(i * 0.05)) for i in range(512)]).tobytes()] * 10
+got = list(w.audio_levels(quiet + loud + quiet * 3))
+check(got[9] == (0.0, 0.0) and got[19][0] > 0.5 and got[19][1] > 0.3, "wall audio: silence is 0, music rises (level and bass)")
+check(got[-1][0] < got[19][0] * 0.3, "wall audio: it falls back slowly once the music stops")
 
 # wall test: stops everything, shows test pictures, then puts the desktop back exactly
 tdir = f"{d}/sizes"
@@ -236,6 +254,28 @@ check(code == 0 and desktop.get("restored") == desktop["saved"] and st["test"] i
       "wall test off: the desktop exactly as before (plugin and picture)")
 check(abs((st["every"] - (time.time() - st["changed"])) - 500) < 5, "wall test off: the slideshow goes on with the time it had left")
 check(run("test", "off")[0] != 0 and run("test", "on", f"{d}/nothing")[0] != 0, "wall test: off twice, or an empty folder, refused")
+
+# live samples in test mode: picture + settings, and the settings come back after
+sdir = f"{d}/fx-samples"
+os.makedirs(sdir)
+json.dump({"picture": "Gamma", "settings": {"Drift": True, "Cursor": True}}, open(f"{sdir}/01 drift - Gamma.json", "w"))
+open(f"{sdir}/02 still.png", "w").close()
+mine.update(Drift=False, Transition="morph")
+scripts.clear()
+code, out = run("test", "on", sdir)
+last = scripts[-1]
+check(code == 0 and "fastfetch.livingascii" in last and '"Drift":true' in last.replace(" ", "") and '"Ripple":false' in last.replace(" ", "")
+      and "Gamma.jpg" in last and last.index('"Drift"') < last.index('"Picture"'),
+      "wall test (sample): the living wallpaper gets the sample's settings (other effects off), then its picture")
+run("test", "next")
+check("org.kde.image" in scripts[-1], "wall test (sample): still pictures and samples in one folder")
+scripts.clear()
+run("test", "off")
+check(any('"Transition"' in x and '"morph"' in x and '"Drift"' in x for x in scripts) and w.load()["test"] is None,
+      "wall test off (samples): your own effect settings are written back")
+check(w.load()["test_folder"] == sdir and w.test_folder(w.load()) == sdir, "wall test: the folder used last is the one next time")
+os.remove(f"{sdir}/01 drift - Gamma.json"); os.remove(f"{sdir}/02 still.png")
+check(w.test_folder(w.load()) != sdir, "wall test: an emptied folder is not used any more")
 run("off")
 shutil.rmtree(d)
 sys.exit(1 if fails else 0)

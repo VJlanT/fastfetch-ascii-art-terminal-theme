@@ -103,7 +103,7 @@ back to the still pictures.
 | Family | Settings (`wall fx NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
-| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `drift` on/off (the photo slides and zooms slowly under the characters), `drift-amount`, `drift-period` · `cursor` on/off (a terminal prompt under the art that types the picture's name now and then) · `ripple` on/off (a slow ring through the characters), `ripple-every` · `night-dim` on/off |
+| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `drift` on/off (the photo slides and zooms slowly under the characters), `drift-amount`, `drift-period` · `cursor` on/off (a terminal prompt under the art that types the picture's name now and then) · `ripple` on/off (a slow ring through the characters), `ripple-every` · `decay` on/off (patches crumble and build up again), `decay-every` · `crt` on/off (a band rolling down, scanlines, flicker), `crt-strength` · `sunlight` on/off (a light crossing the picture with the hours), `light-strength`, `light-from`, `light-to` · `pulse` on/off (beats with the music: `wall audio` measures the sound level on 127.0.0.1, nothing recorded; it stops by itself), `pulse-strength` · `lens` on/off (finer characters around the mouse), `lens-size` · `dust` on/off (faint characters drifting up through the black) · `night-dim` on/off |
 | Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
 | Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) |
 
@@ -180,6 +180,13 @@ wall test on [FOLDER]     # the timer stops, the desktop shows the first picture
 wall test next            # or prev, or: wall test set 3, wall test set 250
 wall test off             # exactly what was there before, the timer goes on
 ```
+
+A test folder can also hold **live samples**: small `.json` files naming a picture and
+the living wallpaper settings to show it with, for example
+`{"picture": "LookSignalis", "settings": {"Drift": true, "DriftAmount": 0.12}}`. A
+sample turns off every effect it does not name, so it shows only its own; test mode
+off puts your own settings back. `wall test folder FOLDER` (or *folder* in the
+sidebar, when there are several `~/Pictures/wall-*-test` folders) chooses the folder.
 
 While it is on, the commands that change the desktop (`next`, `set`, `live`...) wait
 until it is off. In the sidebar it is the **tests** section: *test mode* turns it on and

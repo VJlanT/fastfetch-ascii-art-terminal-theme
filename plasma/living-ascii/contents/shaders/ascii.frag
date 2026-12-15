@@ -45,6 +45,15 @@ layout(std140, binding = 0) uniform buf {
     float drift; float driftPeriod;
     // ripple: on, seconds between two
     float ripple; float rippleEvery;
+    // decay: on, seconds between two; crt: strength (0: off)
+    float decay; float decayEvery; float crt;
+    // sunlight: strength (0: off), where the sun is over the picture (0-1, may be
+    // outside), and how high it is (0 at night, 1 at noon)
+    float light; float lightX; float lightY; float lightUp;
+    // music pulse (0-1 now), mouse lens (on, where, how big), dust (on, its 3 characters)
+    float pulse;
+    float lens; vec2 lensAt; float lensR;
+    float dust; vec4 dustIdx;
 };
 layout(binding = 1) uniform sampler2D atlas;
 layout(binding = 2) uniform sampler2D photoA;
@@ -76,6 +85,42 @@ vec3 pixelOf(sampler2D photo, vec4 dims, vec2 cell) {
     }
     vec2 px = clamp(floor(uv * dims.xy), vec2(0.0), dims.xy - 1.0);
     return texture(photo, (px + 0.5) / dims.xy).rgb;
+}
+
+// decay: now and then a few patches of characters crumble into lighter ones, stay
+// almost empty for a moment, and build up again; each character at its own time
+float decayIndex(float idx, vec2 centre, vec4 area, vec2 cell) {
+    if (decay < 0.5 || idx < 0.5) return idx;
+    float n = floor(time / decayEvery);
+    float age = time - n * decayEvery;
+    float life = min(10.0, decayEvery * 0.9);
+    if (age > life) return idx;
+    float x = age / life;
+    float depth = smoothstep(0.0, 0.4, x) * (1.0 - smoothstep(0.6, 1.0, x));
+    float size = length(area.zw);
+    float k = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 from = area.xy + area.zw * vec2(0.15 + 0.7 * hash(vec2(n, 3.1 + fi)), 0.15 + 0.7 * hash(vec2(n, 9.7 + fi)));
+        float r = size * 0.07 * (0.7 + 0.6 * hash(vec2(n, fi + 0.5)));
+        float d = length(centre - from) / r;
+        if (d < 1.0)
+            k = max(k, clamp((depth - (hash(cell + fi * 7.3) * 0.5 + d * 0.5)) * 3.0, 0.0, 1.0));
+    }
+    return floor(idx * (1.0 - k) + 0.5);
+}
+
+// sunlight: the side the sun is on gets denser characters, the other side lighter ones
+// (the colours stay the picture's); returns how lit this cell is, for its brightness
+float lightAt(vec2 centre, vec4 area) {
+    if (light <= 0.0 || lightUp <= 0.0) return 0.0;
+    vec2 n = (centre - area.xy) / area.zw;
+    float f = 1.0 - smoothstep(0.0, 1.4, length(n - vec2(lightX, lightY)));
+    return light * lightUp * (f * 2.4 - 0.9);
+}
+float litIndex(float idx, float l) {
+    if (l == 0.0 || idx < 0.5) return idx;
+    return clamp(idx + floor(l * 3.0 + 0.5), 1.0, nglyph - 1.0);
 }
 
 // ripple: now and then a slow ring spreads from a point of the picture; the characters
@@ -187,10 +232,17 @@ void main() {
 
     // ---- picture A (on screen) ----
     bool drawA = hasA > 0.5 && trans != 2.0 && !(trans == 3.0 && prog >= 0.6);
-    if (drawA && cellAt(p, areaA, dimsA, cell, local, cs)) {
-        vec3 c = pixelOf(photoA, dimsA, cell);
+    // mouse lens: twice as many characters near the pointer
+    vec4 dA = dimsA;
+    if (lens > 0.5 && trans < 0.5 && length(p - lensAt) < lensR) dA.zw *= 2.0;
+    if (drawA && cellAt(p, areaA, dA, cell, local, cs)) {
+        vec3 c = pixelOf(photoA, dA, cell);
         float idx = rampIndex(c), glow;
         vec3 col = colourA(c, idx, p);
+        float lit = lightAt(areaA.xy + (cell + 0.5) * cs, areaA);
+        idx = litIndex(idx, lit);
+        col *= 1.0 + lit * 0.4;
+        if (pulse > 0.0 && idx > 0.5) { idx = min(idx + floor(pulse * 3.0 + 0.5), nglyph - 1.0); col *= 1.0 + pulse * 0.35; }
         float k = trans == 3.0 ? 1.0 - smoothstep(0.4, 0.6, prog) : 1.0;
         if (trans == 1.0) {                                // morph: down the ramp to a space
             float u = clamp((prog - hash(cell) * 0.4) / 0.6, 0.0, 1.0);
@@ -201,6 +253,7 @@ void main() {
             k = 1.0 - prog;
         } else {
             idx = rippleIndex(idx, areaA.xy + (cell + 0.5) * cs, areaA);
+            idx = decayIndex(idx, areaA.xy + (cell + 0.5) * cs, areaA, cell);
             idx = shimmerIndex(idx, cell, glow);
             col = mix(col, vec3(1.0), glow);
         }
@@ -213,6 +266,10 @@ void main() {
         vec3 c = pixelOf(photoB, dimsB, cell);
         float idx = rampIndex(c);
         vec3 col = colourB(c, idx, p);
+        float lit = lightAt(areaB.xy + (cell + 0.5) * cs, areaB);
+        idx = litIndex(idx, lit);
+        col *= 1.0 + lit * 0.4;
+        if (pulse > 0.0 && idx > 0.5) { idx = min(idx + floor(pulse * 3.0 + 0.5), nglyph - 1.0); col *= 1.0 + pulse * 0.35; }
         float k = trans == 3.0 ? smoothstep(0.4, 0.6, prog) : 1.0;
         if (trans == 1.0) {                                // morph: up the ramp from a space
             float u = clamp((prog - hash(cell + 17.0) * 0.4) / 0.6, 0.0, 1.0);
@@ -232,12 +289,42 @@ void main() {
         outc += col * glyph(idx, local, cs) * k;
     }
 
+    // dust: a few faint characters drifting up through the black, in the picture's colours
+    if (dust > 0.5 && hasA > 0.5 && max(max(outc.r, outc.g), outc.b) < 0.03) {
+        vec2 cs0 = areaA.zw / dimsA.zw * 2.0;              // twice the art's characters
+        vec2 g = (p - areaA.xy) / cs0;
+        float col = floor(g.x);
+        if (hash(vec2(col, 3.3)) < 0.22) {
+            float rows = viewSize.y / cs0.y;
+            float v = 0.25 + 0.6 * hash(vec2(col, 5.1));                    // cells a second
+            float gy = p.y / cs0.y;
+            float r = floor(mod(hash(vec2(col, 7.7)) * rows * 2.0 - time * v, rows * 1.4));
+            if (floor(gy) == r) {
+                float which = floor(hash(vec2(col, floor(time * 0.4 + hash(vec2(col, 1.1)) * 9.0))) * 3.0);
+                float gi = which < 0.5 ? dustIdx.x : which < 1.5 ? dustIdx.y : dustIdx.z;
+                float tw = 0.5 + 0.25 * sin(time * (1.5 + hash(vec2(col, 2.2)) * 2.0) + col);
+                vec3 dc = palColour(floor(hash(vec2(col, 9.9)) * 3.0), palA0.rgb, palA1.rgb, palA2.rgb);
+                outc += dc * tw * glyph(gi, vec2(fract(g.x), fract(gy)), cs0);
+            }
+        }
+    }
+
     // light sweep: a band that lights the characters up toward white
     if (sweep > 0.5 && trans < 0.5 && hasA > 0.5) {
         float ph = mod(time, sweepPeriod) / sweepPeriod * 1.6 - 0.3;
         vec2 n = (p - areaA.xy) / areaA.zw;
         float b = smoothstep(0.12, 0.0, abs(n.x * 0.7 + n.y * 0.3 - ph));
         outc = mix(outc, vec3(1.0) * max(max(outc.r, outc.g), outc.b), b * 0.6) * (1.0 + b * 0.5);
+    }
+
+    // crt: a soft band rolling down the screen, fine scanlines, a slight flicker
+    if (crt > 0.0) {
+        float y = qt_TexCoord0.y;
+        float at = mod(time / 9.0, 1.4) - 0.2;
+        float band = exp(-pow((y - at) / 0.05, 2.0));
+        float lines = 0.5 + 0.5 * cos(p.y * dpr * 3.14159 * 2.0 / 3.0);
+        float flicker = hash(vec2(floor(time * 20.0), 1.7));
+        outc *= (1.0 + crt * 0.45 * band) * (1.0 - crt * 0.18 * lines) * (1.0 - crt * 0.04 * flicker);
     }
 
     fragColor = vec4(min(outc * dim, vec3(1.0)), 1.0) * qt_Opacity;

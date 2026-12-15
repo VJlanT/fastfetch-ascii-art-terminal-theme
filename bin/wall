@@ -38,7 +38,9 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           picture (never the same twice in a row); off: your own
                           settings back. wall random now: a new mix right away
   wall test on [FOLDER]   test mode: everything stops and the desktop shows the
-                          pictures of FOLDER (default ~/Pictures/wall-size-test)
+                          pictures of FOLDER (default: the last one used, at first
+                          ~/Pictures/wall-size-test). A .json there is a live sample:
+                          {"picture": NAME, "settings": {...living wallpaper settings}}
   wall test next / prev   the next / previous test picture (wall test set 3: the 3rd)
   wall test off           back to exactly what was on the desktop before
   wall panel              open or close the sidebar
@@ -209,6 +211,19 @@ FX = [
         ("Cursor", "bool", False, None, "terminal cursor"),
         ("Ripple", "bool", False, None, "ripple"),
         ("RippleEvery", "int", 45, (10, 600, 5, "s"), "  every"),
+        ("Decay", "bool", False, None, "decay"),
+        ("DecayEvery", "int", 40, (10, 600, 5, "s"), "  every"),
+        ("Crt", "bool", False, None, "old screen (crt)"),
+        ("CrtStrength", "num", 0.5, (0.1, 1, 0.1, ""), "  strength"),
+        ("Sunlight", "bool", False, None, "sunlight"),
+        ("LightStrength", "num", 0.5, (0.1, 1, 0.1, ""), "  strength"),
+        ("LightFrom", "int", 7, (0, 23, 1, "h"), "  rises"),
+        ("LightTo", "int", 19, (1, 24, 1, "h"), "  sets"),
+        ("Pulse", "bool", False, None, "music pulse"),
+        ("PulseStrength", "num", 0.6, (0.1, 1, 0.1, ""), "  strength"),
+        ("Lens", "bool", False, None, "mouse lens"),
+        ("LensSize", "int", 160, (40, 600, 20, "px"), "  radius"),
+        ("Dust", "bool", False, None, "dust"),
         ("NightDim", "bool", False, None, "dim at night")]),
     ("Colours", [
         ("ColourMode", "choice", "original", MODES, "mode"),
@@ -414,31 +429,135 @@ def panel_running():
         return None
 
 
+# --- music pulse: how loud the sound is, for the living wallpaper -------------------
+AUDIO_PORT = 47833                       # 127.0.0.1 only
+
+
+def audio_levels(chunks):
+    """From blocks of 16-bit samples: (level, bass) between 0 and 1, quick to rise and
+    slow to fall, scaled to how loud the music has been lately."""
+    import array
+    level = bass = 0.0
+    low = 0.0
+    peak = 1500.0
+    for raw in chunks:
+        a = array.array("h", raw)
+        if not a:
+            continue
+        sq = lows = 0.0
+        for v in a:
+            low += (v - low) * 0.06              # a simple low-pass: the bass
+            sq += v * v
+            lows += low * low
+        rms, lrms = (sq / len(a)) ** 0.5, (lows / len(a)) ** 0.5
+        peak = max(rms, peak * 0.995, 1500.0)   # loud lately: the scale follows
+        for name, x in (("level", rms / peak), ("bass", min(1.0, lrms / peak * 1.6))):
+            old = level if name == "level" else bass
+            new = old + (x - old) * (0.6 if x > old else 0.12)
+            if name == "level":
+                level = new
+            else:
+                bass = new
+        yield min(1.0, level), min(1.0, bass)
+
+
+def audio_serve():
+    """Listen to what the speakers play (only how loud, nothing is kept) and answer
+    GET / with "level bass" on 127.0.0.1. Stops by itself when nobody asks for 15 s."""
+    import http.server
+    import socketserver
+    import threading
+    now = {"v": (0.0, 0.0), "asked": time.time()}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            now["asked"] = time.time()
+            body = ("%.3f %.3f" % now["v"]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    try:
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", AUDIO_PORT), Handler)
+    except OSError:
+        return                                   # already running
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    rate, block = 11025, 512                     # about 21 levels a second
+    proc = subprocess.Popen(["parec", "--device=@DEFAULT_MONITOR@", "--format=s16le", f"--rate={rate}",
+                             "--channels=1", "--latency-msec=40"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def chunks():
+        while True:
+            raw = proc.stdout.read(block * 2)
+            if not raw:
+                return
+            yield raw
+    try:
+        for v in audio_levels(chunks()):
+            now["v"] = v
+            if time.time() - now["asked"] > 15:
+                break
+    finally:
+        proc.kill()
+        server.shutdown()
+
+
 # --- random mix -------------------------------------------------------------------
 RANDOM_KEYS = ["Transition", "TransitionColour", "ColourMode", "Palette", "Cycle", "CycleSource",
-               "Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor"]
+               "Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor",
+               "Decay", "Crt", "Sunlight", "Dust"]
+
+
+# The random mix picks by family, so effects do not pile up: one transition, at most
+# one way of moving the picture (and none after a zoom-out transition), at most one or
+# two character effects, at most one light, and now and then the cursor or dust.
+# (name, weight): None is "nothing from this family".
+MIX_TRANSITIONS = [("morph", 31), ("typein", 29), ("fade", 28), ("focus", 12)]
+MIX_MOTION = [(None, 72), ("Drift", 18), ("Breathe", 10)]
+MIX_CHARACTERS = [(None, 40), ("Shimmer", 20), ("Ripple", 20), ("Decay", 20)]
+MIX_LIGHT = [(None, 50), ("Sweep", 15), ("Sunlight", 15), ("Crt", 12), ("ColourSweep", 8)]
+MIX_COLOURS = [("original", 35), ("palette", 20), ("duo", 18), ("mono", 15), ("boosted", 12)]
+
+
+def pick(options):
+    return random.choices([o for o, _ in options], [wt for _, wt in options])[0]
 
 
 def random_mix(last=None):
-    """A mix of settings, at least 3 of them different from the last one."""
-    for _ in range(100):
-        mix = {
-            "Transition": random.choice(["morph", "focus", "typein", "fade"]),
+    """A mix of settings, at least 3 of them different from the last one and never the
+    same transition twice in a row."""
+    for _ in range(200):
+        mix = {k: False for k in ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep")}
+        mix["Transition"] = pick(MIX_TRANSITIONS)
+        motion = None if mix["Transition"] == "focus" else pick(MIX_MOTION)   # focus already zooms
+        if motion:
+            mix[motion] = True
+        first = pick(MIX_CHARACTERS)
+        if first:
+            mix[first] = True
+            if random.random() < 0.15:                                       # now and then two
+                mix[pick([o for o in MIX_CHARACTERS if o[0] not in (None, first)])] = True
+        light = pick(MIX_LIGHT)
+        if light:
+            mix[light] = True
+        mix.update({
             "TransitionColour": random.random() < 0.5,
-            "ColourMode": random.choice(["original", "original", "palette", "mono", "duo", "boosted"]),
+            "ColourMode": pick(MIX_COLOURS),
             "Palette": random.choice(["main", "spread"]),
-            "Cycle": random.random() < 0.5,
+            "Cycle": random.random() < 0.4,
             # mostly the picture's own colours (your rule), now and then a preset
             "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
-            "Breathe": random.random() < 0.3,
-            "Shimmer": random.random() < 0.3,
-            "Sweep": random.random() < 0.3,
-            "ColourSweep": random.random() < 0.2,
-            "Drift": random.random() < 0.4,
-            "Ripple": random.random() < 0.3,
-            "Cursor": random.random() < 0.3,
-        }
-        if not last or sum(mix[k] != last.get(k) for k in mix) >= 3:
+            "Cursor": random.random() < 0.25,
+            "Dust": random.random() < 0.3,
+        })
+        if not last or (sum(mix[k] != last.get(k) for k in mix) >= 3 and mix["Transition"] != last.get("Transition")):
             return mix
     return mix
 
@@ -480,7 +599,7 @@ def random_cmd(st, rest):
 
 
 def random_text(mix):
-    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor") if mix.get(k)]
+    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor", "Decay", "Crt", "Sunlight", "Dust") if mix.get(k)]
     colours = mix["ColourMode"] + (f", {mix['Palette']} palette" if mix["ColourMode"] != "original" or mix["Cycle"] else "")
     if mix["Cycle"]:
         colours += f", cycling {mix['CycleSource']}"
@@ -500,12 +619,51 @@ for (const d of desktops()) {{
 def test_files(folder):
     if not os.path.isdir(folder):
         return []
-    return sorted((f for f in os.listdir(folder) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))), key=str.lower)
+    return sorted((f for f in os.listdir(folder) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".json"))), key=str.lower)
+
+
+def test_folders():
+    """The test folders: ~/Pictures/wall-*-test, and the one used last."""
+    pics = os.path.join(HOME, "Pictures")
+    found = [os.path.join(pics, f) for f in os.listdir(pics) if f.startswith("wall-") and f.endswith("-test")] if os.path.isdir(pics) else []
+    return sorted(f for f in found if test_files(f))
+
+
+def test_folder(st):
+    """The folder test mode uses: the one chosen last, or the first that has pictures."""
+    chosen = st.get("test_folder") or TEST_DIR
+    if test_files(chosen):
+        return chosen
+    found = test_folders()
+    return found[0] if found else chosen
+
+
+# the effects a live sample turns off unless it names them (so it shows only its own)
+SAMPLE_OFF = ["Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "Ripple", "Decay", "Crt",
+              "Sunlight", "Pulse", "Lens", "Dust"]
 
 
 def test_show(st):
     t = st["test"]
-    show_png(os.path.join(t["folder"], t["files"][t["index"]]))
+    path = os.path.join(t["folder"], t["files"][t["index"]])
+    if path.lower().endswith(".json"):                # a live sample: picture + settings
+        try:
+            with open(path, encoding="utf-8") as f:
+                sample = json.load(f)
+        except (OSError, ValueError) as e:
+            sys.exit(f"wall test: {os.path.basename(path)} is not a sample ({e})")
+        settings = {k: False for k in SAMPLE_OFF}
+        settings.update(sample.get("settings", {}))
+        plasma(f"""
+const settings = {js(settings)};
+for (const d of desktops()) {{
+    if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
+    d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
+    for (const k in settings) d.writeConfig(k, settings[k]);
+    d.writeConfig("Picture", {js(json.dumps(live_data(sample.get("picture", ""))))});
+}}""")
+    else:
+        show_png(path)
     save(st)
     print(f"wall test: {t['index'] + 1}/{len(t['files'])}  {os.path.splitext(t['files'][t['index']])[0]}")
 
@@ -516,16 +674,21 @@ def test_cmd(st, rest):
     if sub == "on":
         if t:
             sys.exit("wall test: already on (wall test off to go back)")
-        folder = os.path.abspath(os.path.expanduser(rest[1])) if len(rest) > 1 else TEST_DIR
+        folder = os.path.abspath(os.path.expanduser(rest[1])) if len(rest) > 1 else test_folder(st)
         files = test_files(folder)
         if not files:
             sys.exit(f"wall test: no pictures in {folder}")
         left = st["every"] - (time.time() - st["changed"]) if st["on"] else None
-        st["test"] = {"folder": folder, "files": files, "index": 0, "saved": read_wallpaper(), "left": left}
+        # live samples change the effect settings: keep them aside too
+        fx = {k: v for k, v in fx_read().items()} if any(f.lower().endswith(".json") for f in files) else None
+        st["test_folder"] = folder
+        st["test"] = {"folder": folder, "files": files, "index": 0, "saved": read_wallpaper(), "left": left, "fx": fx}
         test_show(st)
     elif sub == "off":
         if not t:
             sys.exit("wall test: test mode is not on")
+        if t.get("fx"):
+            apply_settings(t["fx"])
         if t["saved"]:
             write_wallpaper(t["saved"])
         if t["left"] is not None:                    # the slideshow goes on where it was
@@ -549,13 +712,25 @@ def test_cmd(st, rest):
         else:
             t["index"] = (t["index"] + (1 if sub == "next" else -1)) % n
         test_show(st)
+    elif sub == "folder":
+        if t:
+            sys.exit("wall test: choose the folder while test mode is off")
+        if len(rest) < 2:
+            print(test_folder(st))
+            return
+        folder = os.path.abspath(os.path.expanduser(rest[1]))
+        if not test_files(folder):
+            sys.exit(f"wall test: no pictures in {folder}")
+        st["test_folder"] = folder
+        save(st)
+        print(f"wall test: folder {folder}")
     elif sub == "status":
         if not t:
             print("wall test: off  (wall test on [FOLDER])")
         else:
             print(f"wall test: on, {t['index'] + 1}/{len(t['files'])} {t['files'][t['index']]}  ({t['folder']})")
     else:
-        sys.exit("wall test: on [FOLDER] | next | prev | set N | off")
+        sys.exit("wall test: on [FOLDER] | next | prev | set N | off | folder [FOLDER]")
 
 
 # --- choosing pictures ---------------------------------------------------------
@@ -750,6 +925,8 @@ def main():
                           if st["live"] else "still pictures again") + f", showing {st['current']}")
     elif cmd == "test":
         test_cmd(st, rest)
+    elif cmd == "audio":                    # started by the living wallpaper (music pulse)
+        audio_serve()
     elif cmd == "random":
         random_cmd(st, rest)
     elif cmd == "fx":
@@ -786,7 +963,8 @@ def main():
             "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
             "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),
                      "file": os.path.splitext(st["test"]["files"][st["test"]["index"]])[0], "folder": st["test"]["folder"]}
-                    if st["test"] else {"on": False, "folder": TEST_DIR, "count": len(test_files(TEST_DIR))},
+                    if st["test"] else {"on": False, "folder": test_folder(st),
+                                        "count": len(test_files(test_folder(st))), "folders": test_folders()},
             "pictures": pictures(),
             "fx": [{"section": section, "items": [
                 {"key": k, "name": fx_name(k), "label": label, "type": kind, "value": vals[k],

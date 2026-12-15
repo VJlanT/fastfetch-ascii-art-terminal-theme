@@ -23,6 +23,19 @@
     <entry name="Cursor" type="Bool"><label>A terminal cursor under the art, typing the picture's name now and then</label><default>false</default></entry>
     <entry name="Ripple" type="Bool"><label>Now and then a slow ring spreads through the characters</label><default>false</default></entry>
     <entry name="RippleEvery" type="Int"><label>Seconds between two ripples</label><default>45</default></entry>
+    <entry name="Decay" type="Bool"><label>Now and then patches of characters crumble and build up again</label><default>false</default></entry>
+    <entry name="DecayEvery" type="Int"><label>Seconds between two</label><default>40</default></entry>
+    <entry name="Crt" type="Bool"><label>An old screen: a band rolling down, scanlines, a slight flicker</label><default>false</default></entry>
+    <entry name="CrtStrength" type="Double"><label>How strong (0.1 to 1)</label><default>0.5</default></entry>
+    <entry name="Sunlight" type="Bool"><label>A light that crosses the picture with the hours of the day</label><default>false</default></entry>
+    <entry name="LightStrength" type="Double"><label>How strong (0.1 to 1)</label><default>0.5</default></entry>
+    <entry name="LightFrom" type="Int"><label>Hour the light rises</label><default>7</default></entry>
+    <entry name="LightTo" type="Int"><label>Hour the light sets</label><default>19</default></entry>
+    <entry name="Pulse" type="Bool"><label>The picture pulses with the music playing (sound level only, measured on this computer)</label><default>false</default></entry>
+    <entry name="PulseStrength" type="Double"><label>How strong (0.1 to 1)</label><default>0.6</default></entry>
+    <entry name="Lens" type="Bool"><label>Finer characters around the mouse pointer</label><default>false</default></entry>
+    <entry name="LensSize" type="Int"><label>Radius of the lens, in pixels</label><default>160</default></entry>
+    <entry name="Dust" type="Bool"><label>Faint characters drifting up through the black, like dust in light</label><default>false</default></entry>
     <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>
     <entry name="ColourMode" type="String"><label>original, palette, mono, duo, white or boosted</label><default>original</default></entry>
     <entry name="ColourByHour" type="Bool"><label>The hour chooses the colour mode</label><default>false</default></entry>

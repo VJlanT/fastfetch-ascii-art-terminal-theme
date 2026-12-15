@@ -37,7 +37,7 @@ complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from colour-mode" -a "original palette mono duo white boosted"
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from cycle-source" -a "picture synthwave sunset ocean forest fire ice neon gold tour custom"
 complete -c wall -n "__fish_seen_subcommand_from fx; and __fish_seen_subcommand_from transition-colour breathe shimmer sweep night-dim colour-by-hour cycle colour-sweep" -a "on off"
-complete -c wall -n "__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set" -a "on off next prev set"
-complete -c wall -n "__fish_seen_subcommand_from test; and __fish_seen_subcommand_from on" -F
+complete -c wall -n "__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set folder" -a "on off next prev set folder"
+complete -c wall -n "__fish_seen_subcommand_from test; and __fish_seen_subcommand_from on folder" -F
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a random -d 'a new mix of effects at every picture'
 complete -c wall -n "__fish_seen_subcommand_from random; and not __fish_seen_subcommand_from on off now" -a "on off now"
