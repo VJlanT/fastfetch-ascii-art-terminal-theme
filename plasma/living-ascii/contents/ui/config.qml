@@ -30,6 +30,12 @@ Kirigami.FormLayout {
     property alias cfg_Sweep: sweep.checked
     property alias cfg_SweepEvery: sweepEvery.value
     property alias cfg_NightDim: nightDim.checked
+    property alias cfg_Drift: drift.checked
+    property real cfg_DriftAmount
+    property alias cfg_DriftPeriod: driftPeriod.value
+    property alias cfg_Cursor: cursor.checked
+    property alias cfg_Ripple: ripple.checked
+    property alias cfg_RippleEvery: rippleEvery.value
     property alias cfg_ColourByHour: byHour.checked
     property alias cfg_Cycle: cycle.checked
     property alias cfg_CyclePeriod: cyclePeriod.value
@@ -99,6 +105,23 @@ Kirigami.FormLayout {
         enabled: sweep.checked || colourSweep.checked
         QQC2.SpinBox { id: sweepEvery; from: 2; to: 120 }
         QQC2.Label { text: "seconds (light and colour sweeps)" }
+    }
+    QQC2.CheckBox { id: drift; text: "Drift: the photo slides and zooms slowly under the characters" }
+    RowLayout {
+        Kirigami.FormData.label: "Zoom up to:"
+        enabled: drift.checked
+        QQC2.SpinBox { from: 2; to: 30; value: Math.round(root.cfg_DriftAmount * 100); onValueModified: root.cfg_DriftAmount = value / 100 }
+        QQC2.Label { text: "percent, one sway every" }
+        QQC2.SpinBox { id: driftPeriod; from: 20; to: 600; stepSize: 10 }
+        QQC2.Label { text: "seconds" }
+    }
+    QQC2.CheckBox { id: cursor; text: "Terminal cursor under the art (types the picture's name now and then)" }
+    QQC2.CheckBox { id: ripple; text: "Ripple: now and then a slow ring spreads through the characters" }
+    RowLayout {
+        Kirigami.FormData.label: "Every:"
+        enabled: ripple.checked
+        QQC2.SpinBox { id: rippleEvery; from: 10; to: 600; stepSize: 5 }
+        QQC2.Label { text: "seconds" }
     }
     QQC2.CheckBox { id: nightDim; text: "Dimmer at night" }
 

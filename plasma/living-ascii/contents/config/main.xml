@@ -17,6 +17,12 @@
     <entry name="ShimmerAmount" type="Double"><label>Share of characters shimmering</label><default>0.03</default></entry>
     <entry name="Sweep" type="Bool"><label>Light sweep</label><default>false</default></entry>
     <entry name="SweepEvery" type="Int"><label>Seconds between sweeps</label><default>8</default></entry>
+    <entry name="Drift" type="Bool"><label>The photo slides and zooms slowly under the characters</label><default>false</default></entry>
+    <entry name="DriftAmount" type="Double"><label>How much it zooms (0.08: up to 8 percent)</label><default>0.08</default></entry>
+    <entry name="DriftPeriod" type="Int"><label>Seconds of one slow sway</label><default>90</default></entry>
+    <entry name="Cursor" type="Bool"><label>A terminal cursor under the art, typing the picture's name now and then</label><default>false</default></entry>
+    <entry name="Ripple" type="Bool"><label>Now and then a slow ring spreads through the characters</label><default>false</default></entry>
+    <entry name="RippleEvery" type="Int"><label>Seconds between two ripples</label><default>45</default></entry>
     <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>
     <entry name="ColourMode" type="String"><label>original, palette, mono, duo, white or boosted</label><default>original</default></entry>
     <entry name="ColourByHour" type="Bool"><label>The hour chooses the colour mode</label><default>false</default></entry>

@@ -103,7 +103,7 @@ back to the still pictures.
 | Family | Settings (`wall fx NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
-| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `night-dim` on/off |
+| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `drift` on/off (the photo slides and zooms slowly under the characters), `drift-amount`, `drift-period` · `cursor` on/off (a terminal prompt under the art that types the picture's name now and then) · `ripple` on/off (a slow ring through the characters), `ripple-every` · `night-dim` on/off |
 | Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
 | Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) |
 

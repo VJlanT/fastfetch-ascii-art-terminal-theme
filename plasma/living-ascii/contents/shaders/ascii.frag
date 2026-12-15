@@ -41,6 +41,10 @@ layout(std140, binding = 0) uniform buf {
     float csweep;
     // reactions
     float shimmer; float sweep; float sweepPeriod; float dim;
+    // drift: how much the view zooms (0: off) and the seconds of one slow sway
+    float drift; float driftPeriod;
+    // ripple: on, seconds between two
+    float ripple; float rippleEvery;
 };
 layout(binding = 1) uniform sampler2D atlas;
 layout(binding = 2) uniform sampler2D photoA;
@@ -59,10 +63,35 @@ bool cellAt(vec2 p, vec4 area, vec4 dims, out vec2 cell, out vec2 local, out vec
     return q.x >= 0.0 && q.y >= 0.0 && q.x < dims.z && q.y < dims.w;
 }
 
-// the centre pixel of the cell, exactly as render() picks it
+// the centre pixel of the cell, exactly as render() picks it. With drift, the photo
+// slides and zooms slowly under the cells (the frame stays put), so the characters
+// keep being made again from slightly different pixels
 vec3 pixelOf(sampler2D photo, vec4 dims, vec2 cell) {
-    vec2 px = min(dims.xy - 1.0, floor((cell + 0.5) * dims.xy / dims.zw));
+    vec2 uv = (cell + 0.5) / dims.zw;
+    if (drift > 0.0) {
+        float w = 6.2831853 / driftPeriod;
+        float z = 1.0 + drift * (0.5 - 0.5 * cos(time * w * 0.61));
+        float room = (1.0 - 1.0 / z) * 0.5;              // how far it can move, still inside
+        uv = 0.5 + (uv - 0.5) / z + room * vec2(sin(time * w), sin(time * w * 0.73 + 1.3));
+    }
+    vec2 px = clamp(floor(uv * dims.xy), vec2(0.0), dims.xy - 1.0);
     return texture(photo, (px + 0.5) / dims.xy).rgb;
+}
+
+// ripple: now and then a slow ring spreads from a point of the picture; the characters
+// it passes step along the ramp and settle back
+float rippleIndex(float idx, vec2 centre, vec4 area) {
+    if (ripple < 0.5 || idx < 0.5) return idx;
+    float n = floor(time / rippleEvery);
+    float age = time - n * rippleEvery;
+    float life = 7.0;
+    if (age > life) return idx;
+    vec2 from = area.xy + area.zw * vec2(0.2 + 0.6 * hash(vec2(n, 1.3)), 0.2 + 0.6 * hash(vec2(n, 7.1)));
+    float size = length(area.zw);
+    float d = length(centre - from) - age * size * 0.11;
+    float band = size * 0.035;
+    float w = exp(-d * d / (band * band)) * (1.0 - age / life) * smoothstep(0.0, 0.6, age);
+    return clamp(idx + floor(4.0 * w * sin(d / band * 2.2) + 0.5), 1.0, nglyph - 1.0);
 }
 
 float rampIndex(vec3 c) {
@@ -171,6 +200,7 @@ void main() {
         } else if (trans == 4.0) {
             k = 1.0 - prog;
         } else {
+            idx = rippleIndex(idx, areaA.xy + (cell + 0.5) * cs, areaA);
             idx = shimmerIndex(idx, cell, glow);
             col = mix(col, vec3(1.0), glow);
         }

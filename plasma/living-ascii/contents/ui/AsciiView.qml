@@ -32,6 +32,11 @@ Item {
     readonly property bool sweep: c("Sweep", false)
     readonly property real sweepPeriod: Math.max(2, Number(c("SweepEvery", 8)))
     readonly property bool nightDim: c("NightDim", false)
+    readonly property real drift: c("Drift", false) ? Number(c("DriftAmount", 0.08)) : 0
+    readonly property real driftPeriod: Math.max(10, Number(c("DriftPeriod", 90)))
+    readonly property bool cursorOn: c("Cursor", false)
+    readonly property bool ripple: c("Ripple", false)
+    readonly property real rippleEvery: Math.max(8, Number(c("RippleEvery", 45)))
     readonly property string colourMode: c("ColourByHour", false) ? hourMode : c("ColourMode", "original")
     readonly property bool cycle: c("Cycle", true)
     readonly property string cycleSource: c("CycleSource", "picture")
@@ -51,7 +56,7 @@ Item {
     property real t: 0
     readonly property real t0: Date.now()
     property real hour: new Date().getHours() + new Date().getMinutes() / 60
-    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe
+    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple
                                    || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
     Timer {
         interval: 1000 / view.fps; repeat: true
@@ -292,6 +297,10 @@ Item {
         property real sweep: view.sweep ? 1 : 0
         property real sweepPeriod: view.sweepPeriod
         property real dim: view.dim
+        property real drift: view.drift
+        property real driftPeriod: view.driftPeriod
+        property real ripple: view.ripple ? 1 : 0
+        property real rippleEvery: view.rippleEvery
     }
 
     // a wallpaper without its photo (made from the logo only): the PNG, as before
@@ -308,6 +317,74 @@ Item {
         source: view.trans > 0 && view.picB && !view.picB.photo ? view.picB.png : ""
         opacity: view.prog
         smooth: true
+    }
+
+    // --- the terminal cursor: a prompt line under the art -------------------------------
+    // A block cursor blinks there; now and then it types the picture's name, holds it,
+    // and erases it. In the wallpaper's font, one character cell big, picture colours.
+    Item {
+        id: prompt
+        readonly property var area: view.areaOf(view.picA)
+        readonly property var dims: view.dimsOf(view.picA, view.restingCols(view.picA))
+        readonly property real cw: area.z / Math.max(1, dims.z)
+        readonly property real ch: Math.max(9, area.w / Math.max(1, dims.w))
+        property string typed: ""
+        property int phase: 0                     // 0 waiting, 1 typing, 2 holding, 3 erasing
+        property bool blinkOn: true
+        x: area.x
+        y: Math.min(area.y + area.w + ch * 0.4, view.height - ch * 1.2)
+        width: area.z; height: ch
+        visible: view.cursorOn && !!view.picA && !!view.picA.photo
+        opacity: view.trans > 0 ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 400 } }
+        readonly property string name: view.picA ? view.picA.name : ""
+        onNameChanged: { typed = ""; phase = 0; wait.interval = 2500; wait.restart(); }
+        onVisibleChanged: if (visible) { typed = ""; phase = 0; wait.interval = 2500; wait.restart(); }
+
+        Row {
+            Text {
+                text: "❯ "
+                font.family: view.picA ? view.picA.font : "monospace"
+                font.pixelSize: prompt.ch * 64 / Math.max(1, view.lineH)
+                color: view.palOf(view.picA, 1)
+            }
+            Text {
+                text: prompt.typed
+                font.family: view.picA ? view.picA.font : "monospace"
+                font.pixelSize: prompt.ch * 64 / Math.max(1, view.lineH)
+                color: view.palOf(view.picA, 0)
+            }
+            Rectangle {
+                width: prompt.cw * 1.1 + 2; height: prompt.ch * 0.9
+                anchors.verticalCenter: parent.verticalCenter
+                color: view.palOf(view.picA, 0)
+                opacity: prompt.phase === 1 || prompt.phase === 3 || prompt.blinkOn ? 0.9 : 0
+            }
+        }
+        Timer { running: prompt.visible; interval: 530; repeat: true; onTriggered: prompt.blinkOn = !prompt.blinkOn }
+        Timer {                                    // the pause before typing, and the hold
+            id: wait
+            running: false
+            onTriggered: {
+                if (prompt.phase === 0) { prompt.phase = 1; key.interval = 110; key.start(); }
+                else if (prompt.phase === 2) { prompt.phase = 3; key.interval = 45; key.start(); }
+            }
+        }
+        Timer {                                    // one key: a letter typed or erased
+            id: key
+            repeat: true
+            onTriggered: {
+                if (prompt.phase === 1) {
+                    if (prompt.typed.length < prompt.name.length) {
+                        prompt.typed = prompt.name.slice(0, prompt.typed.length + 1);
+                        interval = 70 + Math.random() * 110;               // a human's rhythm
+                    } else { stop(); prompt.phase = 2; wait.interval = 6000; wait.restart(); }
+                } else if (prompt.phase === 3) {
+                    if (prompt.typed.length > 0) prompt.typed = prompt.typed.slice(0, -1);
+                    else { stop(); prompt.phase = 0; wait.interval = 20000 + Math.random() * 25000; wait.restart(); }
+                } else stop();
+            }
+        }
     }
 
     Text {
