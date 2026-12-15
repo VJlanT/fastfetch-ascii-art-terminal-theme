@@ -292,13 +292,13 @@ echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
   # json as the real one, but never in test mode (you may be in the middle of one)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"next\\": False, \\"text\\": \\"fade\\"}]; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
   chmod +x "$T/wall"
-  # (living mode, slideshow on) move to "transition", next choice; colour version on; picker: type "a", Enter; next picture
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjljjk /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  # (living mode, slideshow on) open configurations, check T; open transitions, next transition; colour version on; picker: type "a", Enter; next picture
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjljljjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
-    "fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys change settings, pick a picture, go to the next one ($got)";;
+    "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys check a configuration, change settings, pick a picture, go to the next one ($got)";;
     *) bad "sidebar keys" "recorded: ${got:-nothing}";;
   esac
   [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"

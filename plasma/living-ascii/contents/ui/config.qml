@@ -57,6 +57,8 @@ Kirigami.FormLayout {
     property alias cfg_Custom3: custom3.color
     property alias cfg_ColourSweep: colourSweep.checked
     property alias cfg_Fps: fps.value
+    property alias cfg_PauseCovered: pauseCovered.checked
+    property alias cfg_BatteryFps: batteryFps.value
 
     component Choice: QQC2.ComboBox {
         property string setting
@@ -239,5 +241,11 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: "Frames per second:"
         QQC2.SpinBox { id: fps; from: 5; to: 60 }
         QQC2.Label { text: "only while something moves; a still picture costs nothing" }
+    }
+    QQC2.CheckBox { id: pauseCovered; text: "Stop moving while a maximized or fullscreen window hides the desktop" }
+    RowLayout {
+        Kirigami.FormData.label: "On battery:"
+        QQC2.SpinBox { id: batteryFps; from: 0; to: 60; stepSize: 5 }
+        QQC2.Label { text: "frames per second at most (0: as on mains)" }
     }
 }

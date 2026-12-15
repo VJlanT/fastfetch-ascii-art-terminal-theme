@@ -84,6 +84,7 @@ Start the slideshow once with `wall on`; it then changes picture by itself.
 | Living wallpaper on / off (see below) | `wall live on` / `wall live off` |
 | Its settings, from the terminal | `wall fx` (all, with their values) / `wall fx speed` (one) / `wall fx transition focus` (change one) |
 | A new mix of effects at every picture (see below) | `wall random on` / `wall random now` / `wall random off` |
+| Saved configurations (see below) | `wall preset` / `wall preset save NAME` / `wall preset use NAME` / `wall preset check NAME` |
 | Test pictures on the desktop, then back (see below) | `wall test on [FOLDER]` / `wall test next` / `wall test off` |
 | The sidebar (see below) | `wall panel` (open / close) / `wall panel key Meta+Shift+W` (its shortcut) |
 | All the commands | `wall help` |
@@ -103,9 +104,9 @@ back to the still pictures.
 | Family | Settings (`wall fx NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
-| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · `breathe` on/off, `breathe-min`, `breathe-max`, `breathe-period` · `shimmer` on/off, `shimmer-amount` · `sweep` on/off, `sweep-every` · `drift` on/off (the photo slides and zooms slowly under the characters), `drift-amount`, `drift-period` · `cursor` on/off (a terminal prompt under the art that types the picture's name now and then) · `ripple` on/off (a slow ring through the characters), `ripple-every` · `decay` on/off (patches crumble and build up again), `decay-every` · `crt` on/off (a band rolling down, scanlines, flicker), `crt-strength` · `sunlight` on/off (a light crossing the picture with the hours), `light-strength`, `light-from`, `light-to` · `pulse` on/off (beats with the music: `wall audio` measures the sound level on 127.0.0.1, nothing recorded; it stops by itself), `pulse-strength` · `lens` on/off (finer characters around the mouse), `lens-size` · `dust` on/off (faint characters drifting up through the black) · `night-dim` on/off |
+| Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · the effects below, each `on`/`off` with its own settings · `night-dim` on/off |
 | Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
-| Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) |
+| Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) · `pause-covered` on/off (stops while a maximized or fullscreen window hides the desktop; on at first) · `battery-fps` 0-60 (at most this many on battery, 10 at first; 0: as on mains) |
 
 ```sh
 wall fx                          # every setting, its value and what it accepts
@@ -124,6 +125,37 @@ Only `boosted` and the cycle palettes other than `picture` use colours that are 
 the picture. The same settings are in the desktop's wallpaper settings (right-click the
 desktop, **Desktop and Wallpaper**) and in the sidebar.
 
+#### Effects
+
+All off at first; turn them on with `wall fx NAME on`, in the sidebar (under
+*reactions*) or in the desktop's wallpaper settings. They mix freely.
+
+| Effect | What you see | Settings (default) |
+|---|---|---|
+| `breathe` | The number of columns slowly grows and shrinks: the characters get finer and coarser in the same space | `breathe-min` (110), `breathe-max` (190), `breathe-period` (12 s) |
+| `shimmer` | Now and then a character steps a little along the ramp and glints | `shimmer-amount` (0.03) |
+| `sweep` | A band of light crosses the picture | `sweep-every` (8 s) |
+| `colour-sweep` | A band crosses the picture in its original colours (with another colour mode) | `sweep-every` |
+| `drift` | The photo slides and zooms slowly under the characters while the frame stays put, so the art keeps being made again | `drift-amount` (0.08: up to 8 %), `drift-period` (90 s) |
+| `cursor` | A prompt line `❯ █` under the art, the cursor blinking in the picture's colour; now and then it types the picture's name, holds it and erases it | |
+| `ripple` | Now and then a slow ring spreads from a point of the picture; the characters it passes step along the ramp and settle back | `ripple-every` (45 s) |
+| `decay` | Now and then a few patches of characters crumble into lighter ones, nearly empty out, and build up again | `decay-every` (40 s) |
+| `crt` | An old screen: a soft band rolling down, fine scanlines, a slight flicker | `crt-strength` (0.5) |
+| `sunlight` | A light crosses the picture with the hours: from the left at `light-from`, highest at midday, gone to the right at `light-to`, off at night. Characters get denser and brighter on the lit side, lighter away from it; the colours stay the picture's | `light-strength` (0.5), `light-from` (7), `light-to` (19) |
+| `pulse` | The picture beats with the music playing: denser, brighter characters on loud parts, a slight breathing with the bass | `pulse-strength` (0.6) |
+| `lens` | Characters twice as fine around the mouse pointer, over the empty desktop | `lens-size` (160 px) |
+| `dust` | A few faint characters (`.` `'` `*`) drift up through the black around the art, twinkling in its colours | |
+
+The music pulse needs the sound level, which a wallpaper cannot read itself: it starts
+`wall audio`, a small helper that measures how loud the speakers are (nothing else,
+nothing recorded) and answers on `127.0.0.1` only. It stops by itself 15 seconds after
+the pulse is turned off. The mouse lens follows the pointer from the desktop window
+itself, so the icons' layer lying over the wallpaper does not hide it.
+
+After updating the plugin's own files (not its settings), Plasma loads them again with
+`systemctl --user restart plasma-plasmashell` (the desktop and panels blink; windows
+stay).
+
 ### Sidebar
 
 `wall panel` opens a terminal-like sidebar on the left of the screen, and closes it
@@ -138,21 +170,31 @@ The shortcut is a normal KDE one: it is listed as **Wall panel** in System Setti
 **Shortcuts**, where it can be changed too. `wall panel key` refuses a combination
 another shortcut already uses.
 
-It shows the picture on screen, small and in its colours, with its 3 colours, then
-every setting of the slideshow and of the living wallpaper. The bottom line shows the
-`wall` command each change ran.
+It shows the picture on screen, small and in its colours, with its 3 colours, then the
+settings in sections: picture, configurations, transitions, then the effects by
+family (motion, characters, light, extras), colours, smoothness and tests. One section
+is open at a time; the others fold into one line that says what is on in them
+(`▸ light   sunlight · old screen`), and the sidebar remembers which one was open. The
+picture section counts down to the next picture (*next in*, `Enter` on it: the next
+one now). The
+fine settings of an effect (amount, period...) show only while it is on, your own
+colours only when cycling through them. The bottom line shows the `wall` command each
+change ran, and the keys for the line under the cursor.
 
 | Key | |
 |---|---|
 | `j` `k` (or ↓ ↑) | move |
-| `h` `l` (or ← →) | change the value; on *picture*: previous / next |
-| `Enter` / `Space` | toggle, or type a colour on *my colour 1-3* |
+| `h` `l` (or ← →) | change the value; on *picture*: previous / next; on a section: close / open |
+| `Enter` / `Space` | toggle, open or close a section, or type a colour on *my colour 1-3* |
 | `/` | choose a picture by name: type to filter, ↑ ↓, `Enter` |
-| `n` `p` | next / previous picture |
+| `n` `p` | next / previous picture (in test mode: test picture) |
+| `r` | a new random mix now (when *random mix* is on) |
+| `x` | on a configuration: delete it (`y` to confirm) |
 | `g` `G` | top / bottom |
 | `q` `Esc` | close |
 
-The mouse works too: click a line to select it, click again to change it.
+The mouse works too: click a section to open it, a line to select it, click again to
+change it.
 
 The sidebar uses two commands of its own, which can be handy in scripts:
 `wall json` (everything it shows, as JSON) and `wall preview NAME [COLUMNS] [ROWS]`
@@ -160,20 +202,54 @@ The sidebar uses two commands of its own, which can be handy in scripts:
 
 ### Random mix
 
-`wall random on` (or *random mix* in the sidebar) gives every new picture its own mix:
-transition, colour mode, main or spread palette, cycling and its colours, breathing,
-shimmer and sweeps. Two pictures in a row never share the same mix (at least 3 of
-these differ), and the picture's own colours come up more often than the presets.
+`wall random on` (or *random mix* in the sidebar) gives every new picture its own mix.
+It picks by family, so the effects do not pile up (about 2 at a time) and the picture
+does not keep zooming:
+
+| Family | Chances |
+|---|---|
+| Transition (never the same twice in a row) | morph 31 % · type-in 29 % · fade 28 % · focus 12 % |
+| Motion (none after focus, which zooms already) | nothing 72 % · drift 18 % · breathing 10 % |
+| Characters (now and then two) | nothing 40 % · shimmer 20 % · ripple 20 % · decay 20 % |
+| Light | nothing 50 % · sweep 15 % · sunlight 15 % · old screen 12 % · colour sweep 8 % |
+| Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
+| Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 30 % · cursor 25 % · main or spread palette, colour version of the transition: even |
+
+The music pulse and the mouse lens are not in it: they answer to you. Two mixes in a
+row differ in at least 3 settings. The chances are the `MIX_*` lists in `bin/wall`.
 `wall random now` (`r` in the sidebar) picks a new mix without changing the picture;
 `wall random off` puts your own settings back exactly.
 
 Palette cycling holds each colour, then glides into the next, so a palette with two
 close colours and a far one changes smoothly instead of flashing.
 
+### Saved configurations
+
+When a look is worth keeping, save it, and choose later which ones come back:
+
+```sh
+wall preset save "Calm night"   # the living wallpaper's look as it is now
+wall preset                     # the list: [x] Calm night   fade · mono · drift, dust
+wall preset use calm            # put it on now (part of the name is enough)
+wall preset check calm          # [x]: it comes back at the next pictures
+wall preset uncheck calm        # [ ]: kept, but not in the rotation
+wall preset delete calm
+```
+
+A configuration is the look: transitions, effects and colours, not the frames per
+second. The checked ones take turns at the next pictures, never the same one twice in a
+row; with none checked, the pictures keep your settings. With the random mix on as
+well, half the pictures get a checked configuration and half a random mix.
+
+In the sidebar it is the **configurations** section: `Enter` puts one on, `h` `l`
+checks or unchecks it, `x` deletes it (after `y`), and *save the current one as…* asks
+for a name. They are kept in `~/.config/logo-wall-presets.json`.
+
 ### Test mode
 
-To try pictures on the real desktop without touching the slideshow, put them in a
-folder (`~/Pictures/wall-size-test` by default) and:
+To try pictures or effects on the real desktop without touching the slideshow, put
+them in a folder, `~/Pictures/wall-NAME-test` (the folder used last is used again; at
+first, the first such folder that has something in it), and:
 
 ```sh
 wall test on [FOLDER]     # the timer stops, the desktop shows the first picture
@@ -187,6 +263,8 @@ the living wallpaper settings to show it with, for example
 sample turns off every effect it does not name, so it shows only its own; test mode
 off puts your own settings back. `wall test folder FOLDER` (or *folder* in the
 sidebar, when there are several `~/Pictures/wall-*-test` folders) chooses the folder.
+For instance a `~/Pictures/wall-effects-test` with one sample per effect lets you see
+each one on its own, step by step, then go back.
 
 While it is on, the commands that change the desktop (`next`, `set`, `live`...) wait
 until it is off. In the sidebar it is the **tests** section: *test mode* turns it on and
@@ -332,6 +410,8 @@ the real desktop, draw test pictures into a folder and use [test mode](#test-mod
   for each wallpaper, the photo cropped as the PNG and a description (sizes, place
   on the screen, 3 colours) in `~/.local/share/fastfetch-ascii-art-terminal-theme/live/`;
   `wall` hands the picture to show to the plugin through Plasma's scripting interface.
+  The effects are in the shader too, except the cursor's prompt line (QML text) and
+  the sound level of the music pulse (`wall audio`, polled on 127.0.0.1).
 - **Sidebar** (`panel/wall-panel.qml`): a QML window docked on the left with
   layer-shell, run by `qml6`. It reads and changes everything through `wall`
   (`wall json`, `wall fx`, `wall preview`), so it has no state of its own.
@@ -360,6 +440,8 @@ the real desktop, draw test pictures into a folder and use [test mode](#test-mod
 | Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
 | Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` |
 | Living wallpaper settings | Plasma's (`wall fx`, the sidebar, or the desktop's wallpaper settings) |
+| Saved configurations | `~/.config/logo-wall-presets.json` |
+| The sidebar's open section | `~/.config/wall-panel.conf` |
 | Settings | `~/.config/logo-convert.conf` |
 | Removed logos, wallpapers and photos | the Trash |
 

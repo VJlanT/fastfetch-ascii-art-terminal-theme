@@ -1,5 +1,5 @@
 # Tab completion for wall (desktop wallpaper slideshow)
-set -l cmds on off next prev set shell name list every pause resume order browse drop restore live fx random test panel help
+set -l cmds on off next prev set shell name list every pause resume order browse drop restore live fx random preset test panel help
 complete -c wall -f
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a on     -d 'start the slideshow'
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a off    -d 'stop, put back your wallpaper'
@@ -41,3 +41,6 @@ complete -c wall -n "__fish_seen_subcommand_from test; and not __fish_seen_subco
 complete -c wall -n "__fish_seen_subcommand_from test; and __fish_seen_subcommand_from on folder" -F
 complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a random -d 'a new mix of effects at every picture'
 complete -c wall -n "__fish_seen_subcommand_from random; and not __fish_seen_subcommand_from on off now" -a "on off now"
+complete -c wall -n "not __fish_seen_subcommand_from $cmds" -a preset -d 'saved configurations'
+complete -c wall -n "__fish_seen_subcommand_from preset; and not __fish_seen_subcommand_from save use check uncheck delete" -a "save use check uncheck delete"
+complete -c wall -n "__fish_seen_subcommand_from preset; and __fish_seen_subcommand_from use check uncheck delete" -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"

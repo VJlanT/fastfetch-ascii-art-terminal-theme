@@ -14,6 +14,10 @@ Item {
 
     property var cfg: ({})
     property string pictureJson: ""
+    // from the Plasma side: a maximized or fullscreen window hides the desktop, and
+    // whether the computer runs on its battery
+    property bool covered: false
+    property bool onBattery: false
 
     // --- settings, with their defaults ---------------------------------------------
     function c(key, fallback) {
@@ -55,7 +59,7 @@ Item {
     property real bass: 0
     property real askedAudio: 0
     Timer {
-        interval: 50; repeat: true; running: view.pulseAmount > 0
+        interval: 50; repeat: true; running: view.pulseAmount > 0 && !view.paused
         onRunningChanged: if (!running) { view.level = 0; view.bass = 0; }
         onTriggered: {
             const x = new XMLHttpRequest();
@@ -105,6 +109,11 @@ Item {
     readonly property real cyclePeriod: Math.max(0.5, Number(c("CyclePeriod", 2.5)))
     readonly property bool colourSweep: c("ColourSweep", false)
     readonly property int fps: Math.max(5, Math.min(60, Number(c("Fps", 30))))
+    readonly property bool pauseCovered: c("PauseCovered", true)
+    readonly property int batteryFps: Number(c("BatteryFps", 10))
+    // the frames really drawn: none while hidden, fewer on battery
+    readonly property bool paused: covered && pauseCovered
+    readonly property int frameRate: onBattery && batteryFps > 0 ? Math.min(fps, batteryFps) : fps
 
     readonly property var modes: ({original: 0, palette: 1, mono: 2, duo: 3, white: 4, boosted: 5})
     readonly property var presets: ({
@@ -121,8 +130,8 @@ Item {
     readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple || decay || crt > 0 || pulseAmount > 0 || dust || (lens && lensX >= 0)
                                    || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
     Timer {
-        interval: 1000 / view.fps; repeat: true
-        running: view.moving && view.visible
+        interval: 1000 / view.frameRate; repeat: true
+        running: view.moving && view.visible && !view.paused
         onTriggered: view.t = ((Date.now() - view.t0) / 1000) % 3600
     }
     Timer {
@@ -410,7 +419,7 @@ Item {
         x: area.x
         y: Math.min(area.y + area.w + ch * 0.4, view.height - ch * 1.2)
         width: area.z; height: ch
-        visible: view.cursorOn && !!view.picA && !!view.picA.photo
+        visible: view.cursorOn && !!view.picA && !!view.picA.photo && !view.paused
         opacity: view.trans > 0 ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 400 } }
         readonly property string name: view.picA ? view.picA.name : ""

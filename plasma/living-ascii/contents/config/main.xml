@@ -36,6 +36,8 @@
     <entry name="Lens" type="Bool"><label>Finer characters around the mouse pointer</label><default>false</default></entry>
     <entry name="LensSize" type="Int"><label>Radius of the lens, in pixels</label><default>160</default></entry>
     <entry name="Dust" type="Bool"><label>Faint characters drifting up through the black, like dust in light</label><default>false</default></entry>
+    <entry name="PauseCovered" type="Bool"><label>Stop moving while a maximized or fullscreen window hides the desktop</label><default>true</default></entry>
+    <entry name="BatteryFps" type="Int"><label>Frames a second at most on battery (0: as on mains)</label><default>10</default></entry>
     <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>
     <entry name="ColourMode" type="String"><label>original, palette, mono, duo, white or boosted</label><default>original</default></entry>
     <entry name="ColourByHour" type="Bool"><label>The hour chooses the colour mode</label><default>false</default></entry>

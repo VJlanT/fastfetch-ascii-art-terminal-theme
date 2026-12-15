@@ -37,6 +37,12 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall random on / off     a new mix of transition, colours and effects at every
                           picture (never the same twice in a row); off: your own
                           settings back. wall random now: a new mix right away
+  wall preset             your saved configurations ([x]: comes back at the next pictures)
+  wall preset save NAME   save the living wallpaper's settings as they are now
+  wall preset use NAME    put a saved configuration on now
+  wall preset check NAME  in the rotation: the next pictures take turns with the
+                          checked ones (uncheck NAME: out of it)
+  wall preset delete NAME
   wall test on [FOLDER]   test mode: everything stops and the desktop shows the
                           pictures of FOLDER (default: the last one used, at first
                           ~/Pictures/wall-size-test). A .json there is a live sample:
@@ -48,6 +54,7 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           wall panel key Meta+Shift+W  (wall panel key none: remove)
 """
 import json
+import math
 import os
 import signal
 import random
@@ -237,7 +244,9 @@ FX = [
         ("Custom3", "color", "#ffd166", None, "  my colour 3"),
         ("ColourSweep", "bool", False, None, "colour sweep")]),
     ("Smoothness", [
-        ("Fps", "int", 30, (5, 60, 5, ""), "frames per second")]),
+        ("Fps", "int", 30, (5, 60, 5, ""), "frames per second"),
+        ("PauseCovered", "bool", True, None, "pause if hidden"),
+        ("BatteryFps", "int", 10, (0, 60, 5, " max"), "on battery")]),
 ]
 FX_KEYS = {k: (t, d, extra) for _, items in FX for k, t, d, extra, _ in items}
 
@@ -427,6 +436,109 @@ def panel_running():
             return pid if b"wall-panel.qml" in f.read() else None
     except (OSError, ValueError):
         return None
+
+
+# --- saved configurations (presets) ------------------------------------------------
+PRESETS = os.path.join(HOME, ".config", "logo-wall-presets.json")
+# what a configuration is: the look, not the machine (smoothness stays as it is)
+PRESET_SECTIONS = ("Transitions", "Reactions", "Colours")
+
+
+def preset_keys():
+    return [k for sec, items in FX if sec in PRESET_SECTIONS for k, *_ in items]
+
+
+def presets_load():
+    try:
+        with open(PRESETS, encoding="utf-8") as f:
+            d = json.load(f)
+        return {"presets": d.get("presets", []), "last": d.get("last")}
+    except (OSError, ValueError):
+        return {"presets": [], "last": None}
+
+
+def presets_save(d):
+    os.makedirs(os.path.dirname(PRESETS), exist_ok=True)
+    tmp = PRESETS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, PRESETS)
+
+
+def preset_find(d, word):
+    exact = [p for p in d["presets"] if p["name"].lower() == word.lower()]
+    hits = exact or [p for p in d["presets"] if word.lower() in p["name"].lower()]
+    if len(hits) != 1:
+        sys.exit(f"wall preset: no configuration called '{word}'" if not hits else
+                 f"wall preset: '{word}' could be " + ", ".join(p["name"] for p in hits))
+    return hits[0]
+
+
+def preset_text(settings):
+    """A short description: transition, colours, the effects that are on."""
+    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "Ripple", "Decay",
+                               "Crt", "Sunlight", "Pulse", "Lens", "Dust") if settings.get(k)]
+    colours = str(settings.get("ColourMode", "original")) + (", cycling" if settings.get("Cycle") else "")
+    return f"{settings.get('Transition', 'morph')} · {colours}" + (" · " + ", ".join(on) if on else "")
+
+
+def preset_next():
+    """The settings of the next checked configuration (never the same twice in a row
+    when there are several), or None when none is checked."""
+    d = presets_load()
+    checked = [p for p in d["presets"] if p.get("next")]
+    if not checked:
+        return None
+    choices = [p for p in checked if p["name"] != d["last"]] or checked
+    p = random.choice(choices)
+    d["last"] = p["name"]
+    presets_save(d)
+    return p["settings"]
+
+
+def preset_cmd(st, rest):
+    sub = rest[0] if rest else "list"
+    d = presets_load()
+    name = " ".join(rest[1:]).strip()
+    if sub == "list":
+        if not d["presets"]:
+            print("wall preset: none saved yet (wall preset save NAME)")
+            return
+        for p in d["presets"]:
+            print(f"  [{'x' if p.get('next') else ' '}] {p['name']:20} {preset_text(p['settings'])}")
+        print("  [x]: comes back at the next pictures (wall preset check / uncheck NAME)")
+    elif sub == "save":
+        if not name:
+            sys.exit("wall preset save NAME")
+        vals = fx_read()
+        settings = {k: vals[k] for k in preset_keys()}
+        old = [p for p in d["presets"] if p["name"].lower() == name.lower()]
+        if old:
+            old[0]["settings"] = settings
+            print(f"wall preset: {old[0]['name']} saved again")
+        else:
+            d["presets"].append({"name": name, "settings": settings, "next": False})
+            print(f"wall preset: {name} saved  ({preset_text(settings)})")
+        presets_save(d)
+    elif sub in ("use", "check", "uncheck", "delete"):
+        if not name:
+            sys.exit(f"wall preset {sub} NAME")
+        p = preset_find(d, name)
+        if sub == "use":
+            apply_settings(p["settings"])
+            d["last"] = p["name"]
+            print(f"wall preset: {p['name']} on  ({preset_text(p['settings'])})")
+        elif sub == "delete":
+            d["presets"].remove(p)
+            print(f"wall preset: {p['name']} deleted")
+        else:
+            p["next"] = sub == "check"
+            n = sum(1 for q in d["presets"] if q.get("next"))
+            print(f"wall preset: {p['name']} " + ("comes back at the next pictures" if p["next"] else "is out of the rotation")
+                  + f"  ({n} checked)")
+        presets_save(d)
+    else:
+        sys.exit("wall preset: list | save NAME | use NAME | check NAME | uncheck NAME | delete NAME")
 
 
 # --- music pulse: how loud the sound is, for the living wallpaper -------------------
@@ -736,9 +848,14 @@ def test_cmd(st, rest):
 # --- choosing pictures ---------------------------------------------------------
 def go(st, name, remember=True):
     mix = None
-    if st["random"] and st["live"]:
-        mix = random_mix(st["random"].get("last"))
-        st["random"]["last"] = mix
+    if st["live"]:
+        # checked configurations take turns; with the random mix on, half the pictures
+        # get one of them and half a random mix
+        if not st["random"] or random.random() < 0.5:
+            mix = preset_next()
+        if mix is None and st["random"]:
+            mix = random_mix(st["random"].get("last"))
+            st["random"]["last"] = mix
     show(name, mix)
     if remember and st["current"] and st["current"] != name:
         st["history"] = (st["history"] + [st["current"]])[-100:]
@@ -929,6 +1046,8 @@ def main():
         audio_serve()
     elif cmd == "random":
         random_cmd(st, rest)
+    elif cmd == "preset":
+        preset_cmd(st, rest)
     elif cmd == "fx":
         if not rest:
             vals = fx_read()
@@ -959,6 +1078,12 @@ def main():
         print(json.dumps({
             "on": st["on"], "live": st["live"], "paused": st["paused"], "every": st["every"],
             "random": bool(st["random"]),
+            # when the next picture comes: the first whole minute (wall.timer) once the
+            # interval is over (tick takes it 5 s early)
+            "next_at": (math.ceil((st["changed"] + st["every"] - 5) / 60) * 60
+                        if st["on"] and not st["paused"] and not st["test"] else None),
+            "presets": [{"name": p["name"], "next": bool(p.get("next")), "text": preset_text(p["settings"])}
+                        for p in presets_load()["presets"]],
             "order": st["order"], "current": st["current"], "pal": pal or [],
             "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
             "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),

@@ -209,6 +209,49 @@ run("next")
 check('"Transition"' not in scripts[-1], "wall random off: pictures come with no mix again")
 check(run("random", "off")[0] != 0 and run("random", "now")[0] != 0, "wall random: off or now when not on, refused")
 
+# the next change, for the sidebar's countdown: the first whole minute of the timer
+# once the interval is over; none when paused
+st = w.load(); st.update(on=True, paused=False, test=None, every=300, changed=1000.0); w.save(st)
+code, out = run("json")
+check(json.loads(out)["next_at"] == 1320, "wall json: next_at, the minute the timer changes the picture")
+st = w.load(); st["paused"] = True; w.save(st)
+check(json.loads(run("json")[1])["next_at"] is None, "wall json: no next_at while paused")
+st = w.load(); st["paused"] = False; w.save(st)
+
+# saved configurations: save, check, rotation at the next pictures, use, delete
+w.PRESETS = f"{d}/presets.json"
+run("random", "off")
+mine.update(Transition="fade", Dust=True, Ripple=False, Fps=45)
+check(run("preset", "save", "Calm")[0] == 0, "wall preset save: the current settings under a name")
+mine.update(Transition="typein", Dust=False, Ripple=True)
+run("preset", "save", "Lively")
+saved = w.presets_load()["presets"]
+check([p["name"] for p in saved] == ["Calm", "Lively"] and saved[0]["settings"]["Dust"] is True
+      and "Fps" not in saved[0]["settings"] and not saved[0]["next"],
+      "wall preset save: the look only (not the frames per second), unchecked at first")
+scripts.clear()
+run("next")
+check('"Transition"' not in scripts[-1], "wall preset: none checked, the pictures keep your settings")
+run("preset", "check", "calm"); run("preset", "check", "Live")
+used = []
+for _ in range(8):
+    scripts.clear()
+    run("next")
+    used.append("fade" if '"fade"' in scripts[-1] else "typein" if '"typein"' in scripts[-1] else "?")
+check("?" not in used and all(a != b for a, b in zip(used, used[1:])),
+      "wall preset check: the checked ones take turns at the next pictures, never the same twice")
+run("preset", "uncheck", "Lively")
+scripts.clear(); run("next"); run("next")
+check('"fade"' in scripts[-1] and '"typein"' not in scripts[-1], "wall preset uncheck: out of the rotation")
+scripts.clear()
+check(run("preset", "use", "Lively")[0] == 0 and '"typein"' in scripts[-1] and '"Picture"' not in scripts[-1],
+      "wall preset use: put on now, same picture")
+check(run("preset", "delete", "Lively")[0] == 0 and [p["name"] for p in w.presets_load()["presets"]] == ["Calm"]
+      and run("preset", "use", "Lively")[0] != 0, "wall preset delete")
+code, out = run("preset")
+check(code == 0 and "[x] Calm" in out and "fade" in out, "wall preset: the list, with [x] and what each one is")
+run("preset", "uncheck", "Calm")
+
 # wall audio: the sound level for the music pulse (no sound card needed: made-up samples)
 import array as _array, math as _math
 quiet = [_array.array("h", [0] * 512).tobytes()] * 10
