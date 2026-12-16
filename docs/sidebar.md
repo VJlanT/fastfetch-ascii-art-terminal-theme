@@ -55,7 +55,7 @@ launches nothing.
 | `h` `l` (or ← →) | change the value; on *picture*: previous / next; on a section: close / open |
 | `Enter` / `Space` | toggle, open or close a section, or type a colour on *my colour 1-3* |
 | `/` | choose a picture by name: type to filter, ↑ ↓, `Enter` |
-| `x` | on a configuration: delete it (`y` to confirm) |
+| `x` | on a configuration: delete it (`Enter` or `y` to confirm) |
 | `e` | the last error, whole (over the terminal) |
 | `g` `G` | top / bottom |
 | `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of living-ascii |

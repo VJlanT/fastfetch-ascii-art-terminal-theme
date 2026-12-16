@@ -114,7 +114,9 @@ Window {
         message = ""; lastError = null; errorOpen = false;
         const was = info.preset_on;           // a configuration: the bottom names it, not only the command
         run(args, (out, code) => {
-            if (code === 0 && out) say(out.split("\n").pop(), false);
+            // success: a short word only; details (a mix's effects, long notes) would overflow
+            const line = (out || "").trim().split("\n").pop().replace(/^liv[\w ]*: /, "").replace(/\s+\(.*\)$/, "");
+            if (code === 0 && line && !line.includes(" · ") && line.length <= cols - 30) say(line, false);
             if (code === 0 && args[0] === "preset" && args[1] !== "check")
                 refresh(s => {
                     const name = args[1] === "uncheck" ? was : s.preset_on;
@@ -337,6 +339,7 @@ Window {
                 r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
                 if (s.live) r.push({kind: "wall", key: "random", label: "mix each picture", type: "bool", value: !!s.random});
+                if (s.live && s.random) r.push({kind: "act", key: "mixnow", label: "  another mix", text: "a new one now"});
                 if (s.live && s.random) r.push({kind: "wall", key: "calm", label: "  calmer at night", type: "bool", value: s.calm !== false, mood: s.mood});
                 r.push({kind: "act", key: "shell", label: "terminal's logo", text: "the last one opened, on the desktop"});
             }
@@ -613,6 +616,7 @@ Window {
         if (r.key === "paused" || r.key === "testinfo") return;
         if (r.key === "start") { act(["on"]); return; }
         if (r.key === "nextin") { act(["next"]); return; }
+        if (r.key === "mixnow") { act(["random", "now"]); return; }
         if (r.key === "inbox" || r.key === "compare" || r.key === "browse" || r.key === "undo") { act([r.key]); return; }
         if (r.key === "hidewin" || r.key === "showwin") { act(["windows", r.key === "hidewin" ? "hide" : "show"]); return; }
         if (r.key === "shell") { act(["shell"]); return; }
@@ -703,8 +707,8 @@ Window {
     function askText() {
         if (!ask) return "";
         if (ask.mode === "name") return span("name> ", accent) + span(ask.text, white) + span("█", white);
-        if (ask.mode === "delete") return span("delete " + ask.row.name + "? ", accent) + span("y", white) + span(" / any key: no", grey);
-        if (ask.mode === "drop") return span("remove " + fit(ask.row.name, cols - 26) + "? ", accent) + span("y", white) + span(" / any key: no", grey);
+        if (ask.mode === "delete") return span("delete " + ask.row.name + "? ", accent) + span("⏎ y", white) + span(" yes · other key: no", grey);
+        if (ask.mode === "drop") return span("remove " + fit(ask.row.name, cols - 26) + "? ", accent) + span("⏎ y", white) + span(" yes · other key: no", grey);
         return span(ask.row.label.trim() + "> #", accent) + span(ask.text, white) + span("█", white);
     }
 
@@ -765,12 +769,14 @@ Window {
                 return true;
             }
             if (ask && ask.mode === "drop") {                  // d: remove this wallpaper, sure?
-                if (t === "y" || t === "Y") act(["drop", ask.row.name]);
+                if (t === "y" || t === "Y" || k === Qt.Key_Return || k === Qt.Key_Enter) act(["drop", ask.row.name]);
+                else say("nothing removed", false);
                 ask = null;
                 return true;
             }
             if (ask && ask.mode === "delete") {                // x on a configuration: sure?
-                if (t === "y" || t === "Y") act(["preset", "delete", ask.row.name]);
+                if (t === "y" || t === "Y" || k === Qt.Key_Return || k === Qt.Key_Enter) act(["preset", "delete", ask.row.name]);
+                else say("nothing deleted", false);
                 ask = null;
                 return true;
             }

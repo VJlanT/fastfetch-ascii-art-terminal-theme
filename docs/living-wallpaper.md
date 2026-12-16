@@ -12,6 +12,11 @@ characters, colours and place on the screen as the PNG, but they can move. Every
 `liv` command keeps working; changing picture plays a transition. `liv live off` goes
 back to the still pictures.
 
+Transitions: *morph* (characters climb down and up the ramp), *focus* (zooms out and
+back in), *typein* (a cursor types the new picture over the old one, line by line, so
+the shape never jumps), *fade*, *cut*. A new mix or configuration fades the wallpaper
+down and back up instead of switching at once.
+
 | Family | Settings (`liv set NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
@@ -71,6 +76,8 @@ stay).
 
 `liv mix on` (or *mix each picture* in the sidebar) gives every new picture its own mix.
 While a configuration is checked (below) it waits: the sidebar says *paused*.
+Don't like the mix on screen? `liv r` (or *another mix* under it in the sidebar) draws
+a new one at once; the next picture still gets its own.
 It picks by family, with 3 or 4 effects every time (`MIX_EFFECTS`), and breathing stays
 rare:
 

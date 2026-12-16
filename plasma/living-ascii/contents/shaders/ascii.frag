@@ -235,7 +235,16 @@ void main() {
     vec2 cell, local, cs;
 
     // ---- picture A (on screen) ----
-    bool drawA = hasA > 0.5 && trans != 2.0 && !(trans == 3.0 && prog >= 0.6);
+    bool drawA = hasA > 0.5 && !(trans == 3.0 && prog >= 0.6);
+    // type-in: the old picture stays until the cursor reaches it (no jump in shape):
+    // a point is typed over once the cursor passed its place in the new picture's grid
+    if (drawA && trans == 2.0 && hasB > 0.5) {
+        float typeEnd = colourVer > 0.5 ? 0.55 : 0.97;
+        vec2 g = floor((p - areaB.xy) / (areaB.zw / dimsB.zw));
+        float row = clamp(g.y, 0.0, dimsB.w - 1.0);
+        float i = row * dimsB.z + (g.y < 0.0 ? 0.0 : g.y >= dimsB.w ? dimsB.z - 1.0 : clamp(g.x, 0.0, dimsB.z - 1.0));
+        if (i <= floor(prog / typeEnd * dimsB.z * dimsB.w)) drawA = false;
+    }
     // mouse lens: twice as many characters near the pointer
     vec4 dA = dimsA;
     if (lens > 0.5 && trans < 0.5 && length(p - lensAt) < lensR) dA.zw *= 2.0;

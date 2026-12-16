@@ -585,13 +585,15 @@ def preset_on(st, d, name, settings, fade=True):
         apply_veiled(settings)
 
 
-def preset_off(d, veiled=True):
-    """Uncheck: the settings from before it was checked come back."""
+def preset_off(d, veiled=True, apply=True):
+    """Uncheck: the settings from before it was checked come back (apply=False: only
+    returned, for the caller to put on with its own change, in one fade)."""
     before = d["before"]
     d["on"] = d["before"] = None
     presets_save(d)
-    if before:
+    if before and apply:
         (apply_veiled if veiled else apply_settings)(before)
+    return before or {}
 
 
 def preset_cmd(st, rest):
@@ -874,23 +876,22 @@ def random_cmd(st, rest):
         st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": None}
         mix = mood_mix(st)
         save(st)
-        apply_settings(mix)
+        apply_veiled(mix)
         print("liv mix: on, a new mix at every picture (liv mix off: your settings back)")
         print("   " + random_text(mix))
     elif sub == "now":
         if not r:
             sys.exit("liv mix: not on (liv mix on)")
         d = presets_load()
-        if d["on"]:
-            preset_off(d, veiled=False)
+        before = preset_off(d, apply=False) if d["on"] else {}
         mix = mood_mix(st)
         save(st)
-        apply_settings(mix)
+        apply_veiled({**before, **mix})          # one fade: the kept look goes, the new mix comes
         print(f"liv mix ({mood_now(st)}): " + random_text(mix))
     elif sub == "off":
         if not r:
             sys.exit("liv mix: not on")
-        apply_settings(r["saved"])
+        apply_veiled(r["saved"])
         st["random"] = None
         save(st)
         print("liv mix: off, your own settings are back")
@@ -903,7 +904,7 @@ def random_cmd(st, rest):
         print(f"liv mix calm: {rest[1]}" + (f", now: {mood_now(st)}" if st["calm"] else ", the day mix at every hour"))
         if r:                                    # the new mood at once
             mix = mood_mix(st)
-            apply_settings(mix)
+            apply_veiled(mix)
             print("   " + random_text(mix))
         save(st)
     elif sub == "status":

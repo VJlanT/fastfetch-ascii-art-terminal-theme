@@ -54,7 +54,7 @@ a desktop wallpaper. Then:
 | `Meta+Shift+W` | open / close the sidebar: the picture, the slideshow, every effect, saved configurations, a terminal |
 | `Meta+Ctrl+W` | back into the open sidebar from another window |
 | `liv n` / `liv p` | next / previous wallpaper |
-| `liv r` | a new random mix of effects (one at each picture while `liv mix on`) |
+| `liv r` | a new random mix of effects, faded in (one at each picture while `liv mix on`) |
 | `liv config keep` | keep the mix on now for every picture (`liv config off`: a new one each time again) |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
 | `liv inbox` | name the pictures sent from your phone |
