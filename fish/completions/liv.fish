@@ -32,6 +32,7 @@ complete -c liv -n '__fish_is_first_arg' -a c -d "logo and wallpaper side by sid
 complete -c liv -n '__fish_is_first_arg' -a i -d "phone inbox: fetch, name, move"
 complete -c liv -n '__fish_is_first_arg' -a is -d "what waits in Drive"
 complete -c liv -n '__fish_is_first_arg' -a t -d "test mode"
+complete -c liv -n '__fish_is_first_arg' -a all -d "every command of living-ascii"
 complete -c liv -n '__fish_is_first_arg' -a '?' -d "all the letters"
 set -l walls '(path basename -E ~/Pictures/logo-wallpapers/*.png)'
 set -l logos '(path basename -E ~/.config/fastfetch/logos/*.txt)'
@@ -44,11 +45,13 @@ complete -c liv -n '__fish_seen_subcommand_from o; and not __fish_seen_subcomman
 complete -c liv -n '__fish_seen_subcommand_from lv' -a 'on off'
 complete -c liv -n '__fish_seen_subcommand_from r; and not __fish_seen_subcommand_from on off calm' -a 'on off calm'
 complete -c liv -n '__fish_seen_subcommand_from calm' -a 'on off'
-complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d' -a s -d 'save the settings as NAME'
-complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d' -a u -d 'use one now'
-complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d' -a c -d 'check: comes back in the rotation'
-complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d' -a x -d 'uncheck'
-complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d' -a d -d 'delete'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a s -d 'save the settings as NAME'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a u -d 'use one now'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a c -d 'check: on now, kept'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a x -d 'uncheck: your settings back'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a d -d 'delete'
+complete -c liv -n '__fish_seen_subcommand_from pr; and not __fish_seen_subcommand_from s u c x d r' -a r -d 'a random one (r all: anything)'
+complete -c liv -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from r' -a all -d 'a random mix of everything'
 complete -c liv -n '__fish_seen_subcommand_from pr; and __fish_seen_subcommand_from u c x d' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
 complete -c liv -n '__fish_seen_subcommand_from t; and not __fish_seen_subcommand_from on off n p set folder' -a on -d 'test mode on (FOLDER)'
 complete -c liv -n '__fish_seen_subcommand_from t; and not __fish_seen_subcommand_from on off n p set folder' -a off -d 'back to your desktop'

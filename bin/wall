@@ -43,11 +43,13 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           settings back. wall random now: a new mix right away
   wall new NAME...        show these now and next (the new-wallpapers notification does it)
   wall random calm on|off the mix calmer in the evening (19h) and at night (22h-7h)
-  wall preset             your saved configurations ([x]: comes back at the next pictures)
+  wall preset             your saved configurations ([x]: the one on now)
   wall preset save NAME   save the living wallpaper's settings as they are now
-  wall preset use NAME    put a saved configuration on now
-  wall preset check NAME  in the rotation: the next pictures take turns with the
-                          checked ones (uncheck NAME: out of it)
+  wall preset check NAME  on now, with a transition, and kept at the next pictures
+                          (one at a time); wall preset uncheck: your settings back
+  wall preset random      check a random one of the saved ones (random all: a random
+                          mix of everything)
+  wall preset use NAME    put one on, without keeping your settings aside
   wall preset delete NAME
   wall test on [FOLDER]   test mode: everything stops and the desktop shows the
                           pictures of FOLDER (default: the last one used, at first
@@ -56,6 +58,8 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall test next / prev   the next / previous test picture (wall test set 3: the 3rd)
   wall test off           back to exactly what was on the desktop before
   wall panel              open or close the sidebar
+  wall panel shell PATH   the shell in the sidebar's terminal (default: yours)
+  wall commands           every command of living-ascii, in one list (liv all)
   wall panel key COMBO    open/close it with a keyboard shortcut, e.g.
                           wall panel key Meta+Shift+W  (wall panel key none: remove)
 
@@ -444,6 +448,9 @@ def panel_key(combo):
     return f"wall: {combo} opens and closes the sidebar"
 
 
+PANEL_CLOSE = os.path.join(STATE_DIR, "panel.close")     # `wall panel` again: "close" in it
+
+
 def panel_running():
     try:
         pid = int(open(PANEL_PID).read())
@@ -467,9 +474,11 @@ def presets_load():
     try:
         with open(PRESETS, encoding="utf-8") as f:
             d = json.load(f)
-        return {"presets": d.get("presets", []), "last": d.get("last")}
     except (OSError, ValueError):
-        return {"presets": [], "last": None}
+        d = {}
+    # on: the configuration checked now {"name", "settings"} (name "random": a random
+    # mix of everything); before: the settings it replaced, put back when unchecked
+    return {"presets": d.get("presets", []), "on": d.get("on"), "before": d.get("before")}
 
 
 def presets_save(d):
@@ -497,31 +506,55 @@ def preset_text(settings):
     return f"{settings.get('Transition', 'morph')} · {colours}" + (" · " + ", ".join(on) if on else "")
 
 
-def preset_next():
-    """The settings of the next checked configuration (never the same twice in a row
-    when there are several), or None when none is checked."""
-    d = presets_load()
-    checked = [p for p in d["presets"] if p.get("next")]
-    if not checked:
-        return None
-    choices = [p for p in checked if p["name"] != d["last"]] or checked
-    p = random.choice(choices)
-    d["last"] = p["name"]
+VEIL_WAIT = 0.45                          # s: the wallpaper is dark by then
+
+
+def apply_veiled(settings):
+    """Change settings with a transition: the living wallpaper fades down (Veil), the
+    settings change while it is dark, then it comes back with them."""
+    plasma(f"""
+for (const d of desktops()) {{
+    d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
+    d.writeConfig("Veil", {js(str(time.time()))});
+}}""")
+    time.sleep(VEIL_WAIT)
+    apply_settings(settings)
+
+
+def preset_on(st, d, name, settings):
+    """Check a configuration: on now, and kept at the next pictures. The settings it
+    replaces are kept aside (only the first time: switching from one checked to another
+    still goes back to what you had before any)."""
+    if not d["on"]:
+        vals = fx_read()
+        d["before"] = {k: vals[k] for k in set(preset_keys()) | set(RANDOM_KEYS) if k in vals}
+    d["on"] = {"name": name, "settings": settings}
     presets_save(d)
-    return p["settings"]
+    apply_veiled(settings)
+
+
+def preset_off(d, veiled=True):
+    """Uncheck: the settings from before it was checked come back."""
+    before = d["before"]
+    d["on"] = d["before"] = None
+    presets_save(d)
+    if before:
+        (apply_veiled if veiled else apply_settings)(before)
 
 
 def preset_cmd(st, rest):
     sub = rest[0] if rest else "list"
     d = presets_load()
     name = " ".join(rest[1:]).strip()
+    on = (d["on"] or {}).get("name")
     if sub == "list":
         if not d["presets"]:
             print("wall preset: none saved yet (wall preset save NAME)")
-            return
         for p in d["presets"]:
-            print(f"  [{'x' if p.get('next') else ' '}] {p['name']:20} {preset_text(p['settings'])}")
-        print("  [x]: comes back at the next pictures (wall preset check / uncheck NAME)")
+            print(f"  [{'x' if p['name'] == on else ' '}] {p['name']:20} {preset_text(p['settings'])}")
+        if on == "random":
+            print(f"  [x] {'(random mix)':20} {preset_text(d['on']['settings'])}")
+        print("  [x]: on now and kept (wall preset check / uncheck NAME, wall preset random [all])")
     elif sub == "save":
         if not name:
             sys.exit("wall preset save NAME")
@@ -532,28 +565,45 @@ def preset_cmd(st, rest):
             old[0]["settings"] = settings
             print(f"wall preset: {old[0]['name']} saved again")
         else:
-            d["presets"].append({"name": name, "settings": settings, "next": False})
+            d["presets"].append({"name": name, "settings": settings})
             print(f"wall preset: {name} saved  ({preset_text(settings)})")
         presets_save(d)
-    elif sub in ("use", "check", "uncheck", "delete"):
+    elif sub == "uncheck":
+        if not on:
+            sys.exit("wall preset: none is checked")
+        preset_off(d)
+        print(f"wall preset: {on} off, your settings from before are back")
+    elif sub == "random":                        # a random saved one, or (all) anything
+        if rest[1:2] == ["all"]:
+            mix = random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)])
+            preset_on(st, d, "random", mix)
+            print("wall preset: a random mix of everything  (" + preset_text(mix) + ")")
+        else:
+            pool = [p for p in d["presets"] if p["name"] != on] or d["presets"]
+            if not pool:
+                sys.exit("wall preset random: none saved yet (wall preset random all: a mix of everything)")
+            p = random.choice(pool)
+            preset_on(st, d, p["name"], p["settings"])
+            print(f"wall preset: {p['name']} checked  ({preset_text(p['settings'])})")
+    elif sub in ("use", "check", "delete"):
         if not name:
             sys.exit(f"wall preset {sub} NAME")
         p = preset_find(d, name)
-        if sub == "use":
-            apply_settings(p["settings"])
-            d["last"] = p["name"]
+        if sub == "use":                         # on now, without keeping the old ones aside
+            apply_veiled(p["settings"])
             print(f"wall preset: {p['name']} on  ({preset_text(p['settings'])})")
         elif sub == "delete":
+            if p["name"] == on:
+                preset_off(d)
             d["presets"].remove(p)
+            presets_save(d)
             print(f"wall preset: {p['name']} deleted")
         else:
-            p["next"] = sub == "check"
-            n = sum(1 for q in d["presets"] if q.get("next"))
-            print(f"wall preset: {p['name']} " + ("comes back at the next pictures" if p["next"] else "is out of the rotation")
-                  + f"  ({n} checked)")
-        presets_save(d)
+            preset_on(st, d, p["name"], p["settings"])
+            print(f"wall preset: {p['name']} checked: on now, and kept at the next pictures"
+                  " (uncheck: your settings back)")
     else:
-        sys.exit("wall preset: list | save NAME | use NAME | check NAME | uncheck NAME | delete NAME")
+        sys.exit("wall preset: list | save NAME | check NAME | uncheck | random [all] | use NAME | delete NAME")
 
 
 # --- music pulse: how loud the sound is, for the living wallpaper -------------------
@@ -759,6 +809,9 @@ def random_cmd(st, rest):
             sys.exit("wall random: already on")
         if not st["live"]:
             sys.exit("wall random: it mixes the living wallpaper's settings: wall live on first")
+        d = presets_load()
+        if d["on"]:                              # a checked configuration steps aside
+            preset_off(d, veiled=False)
         vals = fx_read()
         st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": None}
         mix = mood_mix(st)
@@ -769,6 +822,9 @@ def random_cmd(st, rest):
     elif sub == "now":
         if not r:
             sys.exit("wall random: not on (wall random on)")
+        d = presets_load()
+        if d["on"]:
+            preset_off(d, veiled=False)
         mix = mood_mix(st)
         save(st)
         apply_settings(mix)
@@ -970,11 +1026,8 @@ def test_cmd(st, rest):
 def go(st, name, remember=True):
     mix = None
     if st["live"]:
-        # checked configurations take turns; with the random mix on, half the pictures
-        # get one of them and half a random mix
-        if not st["random"] or random.random() < 0.5:
-            mix = preset_next()
-        if mix is None and st["random"]:
+        # a checked configuration stays; otherwise the random mix, if on
+        if st["random"] and not presets_load()["on"]:
             mix = mood_mix(st)
     show(name, mix)
     if remember and st["current"] and st["current"] != name:
@@ -1054,6 +1107,50 @@ def need_on(st):
 
 INBOX = os.path.expanduser("~/Downloads/To_name")
 
+# every command of living-ascii: (group, command, its liv letters, what it does)
+# (wall commands lists them; the sidebar shows them with ? ?)
+COMMANDS = [
+    ("short", "liv", "", "everything, in short"),
+    ("short", "liv ?", "", "the letters"),
+    ("short", "liv all", "", "this list"),
+    ("desktop", "wall", "liv st", "what is on screen"),
+    ("desktop", "wall next / prev", "liv n/p", "next / prev picture"),
+    ("desktop", "wall set NAME", "liv s", "show this wallpaper"),
+    ("desktop", "wall live on/off", "liv lv", "live ASCII / still"),
+    ("desktop", "wall fx", "liv f", "effect settings"),
+    ("desktop", "wall random", "liv r", "a new mix of effects"),
+    ("desktop", "wall preset", "liv pr", "saved configurations"),
+    ("desktop", "wall browse", "liv bw", "browse wallpapers"),
+    ("desktop", "wall test", "liv t", "try, then go back"),
+    ("desktop", "wall panel", "liv", "open / close sidebar"),
+    ("desktop", "wall help", "", "everything wall does"),
+    ("terminal", "logo-next / prev", "liv ln/lp", "next / previous logo"),
+    ("terminal", "logo-name", "liv l", "the logo shown here"),
+    ("terminal", "logo-browse", "liv b", "browse the logos"),
+    ("terminal", "logo-compare NAME", "liv c", "logo vs wallpaper"),
+    ("terminal", "logo-palette NAME", "", "a logo's 3 colours"),
+    ("adding", "logo-inbox name", "liv i", "name phone pictures"),
+    ("adding", "logo-inbox status", "liv is", "what waits in Drive"),
+    ("adding", "logo-convert", "", "photo → logo (auto)"),
+    ("adding", "logo-wallpapers", "", "logo → wallpaper"),
+    ("removing", "wall drop", "liv d", "remove a wallpaper"),
+    ("removing", "logo-drop", "liv ld", "remove terminal logo"),
+    ("removing", "drop-both", "liv dd", "remove both"),
+    ("removing", "logo-undo", "liv u", "undo last removal"),
+    ("removing", "logo-restore", "liv rs", "back from the Trash"),
+]
+
+
+def commands_text():
+    out, group = [], None
+    for g, cmd, short, text in COMMANDS:
+        if g != group:
+            out.append(("" if group is None else "\n") + g)
+            group = g
+        out.append(f"  {cmd:<19} {short:<10} {text}")
+    out.append("\nMore on one: wall help, liv ?, or COMMAND --help")
+    return "\n".join(out)
+
 
 def inbox_waiting():
     """How many phone pictures wait in ~/Downloads/To_name to be named."""
@@ -1088,6 +1185,11 @@ def main():
         sys.exit("wall: test mode is on: wall test off puts your desktop back first")
     if cmd in ("-h", "--help", "help"):
         print(__doc__.strip())
+    elif cmd == "commands":                 # every command of living-ascii (liv all)
+        if rest[:1] == ["--json"]:
+            print(json.dumps([{"group": g, "cmd": c, "liv": l, "text": t} for g, c, l, t in COMMANDS]))
+        else:
+            print(commands_text())
     elif cmd == "status":
         status(st)
     elif cmd == "on":
@@ -1245,6 +1347,7 @@ def main():
         live = live_data(st["current"]) if st["current"] else {}
         pal = live.get("pal")
         vals = fx_read()
+        pd = presets_load()
         print(json.dumps({
             "on": st["on"], "live": st["live"], "paused": st["paused"], "every": st["every"],
             "random": bool(st["random"]),
@@ -1253,8 +1356,9 @@ def main():
             # interval is over (tick takes it 5 s early)
             "next_at": (math.ceil((st["changed"] + st["every"] - 5) / 60) * 60
                         if st["on"] and not st["paused"] and not st["test"] else None),
-            "presets": [{"name": p["name"], "next": bool(p.get("next")), "text": preset_text(p["settings"])}
-                        for p in presets_load()["presets"]],
+            "presets": [{"name": p["name"], "on": p["name"] == (pd["on"] or {}).get("name"), "text": preset_text(p["settings"])}
+                        for p in pd["presets"]],
+            "preset_random": preset_text(pd["on"]["settings"]) if (pd["on"] or {}).get("name") == "random" else None,
             "order": st["order"], "current": st["current"], "pal": pal or [],
             "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
             "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),
@@ -1279,17 +1383,45 @@ def main():
         if len(rest) < 2:
             sys.exit("wall: which keys? e.g. wall panel key Meta+Shift+W   (or: wall panel key none)")
         print(panel_key(rest[1]))
+    elif cmd == "panel" and rest[:1] == ["shell"]:    # the shell of the sidebar's TV
+        if len(rest) < 2:
+            print("wall panel shell: " + (st.get("tv_shell") or "your own ($SHELL)"))
+            return
+        if rest[1] in ("default", "none"):
+            st["tv_shell"] = None
+        else:
+            path = os.path.abspath(os.path.expanduser(rest[1]))
+            if not os.access(path, os.X_OK):
+                sys.exit(f"wall panel shell: {path} is not a program that can run")
+            st["tv_shell"] = path
+        save(st)
+        print("wall panel shell: the terminal runs " + (st["tv_shell"] or "your own shell ($SHELL)") + " (from the next opening)")
     elif cmd == "panel":
         pid = panel_running()
-        if pid:
-            os.kill(pid, signal.SIGTERM)
+        if pid:                                 # open: ask it to slide away, then make sure
+            with open(PANEL_CLOSE, "w") as f:
+                f.write("close")
+            for _ in range(15):
+                time.sleep(0.1)
+                if not panel_running():
+                    break
+            else:
+                os.kill(pid, signal.SIGTERM)
+            os.remove(PANEL_CLOSE)
             return
         qml = next((q for q in ("qml6", "/usr/lib/qt6/bin/qml") if subprocess.run(
             ["sh", "-c", f"command -v {q}"], capture_output=True).returncode == 0), None)
         if not qml:
             sys.exit("wall: the sidebar needs qml6 (Arch: qt6-declarative)")
         os.makedirs(STATE_DIR, exist_ok=True)
-        proc = subprocess.Popen([qml, panel_file(), "--", os.path.realpath(__file__), *rest],
+        tv = st.get("tv_shell")
+        if not (tv and os.access(tv, os.X_OK)):     # gone (or never set): your own shell
+            tv = os.environ.get("SHELL") or "/bin/sh"
+        if os.path.exists(PANEL_CLOSE):
+            os.remove(PANEL_CLOSE)
+        extra = ["--tv-shell=" + tv, "--close-file=" + PANEL_CLOSE] + (["--current=" + st["current"]] if st["current"] else [])
+        proc = subprocess.Popen([qml, panel_file(), "--", os.path.realpath(__file__), *extra, *rest],
+                                env=dict(os.environ, QML_XHR_ALLOW_FILE_READ="1"),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 start_new_session=True)
         open(PANEL_PID, "w").write(str(proc.pid))

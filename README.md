@@ -61,7 +61,9 @@ who like to type, or for scripts.
 
 `liv` (a fish command) is the short way to type all of it: the desktop, the terminal
 logos and the phone inbox. `liv` alone opens or closes the sidebar, `liv ?` lists the
-letters, and Tab shows them with what they do. The long commands below still work.
+letters, and Tab shows them with what they do. **`liv all`** (or `wall commands`) lists
+every command of living-ascii, grouped, with its `liv` letters; in the sidebar, press
+`?` twice. The long commands below still work.
 
 | | Desktop | | Terminal logos |
 |---|---|---|---|
@@ -77,7 +79,7 @@ letters, and Tab shows them with what they do. The long commands below still wor
 | **Effects** | | `liv u` | undo the last removal |
 | `liv r` | a new random mix now (`r on`, `r off`, `r calm on`) | `liv rs [NAME]` | bring one back from the Trash |
 | `liv f [NAME [VALUE]]` | living wallpaper settings | **Phone** | |
-| `liv pr` | saved configurations: `pr s`/`u`/`c`/`x`/`d NAME` = save / use / check / uncheck / delete | `liv i` / `liv is` | name what came from the phone / what waits in Drive |
+| `liv pr` | saved configurations: `pr s NAME` save, `pr c NAME` check (on now), `pr x` uncheck (back), `pr r` random (`pr r all`: anything), `pr d NAME` delete | `liv i` / `liv is` | name what came from the phone / what waits in Drive |
 | `liv t` | test mode (`t on FOLDER`, `t n`, `t p`, `t off`) | | |
 
 `liv -b` works like `liv b`. A word `liv` does not know goes to `wall` as it is
@@ -184,6 +186,7 @@ then changes picture by itself.
 | Saved configurations (see below) | `wall preset` / `wall preset save NAME` / `wall preset use NAME` / `wall preset check NAME` |
 | Test pictures on the desktop, then back (see below) | `wall test on [FOLDER]` / `wall test next` / `wall test off` |
 | The sidebar (see below) | `wall panel` (open / close) / `wall panel key Meta+Shift+W` (its shortcut) |
+| Every command of living-ascii, in one list | `wall commands` (or `liv all`) |
 | The sidebar's actions, typed | `wall inbox` (name the phone pictures) / `wall compare [NAME]` / `wall undo` |
 | All the commands | `wall help` |
 
@@ -270,9 +273,12 @@ another shortcut already uses.
 
 It shows the picture on screen, small and in its colours, with its 3 colours, then the
 settings in sections: picture, actions, configurations, transitions, then the effects by
-family (motion, characters, light, extras), colours, smoothness and tests. One section
+family (motion, characters, light, extras), colours, smoothness, tests and help. One section
 is open at a time; the others fold into one line that says what is on in them
-(`▸ light   sunlight · old screen`), and the sidebar remembers which one was open. The
+(`▸ light   sunlight · old screen`), and the sidebar remembers which one was open. An open section is framed in the
+picture's colour (a line down its side, a closing line under it); the settings of a
+setting (the amount of shimmer...) hang from it with `├` `└`, and the lines that do
+something start with `›`. The
 picture section counts down to the next picture (*next in*, `Enter` on it: the next
 one now). The
 fine settings of an effect (amount, period...) show only while it is on, your own
@@ -281,7 +287,9 @@ does what each change did (so the letters come by themselves), and the keys for 
 under the cursor. The *actions* section does what would otherwise need a terminal:
 name the phone pictures (it says how many wait), compare the logo and the wallpaper,
 browse, remove this wallpaper (it asks first) and undo; the ones that need a terminal
-open in a new Konsole window.
+open in a new Konsole window. The last section, *help*, lists every command of living-ascii by
+group (the same list as `liv all`), each with its `liv` letters; `Enter` on one copies it,
+ready to paste in a terminal.
 
 | Key | |
 |---|---|
@@ -296,11 +304,41 @@ open in a new Konsole window.
 | `c` / `b` | the logo and the wallpaper side by side / browse the wallpapers (new window) |
 | `d` / `u` | remove this wallpaper (`y` to confirm) / undo the last removal |
 | `g` `G` | top / bottom |
-| `?` | every key, with the `liv` letter that does the same in a terminal |
-| `q` `Esc` | close |
+| `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of living-ascii |
+| `t` | type in the terminal at the bottom (`Esc`: back to the menu) |
+| `v` `V` | the terminal's look: classic, tv, retro |
+| `q` `Esc` | close (it slides away, as it came) |
 
 The mouse works too: click a section to open it, a line to select it, click again to
-change it.
+change it. The sidebar slides in once it is drawn (nothing moves after it appears), and
+slides back out when closed, by a key or by its shortcut.
+
+At the bottom of the sidebar sits the **terminal**: a real one, in a terminal's
+proportions, with your shell in it. Its header shows its keys: `t` (or a click on it)
+types in it, and `Esc` gives the keyboard back to the menu (the header and the border
+take the picture's colour meanwhile). Under it, a line shows what the menu just ran, as
+the short `liv` command, or its answer.
+
+It has three looks, swapped like a carousel (`v`, `V` backwards, a swipe with the
+mouse, or a click on the squares under it, next to the look's name); all three take
+the same place, the sidebar remembers the one you chose, and the shell keeps running
+while the look changes:
+
+- **classic**: plain black, a thin border;
+- **tv**: a small flat TV, rounded, with scanlines and a glass reflection;
+- **retro**: an old monochrome computer monitor: a beige case, a green phosphor
+  screen on slightly curved glass (a shader: scanlines, glow, flicker).
+
+It runs your own shell (`$SHELL`), or the one you choose:
+
+```sh
+wall panel shell ~/my-shell/mysh    # any program that reads commands (a shell of your own)
+wall panel shell default            # your own shell again
+```
+
+It needs the terminal component `qmltermwidget` (Arch: `sudo pacman -S qmltermwidget`);
+without it the sidebar works the same, with an empty terminal. A shell other than fish can
+run `liv` too: it is also a program (`bin/liv`), which calls the fish function.
 
 The sidebar uses two commands of its own, which can be handy in scripts:
 `wall json` (everything it shows, as JSON) and `wall preview NAME [COLUMNS] [ROWS]`
@@ -344,24 +382,29 @@ close colours and a far one changes smoothly instead of flashing.
 
 ### Saved configurations
 
-When a look is worth keeping, save it, and choose later which ones come back:
+When a look is worth keeping, save it, then check it to put it on:
 
 ```sh
 wall preset save "Calm night"   # the living wallpaper's look as it is now
-wall preset                     # the list: [x] Calm night   fade · mono · drift, dust
-wall preset use calm            # put it on now (part of the name is enough)
-wall preset check calm          # [x]: it comes back at the next pictures
-wall preset uncheck calm        # [ ]: kept, but not in the rotation
+wall preset                     # the list: [x] on the one that is on now
+wall preset check calm          # [x]: on now, and kept (part of the name is enough)
+wall preset uncheck             # [ ]: your settings from before are back
+wall preset random              # check a random one of the saved ones
+wall preset random all          # or a random mix of everything there is
 wall preset delete calm
 ```
 
 A configuration is the look: transitions, effects and colours, not the frames per
-second. The checked ones take turns at the next pictures, never the same one twice in a
-row; with none checked, the pictures keep your settings. With the random mix on as
-well, half the pictures get a checked configuration and half a random mix.
+second. Checking one puts it on with a transition (the wallpaper fades down, changes,
+and comes back), and it stays at the next pictures: while one is checked, the random
+mix leaves your settings alone. One is checked at a time; checking another switches to
+it, and unchecking always goes back to the settings you had before the first. A random
+mix of everything shows in the list as `(random mix)` and unchecks the same way.
+`wall preset use NAME` puts one on without keeping your settings aside.
 
-In the sidebar it is the **configurations** section: `Enter` puts one on, `h` `l`
-checks or unchecks it, `x` deletes it (after `y`), and *save the current one as…* asks
+In the sidebar it is the **configurations** section: `Enter` (or `Space`, `h`, `l`)
+checks or unchecks one, *a random one of these* and *a random mix of everything* do
+the same as `random`, `x` deletes one (after `y`), and *save the current one as…* asks
 for a name. They are kept in `~/.config/logo-wall-presets.json`.
 
 ### Test mode

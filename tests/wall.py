@@ -171,7 +171,7 @@ def same_default(kind, mine, theirs):
         return str(mine).lower() == theirs.lower()
     return str(mine).lower() == theirs.lower()
 same = all(k in schema and same_default(v[0], v[1], schema[k][1]) for k, v in w.FX_KEYS.items())
-check(same and set(schema) - {"Picture"} == set(w.FX_KEYS), "wall fx: same settings and defaults as the plugin (main.xml)")
+check(same and set(schema) - {"Picture", "Veil"} == set(w.FX_KEYS), "wall fx: same settings and defaults as the plugin (main.xml)")
 check(w.key_code("Meta+Shift+W") == 0x12000057 and w.key_code("ctrl+alt+F2") == 0x0D000031, "wall panel key: shortcuts turned into KDE key codes")
 
 # wall random: a new mix at every picture, never the same twice, own settings back after
@@ -261,8 +261,9 @@ st = w.load(); st["paused"] = True; w.save(st)
 check(json.loads(run("json")[1])["next_at"] is None, "wall json: no next_at while paused")
 st = w.load(); st["paused"] = False; w.save(st)
 
-# saved configurations: save, check, rotation at the next pictures, use, delete
+# saved configurations: save, check (on now, kept), uncheck (back to before), random, delete
 w.PRESETS = f"{d}/presets.json"
+w.VEIL_WAIT = 0
 run("random", "off")
 mine.update(Transition="fade", Dust=True, Ripple=False, Fps=45)
 check(run("preset", "save", "Calm")[0] == 0, "wall preset save: the current settings under a name")
@@ -270,30 +271,36 @@ mine.update(Transition="typein", Dust=False, Ripple=True)
 run("preset", "save", "Lively")
 saved = w.presets_load()["presets"]
 check([p["name"] for p in saved] == ["Calm", "Lively"] and saved[0]["settings"]["Dust"] is True
-      and "Fps" not in saved[0]["settings"] and not saved[0]["next"],
-      "wall preset save: the look only (not the frames per second), unchecked at first")
+      and "Fps" not in saved[0]["settings"] and w.presets_load()["on"] is None,
+      "wall preset save: the look only (not the frames per second), none checked")
+mine.update(Transition="cut", Dust=False, Ripple=False)          # "your" settings before checking
 scripts.clear()
-run("next")
-check('"Transition"' not in scripts[-1], "wall preset: none checked, the pictures keep your settings")
-run("preset", "check", "calm"); run("preset", "check", "Live")
-used = []
-for _ in range(8):
-    scripts.clear()
-    run("next")
-    used.append("fade" if '"fade"' in scripts[-1] else "typein" if '"typein"' in scripts[-1] else "?")
-check("?" not in used and all(a != b for a, b in zip(used, used[1:])),
-      "wall preset check: the checked ones take turns at the next pictures, never the same twice")
-run("preset", "uncheck", "Lively")
-scripts.clear(); run("next"); run("next")
-check('"fade"' in scripts[-1] and '"typein"' not in scripts[-1], "wall preset uncheck: out of the rotation")
-scripts.clear()
-check(run("preset", "use", "Lively")[0] == 0 and '"typein"' in scripts[-1] and '"Picture"' not in scripts[-1],
-      "wall preset use: put on now, same picture")
-check(run("preset", "delete", "Lively")[0] == 0 and [p["name"] for p in w.presets_load()["presets"]] == ["Calm"]
-      and run("preset", "use", "Lively")[0] != 0, "wall preset delete")
+run("preset", "check", "calm")
+check(len(scripts) == 2 and '"Veil"' in scripts[0] and '"fade"' in scripts[1] and w.presets_load()["on"]["name"] == "Calm",
+      "wall preset check: a transition (Veil), then the configuration on now")
+scripts.clear(); run("next")
+check('"Transition"' not in scripts[-1], "wall preset check: kept at the next picture")
+run("preset", "check", "Lively")
+d_ = w.presets_load()
+check(d_["on"]["name"] == "Lively" and d_["before"]["Transition"] == "cut", "wall preset check: one at a time, before stays your own")
+scripts.clear(); run("preset", "uncheck")
+check('"cut"' in scripts[-1] and w.presets_load()["on"] is None, "wall preset uncheck: your settings from before are back")
+check(run("preset", "uncheck")[0] != 0, "wall preset uncheck: refused when none is checked")
+run("preset", "random")
+check(w.presets_load()["on"]["name"] in ("Calm", "Lively"), "wall preset random: one of the saved ones, checked")
+scripts.clear(); run("preset", "random", "all")
+d_ = w.presets_load()
+check(d_["on"]["name"] == "random" and d_["before"]["Transition"] == "cut" and '"Veil"' in scripts[0],
+      "wall preset random all: a random mix of everything, checked, before kept")
 code, out = run("preset")
-check(code == 0 and "[x] Calm" in out and "fade" in out, "wall preset: the list, with [x] and what each one is")
-run("preset", "uncheck", "Calm")
+check(code == 0 and "[x] (random mix)" in out and "[ ] Calm" in out, "wall preset: the list, with [x] on the one on now")
+run("preset", "check", "Lively")
+scripts.clear()
+check(run("preset", "delete", "Lively")[0] == 0 and [p["name"] for p in w.presets_load()["presets"]] == ["Calm"]
+      and '"cut"' in scripts[-1] and w.presets_load()["on"] is None, "wall preset delete: the checked one goes, your settings back")
+scripts.clear()
+check(run("preset", "use", "Calm")[0] == 0 and '"fade"' in scripts[-1] and '"Picture"' not in scripts[-1]
+      and w.presets_load()["on"] is None, "wall preset use: put on now, nothing kept aside")
 
 # wall audio: the sound level for the music pulse (no sound card needed: made-up samples)
 import array as _array, math as _math
@@ -368,6 +375,12 @@ for f in ("a.jpg", "b.GIF", "c.webp", "notes.txt"): open(f"{w.INBOX}/{f}", "w").
 check(w.inbox_waiting() == 3, "wall json: counts the pictures waiting in To_name (not other files)")
 w.INBOX = f"{d}/nowhere"
 check(w.inbox_waiting() == 0, "wall json: no To_name folder, nothing waiting")
+# the commands list (liv all, the sidebar's help): fits the sidebar, groups in one block each
+groups = [g for g, *_ in w.COMMANDS]
+check(all(len(t) <= 20 for *_, t in w.COMMANDS) and all(len(c) <= 18 for _, c, _, _ in w.COMMANDS),
+      "wall commands: every line fits the sidebar")
+check(len(set(groups)) == len([g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g]),
+      "wall commands: each group in one block")
 run("off")
 shutil.rmtree(d)
 sys.exit(1 if fails else 0)

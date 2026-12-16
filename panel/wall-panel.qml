@@ -92,7 +92,7 @@ Window {
         if (one[w]) a[0] = one[w];
         else if (w === "order") { a[0] = "o"; a[1] = {random: "r", name: "n"}[a[1]] || a[1]; }
         else if (w === "random") { a[0] = "r"; if (a[1] === "now") a.splice(1, 1); }
-        else if (w === "preset") { a[0] = "pr"; a[1] = {save: "s", use: "u", check: "c", uncheck: "x", delete: "d"}[a[1]] || a[1]; }
+        else if (w === "preset") { a[0] = "pr"; a[1] = {save: "s", use: "u", check: "c", uncheck: "x", delete: "d", random: "r"}[a[1]] || a[1]; }
         else if (w === "test") { a[0] = "t"; a[1] = {next: "n", prev: "p"}[a[1]] || a[1]; }
         return "liv " + a.map(x => /[\s'"&?*]/.test(x) ? quote(x) : x).join(" ");
     }
@@ -123,7 +123,31 @@ Window {
         });
     }
     Timer { interval: 3000; repeat: true; running: true; onTriggered: win.refresh() }
-    Component.onCompleted: { refresh(); slide.start(); }
+    Component.onCompleted: {
+        refresh(); loadCommands();
+        if (arg("current")) loadPreview(arg("current"));   // the picture at the same time as the rest
+    }
+    // the sidebar slides in once it is drawn: its lines and its picture (700 ms at most),
+    // so nothing moves after it appears
+    property bool shown: false
+    function showNow() { if (!shown) { shown = true; slide.start(); } }
+    readonly property bool ready: rows.length > 0 && (!info.current || preview.name === info.current || !!(info.test && info.test.on))
+    onReadyChanged: if (ready) showNow()
+    Timer { interval: 700; running: true; onTriggered: win.showNow() }
+    // closing: back out to the left, then quit (q, esc, or `wall panel` again)
+    function close() { if (!slideOut.running) slideOut.start(); }
+    NumberAnimation { id: slideOut; target: panel; property: "x"; to: -win.width; duration: 160; easing.type: Easing.InCubic; onFinished: Qt.quit() }
+    // `wall panel` asks by leaving a file (read with XMLHttpRequest, allowed by wall)
+    readonly property string closeFile: arg("close-file")
+    Timer {
+        interval: 120; repeat: true; running: win.closeFile !== ""
+        onTriggered: {
+            const x = new XMLHttpRequest();
+            x.open("GET", "file://" + win.closeFile, false);
+            try { x.send(); } catch (e) { return; }
+            if (x.responseText.trim() === "close") win.close();
+        }
+    }
     // for tests: --keys=jjl/bl replays keys, --shot=FILE saves the panel and closes it
     function arg(name) { const a = Qt.application.arguments.find(x => x.startsWith("--" + name + "=")); return a ? a.slice(name.length + 3) : ""; }
     property string replay: arg("keys").replace(/\\n/g, "\n").replace(/\\e/g, "\x1b")
@@ -181,7 +205,7 @@ Window {
     ]
     // one section open at a time, remembered between openings (not in tests)
     readonly property bool testing: Qt.application.arguments.indexOf("--test") >= 0
-    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "picture" }
+    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "picture"; property string tv: "classic" }
     property string openId: testing ? "picture" : prefs.open
     function toggle(id, how) {           // how: 1 open, -1 close, 0 switch
         openId = how > 0 ? id : how < 0 ? (openId === id ? "" : openId) : (openId === id ? "" : id);
@@ -204,10 +228,11 @@ Window {
         switch (id) {
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
         case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? " · random mix" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "") : "");
+        case "help": return commands.length + " commands, to copy";
         case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "inbox, compare, remove, undo";
         case "configurations": {
-            const ps = s.presets || [], n = ps.filter(p => p.next).length;
-            return ps.length ? ps.length + " saved" + (n ? " · " + n + " [x]" : "") : "none saved";
+            const ps = s.presets || [], on = s.preset_random ? "random mix" : (ps.find(p => p.on) || {}).name;
+            return (ps.length ? ps.length + " saved" : "none saved") + (on ? " · on: " + on : "");
         }
         case "transitions": return val("Transition") + (val("TransitionColour") ? " · colour" : "") + " · " + Number(val("Speed")).toFixed(1) + "x";
         case "motion": return [val("Columns") === 0 ? (s.cols || "auto") + " columns" : val("Columns") + " columns"].concat(onNames(v, ["Breathe", "Drift"])).join(" · ");
@@ -245,7 +270,7 @@ Window {
             if (t.on) {
                 r.push({kind: "act", key: "paused", label: "slideshow", text: "waiting for the tests"});
             } else if (!s.on) {
-                r.push({kind: "act", key: "start", label: "slideshow", text: "off · ⏎ start it"});
+                r.push({kind: "act", key: "start", label: "slideshow", note: "off", text: "start it"});
             } else {
                 r.push({kind: "pic", key: "picture", label: "picture"});
                 r.push({kind: "wall", key: "changing", label: "changing", type: "bool", value: !s.paused});
@@ -255,23 +280,28 @@ Window {
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
                 if (s.live) r.push({kind: "wall", key: "random", label: "random mix", type: "bool", value: !!s.random});
                 if (s.live && s.random) r.push({kind: "wall", key: "calm", label: "  calmer at night", type: "bool", value: s.calm !== false, mood: s.mood});
-                r.push({kind: "act", key: "shell", label: "terminal's logo", text: "⏎ show it here"});
+                r.push({kind: "act", key: "shell", label: "terminal's logo", text: "show it here"});
             }
         }
         if (head(r, "actions", "actions")) {
             const n = s.inbox || 0;
-            r.push({kind: "act", key: "inbox", label: "phone inbox", text: n ? n + " to name · ⏎ name them" : "⏎ fetch and name"});
+            r.push({kind: "act", key: "inbox", label: "phone inbox", note: n ? n + " to name" : "", text: n ? "name them" : "fetch and name"});
             if (s.current) {
-                r.push({kind: "act", key: "compare", label: "compare", text: "⏎ logo and wallpaper"});
-                r.push({kind: "act", key: "browse", label: "browse", text: "⏎ the wallpapers"});
-                r.push({kind: "act", key: "drop", label: "remove", text: "⏎ this wallpaper"});
+                r.push({kind: "act", key: "compare", label: "compare", text: "logo and wallpaper"});
+                r.push({kind: "act", key: "browse", label: "browse", text: "the wallpapers"});
+                r.push({kind: "act", key: "drop", label: "remove", text: "this wallpaper"});
             }
-            r.push({kind: "act", key: "undo", label: "undo", text: "⏎ the last removal"});
+            r.push({kind: "act", key: "undo", label: "undo", text: "the last removal"});
         }
         if (s.live && head(r, "configurations", "configurations")) {
             for (const p of s.presets || [])
-                r.push({kind: "preset", key: "preset:" + p.name, label: fit(p.name, 18), name: p.name, next: p.next, text: p.text});
-            r.push({kind: "act", key: "presetsave", label: "", text: "⏎ save the current one as…"});
+                r.push({kind: "preset", key: "preset:" + p.name, label: fit(p.name, 18), name: p.name, on: !!p.on, text: p.text});
+            if (s.preset_random)                       // a random mix of everything, checked now
+                r.push({kind: "preset", key: "preset:random", label: "random mix", name: "random", random: true, on: true, text: s.preset_random});
+            if ((s.presets || []).length > 1)
+                r.push({kind: "act", key: "presetrandom", label: "", text: "a random one of these"});
+            r.push({kind: "act", key: "presetall", label: "", text: "a random mix of everything"});
+            r.push({kind: "act", key: "presetsave", label: "", text: "save the current one as…"});
         }
         // the living wallpaper: only in live mode, by family; fine settings only when
         // their effect is on, your colours only when cycling through them
@@ -304,6 +334,30 @@ Window {
                         paths: t.folders});
             r.push({kind: "act", key: "testinfo", label: "", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
         }
+        // every command of living-ascii, by group (⏎ copies one)
+        if (commands.length && head(r, "help", "help")) {
+            let g = null;
+            for (const c of commands) {
+                if (c.group !== g) {
+                    if (g !== null) r.push({kind: "sub", text: ""});     // a blank line between groups
+                    g = c.group;
+                    r.push({kind: "sub", text: g});
+                }
+                r.push({kind: "cmd", key: "cmd:" + c.cmd, cmd: c.cmd, liv: c.liv, text: c.text});
+            }
+        }
+        // an open section: a guide down its side, an end line under it
+        const out = [];
+        let inside = false;
+        for (const x of r) {
+            if (x.kind === "head") {
+                if (inside) out.push({kind: "end"});
+                inside = !!(x.id && x.open);
+            } else if (inside) x.inside = true;
+            out.push(x);
+        }
+        if (inside) out.push({kind: "end"});
+        r.length = 0; r.push(...out);
         const keep = list.currentIndex;
         rows = r;
         list.currentIndex = Math.min(Math.max(keep, 0), r.length - 1);
@@ -337,7 +391,7 @@ Window {
     }
     function valueText(r, sel) {
         if (r.kind === "preset") {
-            const box = r.next ? span("[x] ", accent) : span("[ ] ", grey);
+            const box = r.on ? span("[x] ", accent) : span("[ ] ", grey);
             return box + span(fit(r.text, cols - 21 - 4), sel ? white : grey);
         }
         if (r.kind === "test") {
@@ -354,9 +408,13 @@ Window {
         }
         if (r.key === "nextin") {
             const gone = 1 - Math.max(0, Math.min(1, (info.next_at - now / 1000) / Math.max(60, info.every)));
-            return bar(gone, 0, 1, 10) + span(" " + countdown(), white) + (sel ? span("   ⏎ now", grey) : "");
+            return bar(gone, 0, 1, 10) + span(" " + countdown(), white) + (sel ? span("   › ", accent) + span("now", grey) : "");
         }
-        if (r.kind === "act") return span(r.text, sel ? white : grey);
+        if (r.kind === "act") {                        // an action: › in the picture's colour
+            const note = r.note ? span(r.note + " · ", grey) : "";
+            if (r.key === "paused" || r.key === "testinfo") return note + span(r.text, grey);
+            return note + span("› ", accent) + span(r.text, sel ? white : grey);
+        }
         const v = r.value;
         switch (r.type) {
         case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim)
@@ -380,12 +438,26 @@ Window {
         if (r.kind === "head") {
             const cursor = sel ? span("▌", accent) : span(" ", dim);
             if (!r.id) return cursor + span("   " + pad(r.text, 17), dim) + span(r.note || "", dim);
-            if (r.open) return cursor + span(" ▾ ", sel ? accent : grey) + span(r.text + " ", white) + span("─".repeat(Math.max(0, cols - r.text.length - 5)), dim);
-            return cursor + span(" ▸ ", sel ? accent : dim) + span(pad(r.text, 17), sel ? white : grey) + span(fit(summary(r.id), cols - 22), dim);
+            if (r.open) return cursor + span("▾ ", accent) + span(r.text + " ", white) + span("─".repeat(Math.max(0, cols - r.text.length - 4)), accent);
+            return cursor + span("▸ ", sel ? accent : dim) + span(pad(r.text, 18), sel ? white : grey) + span(fit(summary(r.id), cols - 22), dim);
         }
+        const guide = r.inside ? span("│ ", accent) : span("  ", dim);
+        if (r.kind === "end")                          // where an open section stops
+            return span(" └" + "─".repeat(Math.max(0, cols - 2)), accent);
+        if (r.kind === "sub")                          // a group of commands: a thin heading
+            return span(" ", dim) + guide + (r.text ? span(r.text + " ", grey) + span("┄".repeat(Math.max(0, cols - r.text.length - 4)), dim) : "");
+        if (r.kind === "cmd")
+            return (sel ? span("▌", accent) : span(" ", dim)) + guide + span(pad(r.cmd, 19), sel ? white : grey)
+                 + span(pad(r.liv, 10), r.liv ? accent : dim) + span(fit(r.text, cols - 32), sel ? grey : dim);
         const cursor = sel ? span("▌", accent) : span(" ", dim);
-        const label = r.label.startsWith("  ") ? span(pad(r.label, 17), grey) : span(pad(r.label, 17), sel ? white : grey);
-        return cursor + "&nbsp;&nbsp;" + label + "&nbsp;" + valueText(r, sel);
+        // an option of an option (amount of shimmer...): a branch from the one above it
+        let label;
+        if (r.label.startsWith("  ")) {
+            const i = rows.indexOf(r), next = rows[i + 1];
+            const last = !next || !next.label || !next.label.startsWith("  ");
+            label = span(last ? "└ " : "├ ", accent) + span(pad(r.label.trim(), 15), sel ? white : grey);
+        } else label = span(pad(r.label, 17), sel ? white : grey);
+        return cursor + guide + label + "&nbsp;" + valueText(r, sel);
     }
 
     // ---- changing things -------------------------------------------------------------
@@ -394,8 +466,8 @@ Window {
         if (r.kind === "head") { if (r.id && !r.forced) toggle(r.id, d); return; }
         if (r.kind === "pic") { act([d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "test") { act(["test", d > 0 ? "next" : "prev"]); return; }
-        if (r.kind === "preset") { r.next = !r.next; touched = Date.now(); rows = rows.slice(); act(["preset", r.next ? "check" : "uncheck", r.name]); return; }
-        if (r.kind === "act") return;
+        if (r.kind === "preset") { togglePreset(r); return; }
+        if (r.kind === "act" || r.kind === "cmd" || r.kind === "sub" || r.kind === "end") return;
         let v = r.value;
         if (r.type === "bool") v = !v;
         else if (r.type === "choice") {
@@ -445,7 +517,16 @@ Window {
         if (r.kind === "head") { if (r.id && !r.forced) toggle(r.id, 0); return; }
         if (r.kind === "pic") { openPicker(); return; }
         if (r.kind === "test") { step(r, 1); return; }
-        if (r.kind === "preset") { act(["preset", "use", r.name]); return; }
+        if (r.kind === "preset") { togglePreset(r); return; }
+        if (r.key === "presetrandom") { act(["preset", "random"]); return; }
+        if (r.key === "presetall") { act(["preset", "random", "all"]); return; }
+        if (r.kind === "cmd") {
+            const t = r.liv && r.liv.indexOf("/") < 0 ? r.liv : r.cmd.split(" / ")[0];
+            copy(t);
+            lastCmd = t; say("copied: paste it in a terminal (ctrl+shift+v)", false);
+            return;
+        }
+        if (r.kind === "sub" || r.kind === "end") return;
         if (r.key === "presetsave") { ask = {row: r, text: "", mode: "name"}; return; }
         if (r.key === "paused" || r.key === "testinfo") return;
         if (r.key === "start") { act(["on"]); return; }
@@ -456,11 +537,20 @@ Window {
         if (r.type === "bool" || r.type === "choice") { step(r, 1); return; }
         if (r.type === "color") { ask = {row: r, text: r.value.replace("#", "")}; return; }
     }
+    // check: on now (the wallpaper fades to it), the others unchecked; uncheck: your settings back
+    function togglePreset(r) {
+        const on = !r.on;
+        for (const x of rows) if (x.kind === "preset") x.on = false;
+        r.on = on;
+        touched = Date.now(); rows = rows.slice();
+        act(on ? ["preset", "check", r.name] : ["preset", "uncheck"]);
+    }
     function askDrop() { if (info.current) ask = {row: {name: info.current}, text: "", mode: "drop"}; }
     function keyHint() {
         const r = rows[list.currentIndex] || {}, k = (a, b) => span(a, white) + span(" " + b + "   ", dim);
         if (r.kind === "head") return r.id && !r.forced ? k("⏎", r.open ? "close" : "open") : "";
-        if (r.kind === "preset") return k("⏎", "put on") + k("l", "[x] next") + k("x", "delete");
+        if (r.kind === "cmd") return k("⏎", "copy " + (r.liv && r.liv.indexOf("/") < 0 ? r.liv : r.cmd.split(" / ")[0]));
+        if (r.kind === "preset") return k("⏎", r.on ? "uncheck: back to before" : "check: put it on") + (r.random ? "" : k("x", "delete"));
         if (r.kind === "act") return k("⏎", "do it") + k("/", "pick");
         if (r.type === "color") return k("⏎", "type it") + k("/", "pick");
         return k("h/l", "change") + k("/", "pick");
@@ -470,7 +560,7 @@ Window {
         for (;;) {
             i += d;
             if (i < 0 || i >= rows.length) return;
-            if (rows[i].kind !== "head" || rows[i].id) break;
+            if ((rows[i].kind !== "head" || rows[i].id) && rows[i].kind !== "sub" && rows[i].kind !== "end") break;
         }
         list.currentIndex = i;
     }
@@ -503,10 +593,41 @@ Window {
     onQueryChanged: pickedName = ""
     Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex]) win.loadPreview(win.matches[pickList.currentIndex]) }
 
+    // ---- the TV ------------------------------------------------------------------------
+    readonly property string tvShell: arg("tv-shell")
+    readonly property string tvName: tvShell ? tvShell.split("/").pop() : "shell"
+    readonly property bool tvTyping: tv.typing
+    function enterTv() { tv.enter(); }
+    // the TV's frame, remembered: classic, tv, retro (swipe, its dots, or < >)
+    property string tvStyle: testing ? "classic" : prefs.tv === "crt" ? "retro" : prefs.tv
+    function switchTv(d) {
+        const all = ["classic", "tv", "retro"];
+        tvStyle = all[(all.indexOf(tvStyle) + d + all.length) % all.length];
+        if (!testing) prefs.tv = tvStyle;
+    }
+    // the question being asked (a name, a colour, sure?), shown in the TV's caption
+    function askText() {
+        if (!ask) return "";
+        if (ask.mode === "name") return span("name> ", accent) + span(ask.text, white) + span("█", white);
+        if (ask.mode === "delete") return span("delete " + ask.row.name + "? ", accent) + span("y", white) + span(" / any key: no", grey);
+        if (ask.mode === "drop") return span("remove " + fit(ask.row.name, cols - 26) + "? ", accent) + span("y", white) + span(" / any key: no", grey);
+        return span(ask.row.label.trim() + "> #", accent) + span(ask.text, white) + span("█", white);
+    }
+
     // ---- typing a colour -----------------------------------------------------------
     property var ask: null
     // ---- ? : every key, and the liv letter that does the same in a terminal ----------
-    property bool helping: false
+    property int helping: 0            // 1: the keys, 2: every command of living-ascii
+    property var commands: []
+    function loadCommands() {
+        run(["commands", "--json"], (out, code) => {
+            try { if (code === 0) { commands = JSON.parse(out); buildRows(); } } catch (e) {}
+        });
+    }
+    function showCommands() { helping = 2; if (!commands.length) loadCommands(); }
+    // ⏎ on a command: copied, to paste in a terminal (its liv letters when it has some)
+    TextEdit { id: clip; visible: false }
+    function copy(text) { clip.text = text; clip.selectAll(); clip.copy(); }
     readonly property var helpKeys: [
         ["j k  ↓ ↑", "move", ""], ["h l  ← →", "change the value", ""], ["⏎ space", "do it / open, close", ""],
         ["g G", "top / bottom", ""], ["/", "pick a picture by name", "liv s NAME"],
@@ -514,7 +635,8 @@ Window {
         ["x", "delete a configuration", "liv pr d NAME"], ["i", "phone inbox: name them", "liv i"],
         ["c", "logo beside its wallpaper", "liv c"], ["b", "browse the wallpapers", "liv bw"],
         ["d", "remove this wallpaper", "liv d"], ["u", "undo the last removal", "liv u"],
-        ["?", "this list", "liv ?"], ["q esc", "close", "liv"]
+["t", "type in the terminal (esc: back)", ""], ["v V", "the terminal's look", ""],
+                ["?", "this list (again: every command)", "liv all"], ["q esc", "close", "liv"]
     ]
 
     // ---- keys ------------------------------------------------------------------------
@@ -540,7 +662,10 @@ Window {
                 else if (t && /^[^\x00-\x1f]$/.test(t) && ask.text.length < 24) ask = {row: ask.row, text: ask.text + t, mode: "name"};
                 return true;
             }
-            if (helping) { helping = false; return true; }    // any key closes the list of keys
+            if (helping) {                                     // ? again: the commands; any other key: back
+                if (t === "?" && helping === 1) showCommands(); else helping = 0;
+                return true;
+            }
             if (ask && ask.mode === "drop") {                  // d: remove this wallpaper, sure?
                 if (t === "y" || t === "Y") act(["drop", ask.row.name]);
                 ask = null;
@@ -574,19 +699,22 @@ Window {
             const r = rows[list.currentIndex];
             const toggling = k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space;
             if (toggling && (repeat || settling())) return true;     // a held or stray Enter: nothing
-            if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
+            if (k === Qt.Key_Escape || k === Qt.Key_Q) close();
             else if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Tab) move(1);
             else if (k === Qt.Key_Up || k === Qt.Key_K || k === Qt.Key_Backtab) move(-1);
             else if (k === Qt.Key_Left || k === Qt.Key_H) step(r, -1);
             else if (k === Qt.Key_Right || k === Qt.Key_L) step(r, 1);
             else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) activate(r);
             else if (k === Qt.Key_R && info.random) act(["random", "now"]);
-            else if (k === Qt.Key_X && rows[list.currentIndex] && rows[list.currentIndex].kind === "preset")
+            else if (k === Qt.Key_X && rows[list.currentIndex] && rows[list.currentIndex].kind === "preset" && !rows[list.currentIndex].random)
                 ask = {row: rows[list.currentIndex], text: "", mode: "delete"};
             else if (k === Qt.Key_N) act(info.test && info.test.on ? ["test", "next"] : ["next"]);
             else if (k === Qt.Key_P) act(info.test && info.test.on ? ["test", "prev"] : ["prev"]);
             else if (k === Qt.Key_Slash && !(info.test && info.test.on)) openPicker();
-            else if (t === "?") helping = true;
+            else if (t === "?") helping = 1;
+            else if (k === Qt.Key_T) enterTv();
+            else if (t === "<" || t === ">") switchTv(t === ">" ? 1 : -1);
+            else if (k === Qt.Key_V) switchTv(mods & Qt.ShiftModifier ? -1 : 1);
             else if (k === Qt.Key_D && !(info.test && info.test.on)) askDrop();
             else if (k === Qt.Key_U) act(["undo"]);
             else if (k === Qt.Key_I) act(["inbox"]);
@@ -605,6 +733,7 @@ Window {
         width: parent.width
         height: parent.height
         color: "#000000"
+        x: -win.width                                    // off screen until it is drawn
         NumberAnimation on x { id: slide; from: -win.width; to: 0; duration: 140; easing.type: Easing.OutCubic; running: false }
 
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: "#262626" }
@@ -641,9 +770,9 @@ Window {
                 text: win.span("│ ", win.dim) + win.span("the test picture is on your desktop, full size", win.grey)
             }
             Item {
-                visible: !(win.info.test && win.info.test.on)
+                visible: !(win.info.test && win.info.test.on) && !win.helping
                 width: parent.width
-                height: visible ? Math.min(270, prevCol.implicitHeight) : 0
+                height: visible ? 250 : 0
                 clip: true
                 Column {
                     id: prevCol
@@ -673,7 +802,7 @@ Window {
 
         // ? : the keys
         Column {
-            visible: win.helping
+            visible: win.helping === 1
             anchors { top: top.bottom; left: parent.left; right: parent.right; leftMargin: 14; rightMargin: 14 }
             Line { text: win.span("keys", win.white) + win.span("   (in a terminal: the liv letters)", win.dim) }
             Item { width: 1; height: 4 }
@@ -686,7 +815,29 @@ Window {
                 }
             }
             Item { width: 1; height: 4 }
-            Line { text: win.span("any key: back", win.dim) }
+            Line { text: win.span("?", win.white) + win.span(" again: every command   ", win.dim) + win.span("any other key", win.white) + win.span(": back", win.dim) }
+        }
+
+        // ? ? : every command of living-ascii, for the terminal
+        Column {
+            visible: win.helping === 2
+            anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }
+            clip: true
+            Line { text: win.span("commands", win.white) + win.span("   (in a terminal: liv all)", win.dim) }
+            Repeater {
+                model: win.commands.length
+                Line {
+                    required property int index
+                    readonly property var c: win.commands[index]
+                    readonly property bool first: index === 0 || win.commands[index - 1].group !== c.group
+                    height: first ? win.lineH * 2 : win.lineH
+                    verticalAlignment: Text.AlignBottom
+                    text: (first ? win.span(c.group, win.grey) + "<br>" : "")
+                          + win.span(win.pad(c.cmd, 19), win.white) + win.span(win.pad(c.liv, 10), win.accent)
+                          + win.span(win.fit(c.text, win.cols - 29), win.dim)
+                }
+            }
+            Line { visible: !win.commands.length; text: win.span("…", win.dim) }
         }
 
         // settings
@@ -764,33 +915,44 @@ Window {
             }
         }
 
-        // bottom: the command, its answer, the keys
+        // bottom: one line of keys, then the TV: a small terminal running your shell
+        // (t or a click: type in it, esc: back to the menu). Its caption shows what the
+        // menu just ran, as the short liv command, or what it answered.
         Column {
             id: foot
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 14; rightMargin: 14; bottomMargin: 10 }
-            Line { text: win.span("─".repeat(win.cols), win.dim) }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 14; rightMargin: 14; bottomMargin: 12 }
+            spacing: 6
             Line {
-                text: !win.ask ? win.span("$ ", win.accent) + win.span(win.lastCmd || "liv", win.grey)
-                    : win.ask.mode === "name" ? win.span("name> ", win.accent) + win.span(win.ask.text, win.white) + win.span("█", win.white)
-                    : win.ask.mode === "delete" ? win.span("delete " + win.ask.row.name + "? ", win.accent) + win.span("y", win.white) + win.span(" / any key: no", win.grey)
-                    : win.ask.mode === "drop" ? win.span("remove " + win.fit(win.ask.row.name, win.cols - 26) + "? ", win.accent) + win.span("y", win.white) + win.span(" / any key: no", win.grey)
-                    : win.span((win.ask.row.label.trim()) + "> #", win.accent) + win.span(win.ask.text, win.white) + win.span("█", win.white)
+                visible: win.picking                         // only while picking: how to filter, how to go back
+                text: win.picking
+                    ? win.span("type", win.white) + win.span(" filter   ", win.dim) + win.span("↑↓", win.white) + win.span(" move   ", win.dim)
+                      + win.span("⏎", win.white) + win.span(" show it   ", win.dim) + win.span("esc", win.white) + win.span(" back", win.dim)
+                    : win.keyHint() + win.span("?", win.white) + win.span(" all keys", win.dim)
             }
-            Line {
-                text: win.span(win.message || " ", win.messageBad ? win.accent : win.dim)
-                elide: Text.ElideRight
+            Item { width: 1; height: 4 }
+            Line {                                           // the terminal's header, with its keys
+                readonly property string keysText: win.tvTyping
+                    ? win.span("esc", win.white) + win.span(" back to the menu", win.dim)
+                    : win.span("v", win.white) + win.span(" look   ", win.dim) + win.span("t", win.white) + win.span(" type", win.dim)
+                readonly property int keysLen: win.tvTyping ? 20 : 15
+                text: win.span("terminal ", win.tvTyping ? win.accent : win.white)
+                      + win.span("─".repeat(Math.max(1, win.cols - 9 - keysLen - 2)) + "  ", win.tvTyping ? win.accent : win.dim)
+                      + keysText
+            }
+            Tv {                                             // the terminal: classic, tv or retro (v, swipe, dots)
+                id: tv
                 width: parent.width
-            }
-            Line {
-                text: win.picking
-                    ? win.span("type", win.white) + win.span(" filter   ", win.dim) + win.span("↑↓", win.white) + win.span(" move", win.dim)
-                    : win.span("j/k", win.white) + win.span(" move   ", win.dim) + win.keyHint()
-                      + (win.info.random ? win.span("r", win.white) + win.span(" mix", win.dim) : "")
-            }
-            Line {
-                text: win.picking
-                    ? win.span("⏎", win.white) + win.span(" show it   ", win.dim) + win.span("esc", win.white) + win.span(" back", win.dim)
-                    : win.span("n/p", win.white) + win.span(" next/previous   ", win.dim) + win.span("?", win.white) + win.span(" all keys   ", win.dim) + win.span("q", win.white) + win.span(" close", win.dim)
+                height: implicitHeight
+                style: win.tvStyle
+                accent: win.accent
+                fontName: win.fontName
+                shell: win.tvShell
+                shellName: win.tvName
+                captionText: win.ask ? win.askText()
+                    : win.message ? win.span(win.message, win.messageBad ? win.accent : win.grey)
+                    : win.span("$ ", win.accent) + win.span(win.lastCmd || "liv", win.grey)
+                onLeave: keys.forceActiveFocus()
+                onSwitchStyle: (d) => win.switchTv(d)
             }
         }
     }

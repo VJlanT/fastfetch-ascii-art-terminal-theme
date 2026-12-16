@@ -29,8 +29,9 @@ function liv --description 'living-ascii in a few letters: liv ? for the list'
   effects
     r                a new random mix now   (r on, r off, r calm on|off)
     f                every setting   (f NAME: one, f NAME VALUE: change it)
-    pr               saved configurations: pr s NAME save, pr u NAME use,
-                     pr c NAME check, pr x NAME uncheck, pr d NAME delete
+    pr               saved configurations: pr s NAME save, pr c NAME check
+                     (on now, kept), pr x uncheck (your settings back),
+                     pr r a random one (pr r all: anything), pr d NAME delete
 
   remove
     d [NAME]         remove a wallpaper (the terminal logo stays)
@@ -52,9 +53,12 @@ function liv --description 'living-ascii in a few letters: liv ? for the list'
 
   other
     t                test mode   (t on FOLDER, t n, t p, t off)
+    all              every command of living-ascii, not only liv
     anything else    goes to wall: liv help-wall shows everything wall knows"
         case help-wall
             wall help
+        case all cmds commands
+            wall commands
         # desktop
         case n
             wall next $rest
@@ -107,6 +111,8 @@ function liv --description 'living-ascii in a few letters: liv ? for the list'
                     set rest[1] uncheck
                 case d
                     set rest[1] delete
+                case r
+                    set rest[1] random
             end
             wall preset $rest
         # remove

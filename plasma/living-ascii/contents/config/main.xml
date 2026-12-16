@@ -5,6 +5,7 @@
   <kcfgfile name=""/>
   <group name="General">
     <entry name="Picture" type="String"><label>The picture on screen, as JSON (written by wall)</label><default></default></entry>
+    <entry name="Veil" type="String"><label>Changed by wall just before new settings: the wallpaper fades down and back up with them</label><default></default></entry>
     <entry name="Transition" type="String"><label>focus, morph, typein, fade or cut</label><default>morph</default></entry>
     <entry name="TransitionColour" type="Bool"><label>Colour version of the transition</label><default>false</default></entry>
     <entry name="Speed" type="Double"><label>Speed of the transitions</label><default>1</default></entry>

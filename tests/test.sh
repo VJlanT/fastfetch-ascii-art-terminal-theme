@@ -339,6 +339,13 @@ if command -v fish >/dev/null; then
   [ "$got" = "$want" ] && ok "liv: every letter runs the right command" || bad "liv" "got: $got"
   fish --no-config -c 'source '"$HERE"'/../fish/functions/liv.fish; liv ?' | grep -q 'phone' && ok "liv ?: the list" || bad "liv ?" "no list"
   fish -n "$HERE/../fish/completions/liv.fish" && ok "liv: completions parse" || bad "liv completions" "fish -n failed"
+  out=$(wall commands); for c in liv wall logo-browse logo-inbox logo-undo logo-restore drop-both logo-palette; do
+    printf '%s' "$out" | grep -q "^  $c" || { bad "liv all" "$c missing"; c=x; break; }
+  done; [ "$c" = x ] || ok "liv all / wall commands: every command listed"
+  # every command in the list exists (as a program or a fish function)
+  missing=$(wall commands --json | python3 -c 'import json,sys; print(" ".join(sorted({c["cmd"].split()[0] for c in json.load(sys.stdin)})))' \
+    | xargs -n1 fish -c 'type -q $argv[1]; or echo $argv[1]' 2>/dev/null)
+  [ -z "$missing" ] && ok "wall commands: each one exists" || bad "wall commands" "not found: $missing"
 else
   echo "      skipped: needs fish"
 fi
@@ -350,8 +357,8 @@ if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"next\\": False, \\"text\\": \\"fade\\"}]; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
   chmod +x "$T/wall"
   # (living mode, slideshow on) open configurations, check T; open transitions, next transition; colour version on; picker: type "a", Enter; next picture
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjjljljjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
-  got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjjljljjjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys check a configuration, change settings, pick a picture, go to the next one ($got)";;
     *) bad "sidebar keys" "recorded: ${got:-nothing}";;
@@ -359,12 +366,17 @@ if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"
   # ? shows the keys (any key back), d asks first (y: removed), then undo, compare, inbox, browse
   : > "$T/log"
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=?xdydxucib" --shot="$T/shot2.png" >/dev/null 2>&1
-  got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=??xdydxucib" --shot="$T/shot2.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "drop "*"|undo|compare|inbox|browse|") ok "sidebar: ? lists the keys, d asks before removing (any other key: no), u c i b run ($got)";;
     *) bad "sidebar action keys" "recorded: ${got:-nothing}";;
   esac
+  # the help section: open it (last line), Enter on a command copies it and runs nothing
+  : > "$T/log"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=G\\njjj\\n" --shot="$T/shot3.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
+  [ -z "$got" ] && [ -s "$T/shot3.png" ] && ok "sidebar: help section lists the commands, Enter copies without running" || bad "sidebar help" "ran: ${got:-no screenshot}"
   rm -rf "$T"
 else
   echo "      skipped: needs qml6 and a Wayland session"

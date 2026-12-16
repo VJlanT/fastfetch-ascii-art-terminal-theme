@@ -1,0 +1,5 @@
+#!/usr/bin/env fish
+# liv as a program, for shells other than fish (the sidebar's TV runs one): the same
+# as the liv fish function (fish/functions/liv.fish), which fish itself uses first.
+source (path resolve (status filename) | path dirname)/../fish/functions/liv.fish
+liv $argv

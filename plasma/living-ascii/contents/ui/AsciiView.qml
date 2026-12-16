@@ -123,6 +123,20 @@ Item {
         neon: ["39ff14", "ff073a", "00e5ff"], gold: ["ffd166", "c0c0c0", "8d6e3f"]
     })
 
+    // --- a change of configuration: down, the new settings arrive while dark, back up --
+    // (wall writes Veil, waits, then writes the settings)
+    property real veil: 1
+    opacity: veil
+    readonly property string veilStamp: String(c("Veil", ""))
+    property bool veilReady: false
+    onVeilStampChanged: if (veilReady) veilAnim.restart()
+    SequentialAnimation {
+        id: veilAnim
+        NumberAnimation { target: view; property: "veil"; to: 0; duration: 420; easing.type: Easing.InQuad }
+        PauseAnimation { duration: 450 }
+        NumberAnimation { target: view; property: "veil"; to: 1; duration: 900; easing.type: Easing.OutCubic }
+    }
+
     // --- the clock -------------------------------------------------------------------
     property real t: 0
     readonly property real t0: Date.now()
@@ -173,7 +187,7 @@ Item {
     Image { id: img1; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
 
     onPictureJsonChanged: receive()
-    Component.onCompleted: { shownSettings = JSON.stringify(colourSettings); receive(); }
+    Component.onCompleted: { shownSettings = JSON.stringify(colourSettings); receive(); Qt.callLater(() => view.veilReady = true); }
 
     function receive() {
         let p;
