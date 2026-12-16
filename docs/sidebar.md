@@ -21,7 +21,7 @@ is closed):
 liv sidebar go-key Meta+Ctrl+W     # liv sidebar go: the same, typed
 ```
 
-The shortcut is a normal KDE one: it is listed as **Wall panel** in System Settings,
+The shortcut is a normal KDE one: it is listed as **Living ASCII sidebar** (and *Living ASCII sidebar: go into it*) in System Settings,
 **Shortcuts**, where it can be changed too. `liv sidebar key` refuses a combination
 another shortcut already uses.
 

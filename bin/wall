@@ -395,7 +395,7 @@ def panel_file():
 
 
 PANEL_PID = os.path.join(STATE_DIR, "panel.pid")
-PANEL_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "wall-panel.desktop")
+PANEL_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "living-ascii-sidebar.desktop")
 
 
 def panel_exe():
@@ -403,7 +403,10 @@ def panel_exe():
     repository folder moves; else the liv next to this file."""
     installed = os.path.join(HOME, ".local", "bin", "liv")
     return installed if os.path.exists(installed) else os.path.join(os.path.dirname(os.path.realpath(__file__)), "liv")
-PANEL_ACTION = ["wall-panel.desktop", "_launch", "Wall panel", "Open or close the wallpaper sidebar"]
+PANEL_ACTION = ["living-ascii-sidebar.desktop", "_launch", "Living ASCII sidebar", "Open or close the sidebar"]
+# the names before liv: KDE remembers their command until a new login, so new names are
+# used, and these are emptied (their keys free again)
+OLD_PANEL_ACTIONS = [["wall-panel.desktop", "_launch", "Wall panel", ""], ["wall-panel-go.desktop", "_launch", "Wall panel: go into it", ""]]
 QT_MODS = {"meta": 0x10000000, "super": 0x10000000, "win": 0x10000000, "shift": 0x02000000,
            "ctrl": 0x04000000, "control": 0x04000000, "alt": 0x08000000}
 QT_KEYS = {"space": 0x20, "tab": 0x01000001, "return": 0x01000004, "enter": 0x01000004,
@@ -435,8 +438,8 @@ def kglobalaccel(method, signature, *args):
     return r.stdout.strip()
 
 
-PANEL_GO_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "wall-panel-go.desktop")
-PANEL_GO_ACTION = ["wall-panel-go.desktop", "_launch", "Wall panel: go into it",
+PANEL_GO_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "living-ascii-sidebar-go.desktop")
+PANEL_GO_ACTION = ["living-ascii-sidebar-go.desktop", "_launch", "Living ASCII sidebar: go into it",
                    "Put the keyboard in the open sidebar (opens it if closed)"]
 
 
@@ -452,6 +455,12 @@ def panel_key(combo, go=False):
     if combo.lower() in ("none", "off", ""):
         kglobalaccel("setShortcut", "asaiu", *action[1:], 0, 2)
         return "wall: no shortcut any more for that (liv" + (" go" if go else "") + " still does it)"
+    for old in OLD_PANEL_ACTIONS:             # the names from before: their keys free
+        kglobalaccel("setShortcut", "asaiu", 4, *old, 0, 2)
+        try:
+            os.remove(os.path.join(HOME, ".local", "share", "applications", old[0]))
+        except OSError:
+            pass
     code = key_code(combo)
     if kglobalaccel("isGlobalShortcutAvailable", "is", code, action_id[0]) != "b true":
         sys.exit(f"wall: {combo} is already used by another shortcut (System Settings > Shortcuts)")

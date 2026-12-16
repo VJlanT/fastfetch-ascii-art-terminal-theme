@@ -35,10 +35,10 @@ if [ -L "$LIVE" ] && [ "$(readlink "$LIVE")" = "$REPO/plasma/living-ascii" ]; th
 elif [ -d "$LIVE" ] && diff -rq "$REPO/plasma/living-ascii" "$LIVE" >/dev/null 2>&1; then rm -r "$LIVE"; say "removed  $LIVE"
 elif [ -e "$LIVE" ]; then say "kept     $LIVE (changed since install)"; fi
 rm -rf "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"
-if [ -f "$HOME/.local/share/applications/wall-panel.desktop" ]; then
+if [ -f "$HOME/.local/share/applications/living-ascii-sidebar.desktop" ] || [ -f "$HOME/.local/share/applications/wall-panel.desktop" ]; then
   python3 "$REPO/bin/wall" panel key none >/dev/null 2>&1 || true
   python3 "$REPO/bin/wall" panel go-key none >/dev/null 2>&1 || true
-  rm -f "$HOME/.local/share/applications/wall-panel.desktop" "$HOME/.local/share/applications/wall-panel-go.desktop"; say "removed  sidebar shortcuts"
+  rm -f "$HOME"/.local/share/applications/{wall-panel,wall-panel-go,living-ascii-sidebar,living-ascii-sidebar-go}.desktop; say "removed  sidebar shortcuts"
 fi
 
 CONFIG="$HOME/.config/fish/config.fish"
