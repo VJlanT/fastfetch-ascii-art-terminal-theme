@@ -190,7 +190,7 @@ Window {
         const s = info, t = s.test || {}, v = fxItems(), val = k => v[k] ? v[k].value : undefined;
         switch (id) {
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
-        case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? " · random mix" : "");
+        case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? " · random mix" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "") : "");
         case "configurations": {
             const ps = s.presets || [], n = ps.filter(p => p.next).length;
             return ps.length ? ps.length + " saved" + (n ? " · " + n + " [x]" : "") : "none saved";
@@ -240,6 +240,7 @@ Window {
                 r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
                 if (s.live) r.push({kind: "wall", key: "random", label: "random mix", type: "bool", value: !!s.random});
+                if (s.live && s.random) r.push({kind: "wall", key: "calm", label: "  calmer at night", type: "bool", value: s.calm !== false, mood: s.mood});
                 r.push({kind: "act", key: "shell", label: "terminal's logo", text: "⏎ show it here"});
             }
         }
@@ -334,7 +335,8 @@ Window {
         if (r.kind === "act") return span(r.text, sel ? white : grey);
         const v = r.value;
         switch (r.type) {
-        case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim);
+        case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim)
+                          + (r.key === "calm" && v && r.mood ? span("  now: " + r.mood, grey) : "");
         case "choice": {
             let t = sel ? span("‹ ", accent) + span(v, white) + span(" ›", accent) : span(v, white);
             if (r.key === "CycleSource") t += span("  ", dim) + cyclePal(v).map(swatch).join(span(" ", dim)) + (v === "tour" ? span("all of them", dim) : "");
@@ -400,6 +402,7 @@ Window {
         else if (r.key === "testmode") act(["test", v ? "on" : "off"]);
         else if (r.key === "testfolder") act(["test", "folder", r.paths[r.choices.indexOf(v)]]);
         else if (r.key === "random") act(["random", v ? "on" : "off"]);
+        else if (r.key === "calm") act(["random", "calm", v ? "on" : "off"]);
     }
     // a key held down changes a value many times: send only the last one
     property var pendingFx: ({})

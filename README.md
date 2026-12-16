@@ -1,19 +1,22 @@
-# fastfetch-ascii-art-terminal-theme
+# living-ascii
 
-**Turn your photos into coloured ASCII art fastfetch logos, and theme your whole
-terminal with the colours of the picture.**
+**Turn your photos into coloured ASCII art, alive on your KDE Plasma desktop and in
+your terminal.**
 
-Every time you open a fish shell terminal, a coloured ASCII art logo made from one
-of your images is shown with fastfetch. The Starship prompt, the commands you type,
-and the output of `ls` (eza), `grep` and `git` all use the colours of that logo,
-so each new terminal gets a matching colour scheme.
+Drop a photo (or an animated GIF) into `~/Pictures/logos-in`, or send it from your
+phone, and it becomes:
 
-Drop a `.jpg` into `~/Pictures/logos-in` and it is converted to 80-column coloured
-ASCII art automatically (image to ASCII, like online ASCII art generators, but local).
-Each photo also becomes a finer ASCII art wallpaper (150 to 300 columns, by format) for a desktop slideshow,
-controlled from the shell with `wall`.
-Works on Linux with fish, fastfetch, Konsole or any truecolor terminal, and was made
-on CachyOS / Arch Linux with KDE Plasma.
+- **a living wallpaper**: the picture redrawn as coloured characters, live, with
+  transitions and effects (breathing, drift, ripples, sunlight with the hours, dust,
+  music pulse...), a random mix that calms down at night, and GIFs that play as ASCII;
+- **a sidebar** (`Meta+Shift+W`) to control it all with a few keys: the picture, the
+  slideshow, every effect and colour, saved configurations, tests;
+- **a terminal logo**: an 80-column ASCII art logo shown by fastfetch in every new fish
+  terminal, with the Starship prompt, `ls` (eza), `grep` and `git` in its colours.
+
+Everything is converted locally (image to ASCII, like online ASCII art generators).
+Made on CachyOS / Arch Linux with KDE Plasma 6 (Wayland), fish and Konsole; the terminal
+part works with any truecolor terminal.
 
 ![Konsole with a synthwave ASCII art logo, system information beside it, and the prompt, ls, grep and git, all in the logo's colours](docs/screenshot.png)
 
@@ -22,8 +25,8 @@ on CachyOS / Arch Linux with KDE Plasma.
 ## Install
 
 ```sh
-git clone https://github.com/VJlanT/fastfetch-ascii-art-terminal-theme.git ~/fastfetch-ascii-art-terminal-theme
-cd ~/fastfetch-ascii-art-terminal-theme
+git clone https://github.com/VJlanT/living-ascii.git ~/living-ascii
+cd ~/living-ascii
 ./install.sh            # add --konsole to make Konsole start fish
 ```
 
@@ -279,6 +282,19 @@ rare:
 | Light (one at most) | sweep 27 % · sunlight 24 % · old screen 19 % · colour sweep 13 % |
 | Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
 | Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · main or spread palette, colour version of the transition: even |
+
+**Calmer by the hour** (on at first; `wall random calm on|off`, or *calmer at night* in
+the sidebar): the mix follows the time of day.
+
+| | From | The mix |
+|---|---|---|
+| Day | 7h | as above: 3 or 4 effects, all of them possible |
+| Evening | 19h | 2 or 3 effects; no zoom-out transition, no old screen, no breathing, no boosted colours; transitions at 80 % of your speed |
+| Night | 22h | 1 or 2 slow effects (dust, drift, shimmer); fade or morph; mono, duotone or palette colours mostly; dimmed; transitions at 65 % of your speed |
+
+The hours are `CALM_HOURS` in `bin/wall`, the moods `MOODS`. Your speed and dimming come
+back as they were with `wall random off`. Saved configurations you checked still come
+as they are, at any hour.
 
 The music pulse and the mouse lens are not in it: they answer to you. Two mixes in a
 row differ in at least 3 settings. The chances are the `MIX_*` lists in `bin/wall`.

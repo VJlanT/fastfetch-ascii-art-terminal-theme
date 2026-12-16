@@ -38,6 +38,7 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           picture (never the same twice in a row); off: your own
                           settings back. wall random now: a new mix right away
   wall new NAME...        show these now and next (the new-wallpapers notification does it)
+  wall random calm on|off the mix calmer in the evening (19h) and at night (22h-7h)
   wall preset             your saved configurations ([x]: comes back at the next pictures)
   wall preset save NAME   save the living wallpaper's settings as they are now
   wall preset use NAME    put a saved configuration on now
@@ -78,7 +79,7 @@ LIVE_PLUGIN = "fastfetch.livingascii"
 LIVE_PATHS = [os.path.join(HOME, ".local", "share", "plasma", "wallpapers", LIVE_PLUGIN),
               os.path.join("/usr", "share", "plasma", "wallpapers", LIVE_PLUGIN)]
 TEST_DIR = os.path.join(HOME, "Pictures", "wall-size-test")
-DEFAULT = {"random": None, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
+DEFAULT = {"random": None, "calm": True, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
            "history": [], "queue": [], "changed": 0, "saved": None}
 
 
@@ -380,6 +381,13 @@ def panel_file():
 
 PANEL_PID = os.path.join(STATE_DIR, "panel.pid")
 PANEL_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "wall-panel.desktop")
+
+
+def panel_exe():
+    """The installed wall (~/.local/bin/wall) when there is one: it keeps working if the
+    repository folder moves; else this file."""
+    installed = os.path.join(HOME, ".local", "bin", "wall")
+    return installed if os.path.exists(installed) else os.path.realpath(__file__)
 PANEL_ACTION = ["wall-panel.desktop", "_launch", "Wall panel", "Open or close the wallpaper sidebar"]
 QT_MODS = {"meta": 0x10000000, "super": 0x10000000, "win": 0x10000000, "shift": 0x02000000,
            "ctrl": 0x04000000, "control": 0x04000000, "alt": 0x08000000}
@@ -417,7 +425,7 @@ def panel_key(combo):
     with open(PANEL_DESKTOP, "w", encoding="utf-8") as f:
         f.write("[Desktop Entry]\nType=Application\nName=Wall panel\n"
                 "Comment=Open or close the wallpaper sidebar\n"
-                f"Exec={os.path.realpath(__file__)} panel\nIcon=preferences-desktop-wallpaper\nNoDisplay=true\n")
+                f"Exec={panel_exe()} panel\nIcon=preferences-desktop-wallpaper\nNoDisplay=true\n")
     action = ["as", 4, *PANEL_ACTION]
     if combo.lower() in ("none", "off", ""):
         kglobalaccel("setShortcut", "asaiu", *action[1:], 0, 2)
@@ -625,7 +633,7 @@ def audio_serve():
 # --- random mix -------------------------------------------------------------------
 RANDOM_KEYS = ["Transition", "TransitionColour", "ColourMode", "Palette", "Cycle", "CycleSource",
                "Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor",
-               "Decay", "Crt", "Sunlight", "Dust"]
+               "Decay", "Crt", "Sunlight", "Dust", "Speed", "NightDim"]
 
 
 # The random mix picks by family, so effects do not pile up: one transition, at most
@@ -645,37 +653,98 @@ def pick(options):
     return random.choices([o for o, _ in options], [wt for _, wt in options])[0]
 
 
-def random_mix(last=None):
-    """A mix of settings with 3 or 4 effects (MIX_EFFECTS), at least 3 settings different
-    from the last one and never the same transition twice in a row."""
+# Calmer by the hour: with `calm` on (wall random calm), the mix follows the time of day.
+# Day: the mix above. Evening: fewer effects, softer colours, a little slower. Night:
+# one or two slow effects (dust, drift, shimmer), dark colour modes, dimmed, slower.
+CALM_HOURS = {"morning": 7, "evening": 19, "night": 22}
+MOODS = {
+    "day": {"transitions": MIX_TRANSITIONS, "motion": MIX_MOTION, "characters": MIX_CHARACTERS, "two": 0.4,
+            "light": MIX_LIGHT, "colours": MIX_COLOURS, "effects": MIX_EFFECTS, "cursor": 0.35, "dust": 0.45,
+            "cycle": 0.4, "speed": 1.0, "dim": False},
+    "evening": {"transitions": [("morph", 35), ("typein", 25), ("fade", 40)],
+                "motion": [(None, 70), ("Drift", 30)],
+                "characters": [(None, 30), ("Shimmer", 40), ("Decay", 30)], "two": 0.2,
+                "light": [(None, 40), ("Sunlight", 35), ("ColourSweep", 15), ("Sweep", 10)],
+                "colours": [("original", 35), ("palette", 25), ("duo", 25), ("mono", 15)],
+                "effects": (2, 3), "cursor": 0.2, "dust": 0.55, "cycle": 0.3, "speed": 0.8, "dim": False},
+    "night": {"transitions": [("fade", 60), ("morph", 40)],
+              "motion": [(None, 55), ("Drift", 45)],
+              "characters": [(None, 65), ("Shimmer", 35)], "two": 0.0,
+              "light": [(None, 1)],
+              "colours": [("mono", 30), ("duo", 30), ("palette", 25), ("original", 15)],
+              "effects": (1, 2), "cursor": 0.05, "dust": 0.75, "cycle": 0.2, "speed": 0.65, "dim": True},
+}
+
+
+def mood_of(hour):
+    """day, evening or night for this hour (0-24)."""
+    if CALM_HOURS["morning"] <= hour < CALM_HOURS["evening"]:
+        return "day"
+    if CALM_HOURS["evening"] <= hour < CALM_HOURS["night"]:
+        return "evening"
+    return "night"
+
+
+def mood_now(st):
+    if not st.get("calm", True):
+        return "day"
+    t = time.localtime()
+    return mood_of(t.tm_hour + t.tm_min / 60)
+
+
+def random_mix(last=None, mood=None):
+    """A mix of settings with the number of effects of its mood (3 or 4 by day), at
+    least 3 settings different from the last one, never the same transition twice."""
+    m = mood or MOODS["day"]
     for _ in range(200):
         mix = {k: False for k in ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep")}
-        mix["Transition"] = pick(MIX_TRANSITIONS)
-        motion = None if mix["Transition"] == "focus" else pick(MIX_MOTION)   # focus already zooms
+        mix["Transition"] = pick(m["transitions"])
+        motion = None if mix["Transition"] == "focus" else pick(m["motion"])   # focus already zooms
         if motion:
             mix[motion] = True
-        first = pick(MIX_CHARACTERS)
+        first = pick(m["characters"])
         if first:
             mix[first] = True
-            if random.random() < 0.4:                                        # often two
-                mix[pick([o for o in MIX_CHARACTERS if o[0] not in (None, first)])] = True
-        light = pick(MIX_LIGHT)
+            others = [o for o in m["characters"] if o[0] not in (None, first)]
+            if others and random.random() < m["two"]:
+                mix[pick(others)] = True
+        light = pick(m["light"])
         if light:
             mix[light] = True
         mix.update({
             "TransitionColour": random.random() < 0.5,
-            "ColourMode": pick(MIX_COLOURS),
+            "ColourMode": pick(m["colours"]),
             "Palette": random.choice(["main", "spread"]),
-            "Cycle": random.random() < 0.4,
+            "Cycle": random.random() < m["cycle"],
             # mostly the picture's own colours (your rule), now and then a preset
             "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
-            "Cursor": random.random() < 0.35,
-            "Dust": random.random() < 0.45,
+            "Cursor": random.random() < m["cursor"],
+            "Dust": random.random() < m["dust"],
         })
-        if not MIX_EFFECTS[0] <= sum(mix[k] for k in MIX_KEYS) <= MIX_EFFECTS[1]:
+        if not m["effects"][0] <= sum(mix[k] for k in MIX_KEYS) <= m["effects"][1]:
             continue
         if not last or (sum(mix[k] != last.get(k) for k in mix) >= 3 and mix["Transition"] != last.get("Transition")):
             return mix
+    return mix
+
+
+def mood_mix(st):
+    """The next random mix, in the mood of the hour. Its speed and dimming come from
+    your own settings: the same by day, slower in the evening, slower and dimmed at
+    night."""
+    r = st["random"]
+    saved = r["saved"]
+    missing = [k for k in ("Speed", "NightDim") if k not in saved]
+    if missing:                                  # a mix from before these were saved
+        vals = fx_read()
+        saved.update({k: vals[k] for k in missing})
+    name = mood_now(st)
+    mood = MOODS[name]
+    last = r.get("last")
+    mix = random_mix(last if last and last.get("_mood") == name else None, mood)
+    mix["Speed"] = round(max(0.3, float(saved.get("Speed", 1.0)) * mood["speed"]), 2)
+    mix["NightDim"] = True if mood["dim"] else bool(saved.get("NightDim", False))
+    r["last"] = dict(mix, _mood=name)
     return mix
 
 
@@ -688,8 +757,8 @@ def random_cmd(st, rest):
         if not st["live"]:
             sys.exit("wall random: it mixes the living wallpaper's settings: wall live on first")
         vals = fx_read()
-        mix = random_mix()
-        st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": mix}
+        st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": None}
+        mix = mood_mix(st)
         save(st)
         apply_settings(mix)
         print("wall random: on, a new mix at every picture (wall random off: your settings back)")
@@ -697,11 +766,10 @@ def random_cmd(st, rest):
     elif sub == "now":
         if not r:
             sys.exit("wall random: not on (wall random on)")
-        mix = random_mix(r.get("last"))
-        r["last"] = mix
+        mix = mood_mix(st)
         save(st)
         apply_settings(mix)
-        print("wall random: " + random_text(mix))
+        print(f"wall random ({mood_now(st)}): " + random_text(mix))
     elif sub == "off":
         if not r:
             sys.exit("wall random: not on")
@@ -709,10 +777,23 @@ def random_cmd(st, rest):
         st["random"] = None
         save(st)
         print("wall random: off, your own settings are back")
+    elif sub == "calm":
+        if len(rest) < 2 or rest[1] not in ("on", "off"):
+            print(f"wall random calm: {'on' if st['calm'] else 'off'} (the mix calms down in the evening "
+                  f"from {CALM_HOURS['evening']}h and at night from {CALM_HOURS['night']}h to {CALM_HOURS['morning']}h)")
+            return
+        st["calm"] = rest[1] == "on"
+        print(f"wall random calm: {rest[1]}" + (f", now: {mood_now(st)}" if st["calm"] else ", the day mix at every hour"))
+        if r:                                    # the new mood at once
+            mix = mood_mix(st)
+            apply_settings(mix)
+            print("   " + random_text(mix))
+        save(st)
     elif sub == "status":
-        print("wall random: " + (("on, now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
+        mood = f" ({mood_now(st)})" if r and st["calm"] else ""
+        print("wall random: " + (("on" + mood + ", now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
     else:
-        sys.exit("wall random: on | now | off")
+        sys.exit("wall random: on | now | off | calm on|off")
 
 
 def random_text(mix):
@@ -891,8 +972,7 @@ def go(st, name, remember=True):
         if not st["random"] or random.random() < 0.5:
             mix = preset_next()
         if mix is None and st["random"]:
-            mix = random_mix(st["random"].get("last"))
-            st["random"]["last"] = mix
+            mix = mood_mix(st)
     show(name, mix)
     if remember and st["current"] and st["current"] != name:
         st["history"] = (st["history"] + [st["current"]])[-100:]
@@ -1124,6 +1204,7 @@ def main():
         print(json.dumps({
             "on": st["on"], "live": st["live"], "paused": st["paused"], "every": st["every"],
             "random": bool(st["random"]),
+            "calm": st["calm"], "mood": mood_now(st),
             # when the next picture comes: the first whole minute (wall.timer) once the
             # interval is over (tick takes it 5 s early)
             "next_at": (math.ceil((st["changed"] + st["every"] - 5) / 60) * 60

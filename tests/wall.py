@@ -219,6 +219,39 @@ run("next")
 check('"Transition"' not in scripts[-1], "wall random off: pictures come with no mix again")
 check(run("random", "off")[0] != 0 and run("random", "now")[0] != 0, "wall random: off or now when not on, refused")
 
+# calmer by the hour: day, evening (19h), night (22h-7h)
+check([w.mood_of(h) for h in (6.9, 7, 18.9, 19, 21.9, 22, 0, 3)] == ["night", "day", "day", "evening", "evening", "night", "night", "night"],
+      "wall random calm: day from 7h, evening from 19h, night from 22h")
+ok, last = True, None
+for _ in range(1500):
+    m = w.random_mix(last, w.MOODS["night"]); last = m
+    n = sum(m[k] for k in w.MIX_KEYS)
+    ok &= 1 <= n <= 2 and m["Transition"] in ("fade", "morph") and m["ColourMode"] != "boosted"
+    ok &= not any(m[k] for k in ("Breathe", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep"))
+check(ok, "wall random at night: 1 or 2 slow effects (dust, drift, shimmer), fade or morph, no boosted colours")
+ok, last = True, None
+for _ in range(1500):
+    m = w.random_mix(last, w.MOODS["evening"]); last = m
+    ok &= 2 <= sum(m[k] for k in w.MIX_KEYS) <= 3 and m["Transition"] != "focus" and not m["Crt"] and not m["Breathe"]
+check(ok, "wall random in the evening: 2 or 3 effects, no focus, no old screen, no breathing")
+mine.update(Speed=1.5, NightDim=False)
+run("random", "on")
+for mood, speed, dim in (("night", 0.98, True), ("evening", 1.2, False), ("day", 1.5, False)):
+    w.mood_now = lambda st, _m=mood: _m
+    run("random", "now")
+    m = w.load()["random"]["last"]
+    ok = abs(m["Speed"] - speed) < 0.01 and m["NightDim"] is dim and m["_mood"] == mood
+    check(ok, f"wall random ({mood}): your speed x{w.MOODS[mood]['speed']}, dimmed: {dim}")
+scripts.clear()
+run("random", "off")
+check('"Speed": 1.5' in scripts[-1] and '"NightDim": false' in scripts[-1], "wall random off: your own speed and dimming back")
+real_mood_now = w.mood_now
+w.mood_now = lambda st: real_mood_now(st)
+st = w.load(); st["calm"] = False; w.save(st)
+check(w.mood_now(w.load()) == "day", "wall random calm off: the day mix at every hour")
+run("random", "calm", "on")
+check(w.load()["calm"] is True, "wall random calm on")
+
 # the next change, for the sidebar's countdown: the first whole minute of the timer
 # once the interval is over; none when paused
 st = w.load(); st.update(on=True, paused=False, test=None, every=300, changed=1000.0); w.save(st)
