@@ -55,13 +55,69 @@ or for scripts.
 
 | What | How |
 |---|---|
-| Add a logo and its wallpaper | Put a `.jpg` / `.jpeg` in `~/Pictures/logos-in`. A few seconds later the photo moves to `done/`, its logo joins the terminal rotation and its wallpaper the desktop slideshow. |
+| Add a logo and its wallpaper | Put a `.jpg` / `.jpeg`, or an animated `.gif`, in `~/Pictures/logos-in`. A few seconds later the photo moves to `done/`, its logo joins the terminal rotation and its wallpaper the desktop slideshow. |
 | Replace one | Drop a new photo with the same name: the logo and the wallpaper follow it; the old photo is kept as `done/NAME-1.jpg`. |
 | Convert a photo by hand | `logo-convert photo.jpg` |
 | Fix logos that are too tall or have empty borders | `logo-convert --refit --dry-run` to see, `logo-convert --refit` to do it |
 
+An animated GIF gives a still logo and a still wallpaper from its middle frame (the
+first one is often blank), and **plays as ASCII** on the living wallpaper: every frame
+redrawn as characters, at the GIF's own speed, in a loop. Every effect and colour mode
+works on it as on a photo.
+
 Photos that cannot be read go to `~/Pictures/logos-in/failed`.
 Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.service`.
+
+### From your phone
+
+Away from the computer, send pictures to a Google Drive folder; the computer brings them
+in when it is back online.
+
+On the phone (Android), for a picture in the gallery, the browser or a chat:
+**Share → Drive → `logos-inbox` → Upload**. GIFs too.
+
+On the computer, `logo-inbox` looks in that folder at login and every 10 minutes
+(`logo-inbox.timer`). It *moves* the pictures into `~/Downloads/To_name`, so the Drive
+folder empties itself, and a notification says how many came in: **Name them** opens a
+terminal running `logo-inbox name` (below), **Open the folder** shows them. A picture you
+already have (the same file as one in `logos-in` or its `done/`) is skipped and goes to
+the Trash, so sending one twice does not make two logos. They wait there to be named, then go to `~/Pictures/logos-in` as usual. When
+their wallpapers are ready, another notification lists the new ones: **Show them** puts
+the first on the desktop and the others next in the slideshow (`wall new`).
+
+To name them, one command does it all:
+
+```sh
+logo-inbox name
+```
+
+It fetches what is still in Drive, then Claude (the `claude` command of Claude Code,
+which can only read small copies of the pictures) looks at everything in `To_name` and
+proposes a name for each, in the style of yours (`TonyMontanaSunsetGun`), never one
+already used. You check the list: `Enter` takes them all, `r` goes one by one (keep it,
+type another name, `s` skip, `o` open the picture), `n` moves nothing. Then they go to
+`~/Pictures/logos-in`, and the usual watchers make their logos and wallpapers.
+`--yes` skips the questions; `--model sonnet` uses another model. It counts against
+your Claude usage (2 pictures took about $0.07 in a test; pictures go 12 at a time, so
+the fixed part of each question is shared); the command prints what it used.
+
+Pictures that are not JPEG or GIF (a PNG screenshot, WebP, HEIC) become JPEG on the
+way. While the computer is off or offline, nothing is lost: the pictures wait in Drive.
+
+Once, to set it up:
+
+```sh
+sudo pacman -S rclone
+rclone config create gdrive drive scope=drive    # a Google sign-in page opens
+rclone mkdir gdrive:logos-inbox                   # the folder, if it is not there yet
+systemctl --user enable --now logo-inbox.timer
+logo-inbox status                                 # where it looks, what is waiting
+```
+
+`rclone` needs access to your whole Drive to see files the phone uploaded (Google gives
+no narrower access for that); it only ever reads and moves the `logos-inbox` folder.
+Another folder or drive: `inbox = remote:folder` in `~/.config/logo-convert.conf`
+(`inbox_to = …` for another destination).
 
 ### Terminal: `logo-*`
 
@@ -212,17 +268,17 @@ The sidebar uses two commands of its own, which can be handy in scripts:
 ### Random mix
 
 `wall random on` (or *random mix* in the sidebar) gives every new picture its own mix.
-It picks by family, so the effects do not pile up (about 2 at a time) and the picture
-does not keep zooming:
+It picks by family, with 3 or 4 effects every time (`MIX_EFFECTS`), and breathing stays
+rare:
 
 | Family | Chances |
 |---|---|
 | Transition (never the same twice in a row) | morph 31 % · type-in 29 % · fade 28 % · focus 12 % |
-| Motion (none after focus, which zooms already) | nothing 72 % · drift 18 % · breathing 10 % |
-| Characters (now and then two) | nothing 40 % · shimmer 20 % · ripple 20 % · decay 20 % |
-| Light | nothing 50 % · sweep 15 % · sunlight 15 % · old screen 12 % · colour sweep 8 % |
+| Motion (none after focus, which zooms already) | drift 26 % · breathing 9 % · nothing the rest |
+| Characters (often two) | shimmer 44 % · ripple 46 % · decay 44 % |
+| Light (one at most) | sweep 27 % · sunlight 24 % · old screen 19 % · colour sweep 13 % |
 | Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
-| Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 30 % · cursor 25 % · main or spread palette, colour version of the transition: even |
+| Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · main or spread palette, colour version of the transition: even |
 
 The music pulse and the mouse lens are not in it: they answer to you. Two mixes in a
 row differ in at least 3 settings. The chances are the `MIX_*` lists in `bin/wall`.
@@ -421,6 +477,11 @@ the real desktop, draw test pictures into a folder and use [test mode](#test-mod
   `wall` hands the picture to show to the plugin through Plasma's scripting interface.
   The effects are in the shader too, except the cursor's prompt line (QML text) and
   the sound level of the music pulse (`wall audio`, polled on 127.0.0.1).
+- **Animated GIFs**: `logo-wallpapers` puts all the frames, cropped like the still,
+  in one picture (`live/NAME.frames.jpg`, a grid of frames), with how long each one
+  stays. The shader reads the current frame's square of the grid, so a GIF costs no
+  more than a photo per frame. The grid is kept under 16 million pixels (about 64 MB of
+  graphics memory); a long GIF keeps every 2nd or 3rd frame, the time stays the same.
 - **Sidebar** (`panel/wall-panel.qml`): a QML window docked on the left with
   layer-shell, run by `qml6`. It reads and changes everything through `wall`
   (`wall json`, `wall fx`, `wall preview`), so it has no state of its own.
@@ -453,6 +514,7 @@ the real desktop, draw test pictures into a folder and use [test mode](#test-mod
 | The sidebar's open section | `~/.config/wall-panel.conf` |
 | Settings | `~/.config/logo-convert.conf` |
 | Removed logos, wallpapers and photos | the Trash |
+| Pictures from the phone | Drive `logos-inbox` → `~/Downloads/To_name` (`logo-inbox status`) |
 
 ## Tests
 

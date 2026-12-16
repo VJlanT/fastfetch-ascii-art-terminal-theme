@@ -127,7 +127,18 @@ Item {
     property real t: 0
     readonly property real t0: Date.now()
     property real hour: new Date().getHours() + new Date().getMinutes() / 60
-    readonly property bool moving: cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple || decay || crt > 0 || pulseAmount > 0 || dust || (lens && lensX >= 0)
+    // an animated GIF: which frame of its grid is shown now, by its own delays
+    function frameOf(p) {
+        if (!p || !p.frames || !p.frames.dur || p.frames.dur.length < 2) return Qt.vector4d(1, 1, 0, 0);
+        const f = p.frames;
+        if (!f.ends) { let sum = 0; f.ends = f.dur.map(x => sum += x); }
+        const total = f.ends[f.ends.length - 1], at = t % total;
+        let lo = 0, hi = f.ends.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (f.ends[mid] > at) hi = mid; else lo = mid + 1; }
+        return Qt.vector4d(f.grid[0], f.grid[1], lo % f.grid[0], Math.floor(lo / f.grid[0]));
+    }
+    readonly property bool animated: !!(picA && picA.frames) || (trans > 0 && !!picB && !!picB.frames)
+    readonly property bool moving: animated || cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple || decay || crt > 0 || pulseAmount > 0 || dust || (lens && lensX >= 0)
                                    || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
     Timer {
         interval: 1000 / view.frameRate; repeat: true
@@ -386,6 +397,8 @@ Item {
         property real lensR: view.lensSize
         property real dust: view.dust ? 1 : 0
         property vector4d dustIdx: Qt.vector4d(view.dustIdx[0], view.dustIdx[1], view.dustIdx[2], 0)
+        property vector4d frameA: view.frameOf(view.picA)
+        property vector4d frameB: view.frameOf(view.picB)
     }
 
     // a wallpaper without its photo (made from the logo only): the PNG, as before

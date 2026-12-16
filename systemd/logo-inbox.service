@@ -1,0 +1,8 @@
+[Unit]
+Description=Bring the pictures sent from the phone (Drive folder) into ~/Downloads/To_name
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/logo-inbox

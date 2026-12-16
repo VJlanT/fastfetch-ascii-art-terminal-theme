@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for pictures sent from the phone at login, then every 10 minutes (see: logo-inbox)
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -86,6 +86,38 @@ else bad "tall photo" "not processed"; fi
 cp "$SQUARE" "$IN/zz-t-upper.JPEG"
 waitfor "[ -f $DONE/zz-t-upper.JPEG ]" && [ -f "$OUT/zz-t-upper.txt" ] && ok "upper-case .JPEG accepted" || bad "upper-case .JPEG" "not processed"
 
+# an animated GIF: a still logo, and its frames for the living wallpaper
+G=$(mktemp -d)
+ffmpeg -loglevel error -y -f lavfi -i "testsrc2=s=320x240:rate=10" -t 1.2 "$G/anim.gif"
+head -c 3000 "$G/anim.gif" > "$G/half.gif"
+python3 -I - "$G/anim.gif" "$G/half.gif" <<'EOF' && ok "GIF: a whole one is complete, a half-copied one is not; 12 frames of 0.1 s" || bad "GIF reading" "complete or delays wrong"
+import importlib.machinery, os, sys
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+d = m.gif_delays(sys.argv[1])
+sys.exit(0 if m.gif_complete(sys.argv[1]) and not m.gif_complete(sys.argv[2]) and len(d) == 12 and all(abs(x - 0.1) < 1e-6 for x in d) else 1)
+EOF
+cp "$G/anim.gif" "$IN/zz-t-anim.gif"
+LIVE=~/.local/share/fastfetch-ascii-art-terminal-theme/live
+if waitfor "[ -f $DONE/zz-t-anim.gif ] && [ -f $OUT/zz-t-anim.txt ]" 30; then
+  ok "GIF converted: photo in done/, a still logo"
+  if waitfor "[ -f $LIVE/zz-t-anim.frames.jpg ] && [ -f $LIVE/zz-t-anim.json ]" 60; then
+    python3 -I - "$LIVE/zz-t-anim.json" "$LIVE/zz-t-anim.frames.jpg" <<'EOF' && ok "GIF on the desktop: still PNG, and its 12 frames in a grid for the living wallpaper" || bad "GIF live data" "frames missing or wrong"
+import json, subprocess, sys, os
+d = json.load(open(sys.argv[1]))
+f = d.get("frames") or {}
+w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", sys.argv[2]],
+                               capture_output=True, text=True).stdout.strip().split(",")[:2])
+gc, gr = f.get("grid", [0, 0])
+ok = \
+     (len(f.get("dur", [])) == 12 and gc * gr >= 12 and w == gc * d["bw"] and h == gr * d["bh"]
+      and d["photo"].endswith("zz-t-anim.frames.jpg") and d["still"].endswith("zz-t-anim.jpg")
+      and os.path.exists(os.path.expanduser("~/Pictures/logo-wallpapers/zz-t-anim.png")))
+sys.exit(0 if ok else 1)
+EOF
+  else bad "GIF live data" "no frames after 60 s"; fi
+else bad "GIF converted" "not processed"; fi
+rm -rf "$G"
+
 ffmpeg -loglevel error -y -i "$SQUARE" "$IN/zz-t-img.png"
 cp "$SQUARE" "$IN/zz-t-trigger.jpg"
 waitfor "[ -f $DONE/zz-t-trigger.jpg ]"
@@ -152,6 +184,11 @@ print(f"      exact {exact:.1%}, within 2 ramp steps {near:.1%}")
 sys.exit(0 if near >= 0.9 else 1)
 EOF
 else echo "SKIP  accuracy vs website (needs ~/Downloads/MontanaPalmers.txt and its photo)"; fi
+
+echo "== phone inbox (logo-inbox), against a stand-in rclone"
+while read -r line; do
+  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
+done < <(python3 -I "$HERE/inbox.py" 2>&1)
 
 echo "== fitting: empty borders and tall photos"
 while read -r line; do

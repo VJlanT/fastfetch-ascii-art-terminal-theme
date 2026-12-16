@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert photos dropped in ~/Pictures/logos-in into coloured 80-column ASCII logos
+"""Convert photos (JPEG, or animated GIF) dropped in ~/Pictures/logos-in into coloured 80-column ASCII logos
 for fastfetch, then move each photo into ~/Pictures/logos-in/done.
 Photos that cannot be read (or never finish copying within 30 s) go to
 ~/Pictures/logos-in/failed.
@@ -17,6 +17,9 @@ Settings in ~/.config/logo-convert.conf, for example:
     max_rows = 45
     trim = yes
     keep = KurapikaHand, PiccoloMoon     # logos --refit never changes
+
+A GIF gives a still logo from its middle frame (the first one is often blank); the
+living wallpaper plays it whole (logo-wallpapers).
 
   logo-convert                    convert every photo waiting in ~/Pictures/logos-in
   logo-convert PHOTO...           convert these photos
@@ -40,7 +43,7 @@ MIN_BORDER = 0.10      # crop only when the empty border is at least 10% of the 
 CONTRAST = 1.10
 BRIGHTNESS = 0
 RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"
-EXTS = (".jpg", ".jpeg")
+EXTS = (".jpg", ".jpeg", ".gif")
 
 HOME = os.path.expanduser("~")
 IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
@@ -117,14 +120,31 @@ def jpeg_complete(path):
     return False
 
 
+def gif_complete(path):
+    """A GIF ends with its trailer byte (0x3B): a half-copied one does not."""
+    with open(path, "rb") as f:
+        if f.read(4) != b"GIF8":
+            return False
+        f.seek(-1, os.SEEK_END)
+        return f.read(1) == b"\x3b"
+
+
+def is_gif(path):
+    return path.lower().endswith(".gif")
+
+
+def complete(path):
+    return gif_complete(path) if is_gif(path) else jpeg_complete(path)
+
+
 def wait_until_stable(path, timeout=30):
-    """Wait until the file has stopped growing and is a complete JPEG, so a photo
-    that is still being copied is never read half-written."""
+    """Wait until the file has stopped growing and is a complete JPEG or GIF, so a
+    photo that is still being copied is never read half-written."""
     last = -1
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         size = os.path.getsize(path)
-        if size == last and size > 0 and jpeg_complete(path):
+        if size == last and size > 0 and complete(path):
             return True
         last = size
         time.sleep(1)
@@ -140,10 +160,32 @@ def image_size(path):
     return int(w), int(h)
 
 
-def decode(path):
+def gif_delays(path):
+    """The seconds each frame of a GIF stays on screen (as browsers play it: a delay
+    under 0.02 s counts as 0.1 s)."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=duration_time",
+         "-of", "csv=p=0", path], capture_output=True, text=True, check=True).stdout.split()
+    delays = []
+    for x in out:
+        try:
+            d = float(x.strip(","))
+        except ValueError:
+            d = 0.1
+        delays.append(d if d >= 0.02 else 0.1)
+    return delays or [0.1]
+
+
+def decode(path, frame=None):
+    """The image as raw RGB. A GIF: its frame `frame` (by default the middle one)."""
     w, h = image_size(path)
+    pick = []
+    if is_gif(path):
+        if frame is None:
+            frame = len(gif_delays(path)) // 2
+        pick = ["-vf", f"select=eq(n\\,{int(frame)})", "-fps_mode", "passthrough"]
     raw = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", path,
+        ["ffmpeg", "-loglevel", "error", "-i", path, *pick,
          "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         capture_output=True, check=True).stdout
     if len(raw) < w * h * 3:
@@ -322,7 +364,7 @@ def move_to_failed(path, reason):
 def process(path):
     name = os.path.basename(path)
     if not wait_until_stable(path):
-        move_to_failed(path, "not a complete JPEG after 30 s")
+        move_to_failed(path, f"not a complete {'GIF' if is_gif(path) else 'JPEG'} after 30 s")
         return False
     try:
         lines, cols, rows, trimmed, narrowed = plan(path)

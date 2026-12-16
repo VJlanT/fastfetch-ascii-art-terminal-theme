@@ -54,6 +54,9 @@ layout(std140, binding = 0) uniform buf {
     float pulse;
     float lens; vec2 lensAt; float lensR;
     float dust; vec4 dustIdx;
+    // an animated GIF: its frames in a grid (columns, rows) and the frame shown (column,
+    // row); a still photo is a grid of one: (1, 1, 0, 0)
+    vec4 frameA; vec4 frameB;
 };
 layout(binding = 1) uniform sampler2D atlas;
 layout(binding = 2) uniform sampler2D photoA;
@@ -75,7 +78,7 @@ bool cellAt(vec2 p, vec4 area, vec4 dims, out vec2 cell, out vec2 local, out vec
 // the centre pixel of the cell, exactly as render() picks it. With drift, the photo
 // slides and zooms slowly under the cells (the frame stays put), so the characters
 // keep being made again from slightly different pixels
-vec3 pixelOf(sampler2D photo, vec4 dims, vec2 cell) {
+vec3 pixelOf(sampler2D photo, vec4 dims, vec4 frame, vec2 cell) {
     vec2 uv = (cell + 0.5) / dims.zw;
     if (drift > 0.0) {
         float w = 6.2831853 / driftPeriod;
@@ -84,7 +87,8 @@ vec3 pixelOf(sampler2D photo, vec4 dims, vec2 cell) {
         uv = 0.5 + (uv - 0.5) / z + room * vec2(sin(time * w), sin(time * w * 0.73 + 1.3));
     }
     vec2 px = clamp(floor(uv * dims.xy), vec2(0.0), dims.xy - 1.0);
-    return texture(photo, (px + 0.5) / dims.xy).rgb;
+    // the pixel in the frame's own square of the grid (whole pixels: no bleeding)
+    return texture(photo, (frame.zw * dims.xy + px + 0.5) / (max(frame.xy, vec2(1.0)) * dims.xy)).rgb;
 }
 
 // decay: now and then a few patches of characters crumble into lighter ones, stay
@@ -236,7 +240,7 @@ void main() {
     vec4 dA = dimsA;
     if (lens > 0.5 && trans < 0.5 && length(p - lensAt) < lensR) dA.zw *= 2.0;
     if (drawA && cellAt(p, areaA, dA, cell, local, cs)) {
-        vec3 c = pixelOf(photoA, dA, cell);
+        vec3 c = pixelOf(photoA, dA, frameA, cell);
         float idx = rampIndex(c), glow;
         vec3 col = colourA(c, idx, p);
         float lit = lightAt(areaA.xy + (cell + 0.5) * cs, areaA);
@@ -263,7 +267,7 @@ void main() {
     // ---- picture B (coming) ----
     bool drawB = hasB > 0.5 && trans > 0.5 && !(trans == 3.0 && prog <= 0.4);
     if (drawB && cellAt(p, areaB, dimsB, cell, local, cs)) {
-        vec3 c = pixelOf(photoB, dimsB, cell);
+        vec3 c = pixelOf(photoB, dimsB, frameB, cell);
         float idx = rampIndex(c);
         vec3 col = colourB(c, idx, p);
         float lit = lightAt(areaB.xy + (cell + 0.5) * cs, areaB);

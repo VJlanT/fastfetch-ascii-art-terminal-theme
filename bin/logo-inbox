@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""Bring the pictures you send from your phone into this computer.
+
+On the phone: Share -> Drive -> the folder logos-inbox. Here, logo-inbox (run at login
+and every 10 minutes by logo-inbox.timer, while online) moves them out of that Drive
+folder into ~/Downloads/To_name, where they wait to be named, then into
+~/Pictures/logos-in as usual. A notification says how many came in. Pictures that are
+not JPEG or GIF (a PNG screenshot, WebP, HEIC...) are turned into JPEG on the way,
+since the converter reads JPEG and GIF. Nothing is lost while the computer is away:
+the pictures wait in Drive.
+
+Uses rclone, linked once to your Google account:
+    sudo pacman -S rclone
+    rclone config create gdrive drive scope=drive     (a Google sign-in page opens)
+    rclone mkdir gdrive:logos-inbox
+
+  logo-inbox          fetch what is waiting, now
+  logo-inbox name     fetch, then name what waits in To_name and move it to logos-in:
+                      Claude (the claude command) looks at each picture and proposes a
+                      name in the style of yours; you check the list (Enter: all,
+                      r: one by one, n: no). --yes: no questions. --model M: another model.
+  logo-inbox status   where it looks, and what is waiting there
+
+Settings in ~/.config/logo-convert.conf (optional):
+    inbox = gdrive:logos-inbox          # rclone remote:folder
+    inbox_to = ~/Downloads/To_name      # where the pictures go
+"""
+import hashlib
+import importlib.machinery
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(HOME, ".config", "logo-convert.conf")
+STAGE = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "inbox")
+REMOTE = "gdrive:logos-inbox"
+DEST = os.path.join(HOME, "Downloads", "To_name")
+IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
+DONE_DIR = os.path.join(IN_DIR, "done")
+LOGO_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
+BATCH = 12                     # pictures per question to Claude
+SUMS = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "photo-sums.json")
+KEEP = (".jpg", ".jpeg", ".gif")                                # the converter reads these
+TURN = (".png", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff")   # made JPEG
+IMAGES = KEEP + TURN
+
+
+def load_settings():
+    global REMOTE, DEST
+    if not os.path.isfile(CONF):
+        return
+    for line in open(CONF, encoding="utf-8"):
+        line = line.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = (x.strip() for x in line.split("=", 1))
+        if key.lower() == "inbox" and ":" in value:
+            REMOTE = value
+        elif key.lower() == "inbox_to" and value:
+            DEST = os.path.expanduser(value)
+
+
+def ready():
+    """None when rclone and its remote are there, else what is missing."""
+    if not shutil.which("rclone"):
+        return "rclone is not installed (sudo pacman -S rclone)"
+    remote = REMOTE.split(":", 1)[0] + ":"
+    have = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
+    if remote not in have:
+        return f"rclone has no remote {remote} yet (rclone config create {remote[:-1]} drive scope=drive)"
+    return None
+
+
+def free_name(directory, name):
+    stem, ext = os.path.splitext(name)
+    candidate, k = name, 1
+    while os.path.exists(os.path.join(directory, candidate)):
+        candidate = f"{stem}-{k}{ext}"
+        k += 1
+    return candidate
+
+
+def settle(path):
+    """Move one fetched picture to DEST (as JPEG if the converter cannot read it).
+    Returns its new name, and whether it could be read (one that cannot is moved
+    as it is, so it is seen with the others instead of being fetched again)."""
+    name = os.path.basename(path)
+    stem, ext = os.path.splitext(name)
+    if ext.lower() in TURN:
+        out = os.path.join(DEST, free_name(DEST, stem + ".jpg"))
+        r = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-y", "-i", path, "-frames:v", "1", "-q:v", "2", out])
+        if r.returncode == 0 and os.path.exists(out):
+            os.remove(path)
+            return os.path.basename(out), True
+        if os.path.exists(out):
+            os.remove(out)
+        out = os.path.join(DEST, free_name(DEST, name))
+        shutil.move(path, out)
+        return os.path.basename(out), False
+    out = os.path.join(DEST, free_name(DEST, name))
+    shutil.move(path, out)
+    return os.path.basename(out), True
+
+
+# --- duplicates: the same file as a photo you already have ---------------------------
+def md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def known_photos(dirs):
+    """checksum -> path of the photos in these folders. Checksums are remembered (by
+    size and time), so the 400 and more photos of done/ are read once, not every run."""
+    try:
+        with open(SUMS, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    out, fresh = {}, {}
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for f in os.listdir(d):
+            path = os.path.join(d, f)
+            if not f.lower().endswith(IMAGES) or not os.path.isfile(path):
+                continue
+            st = os.stat(path)
+            old = cache.get(path)
+            sum_ = old[2] if old and old[:2] == [st.st_size, st.st_mtime] else md5(path)
+            fresh[path] = [st.st_size, st.st_mtime, sum_]
+            out.setdefault(sum_, path)
+    os.makedirs(os.path.dirname(SUMS), exist_ok=True)
+    with open(SUMS + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(fresh, f)
+    os.replace(SUMS + ".tmp", SUMS)
+    return out
+
+
+def drop_duplicate(path, same):
+    """A picture you already have: to the Trash (never deleted outright)."""
+    name = os.path.splitext(os.path.basename(same))[0]
+    if subprocess.run(["gio", "trash", path], capture_output=True).returncode == 0:
+        print(f"logo-inbox: skipped {os.path.basename(path)}: the same picture as {name} (moved to the Trash)")
+        return True
+    print(f"logo-inbox: {os.path.basename(path)} is the same picture as {name} (left where it is)")
+    return False
+
+
+def notify(names, skipped=0):
+    """A notification for the pictures that came in; its button opens the folder.
+    Started as its own small service, so it outlives this run."""
+    n = len(names)
+    title = f"{n} picture{'s' if n > 1 else ''} from your phone"
+    body = (f"Waiting in {DEST.replace(HOME, '~')} to be named: " + ", ".join(names[:4]) + (" ..." if n > 4 else "")
+            + ". Name them with: logo-inbox name"
+            + (f" ({skipped} you already had: skipped)" if skipped else ""))
+    # Name them: a terminal with logo-inbox name running (you check the names there)
+    script = ('a=$(notify-send -a Logos -i folder-pictures --action=name="Name them" --action=open="Open the folder" '
+              '--wait "$1" "$2"); '
+              'if [ "$a" = name ]; then konsole --hold -e "$HOME/.local/bin/logo-inbox" name; '
+              'elif [ "$a" = open ]; then xdg-open "$3"; fi')
+    cmd = ["sh", "-c", script, "sh", title, body, DEST]
+    if shutil.which("systemd-run"):
+        cmd = ["systemd-run", "--user", "--quiet", "--collect"] + cmd
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def fetch():
+    missing = ready()
+    if missing:
+        print(f"logo-inbox: {missing}")
+        return 0
+    os.makedirs(STAGE, exist_ok=True)
+    os.makedirs(DEST, exist_ok=True)
+    # move, not copy: the Drive folder empties itself. Offline: rclone fails, nothing moved.
+    pattern = "*.{" + ",".join(e[1:] for e in IMAGES) + "}"
+    r = subprocess.run(["rclone", "move", REMOTE, STAGE, "--include", pattern, "--ignore-case",
+                        "--drive-skip-gdocs", "--retries", "3"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        last = (r.stderr.strip().splitlines() or ["no answer"])[-1]
+        print(f"logo-inbox: Drive answered with errors (offline, or too many requests): {last}"
+              " -- what came in is below; the rest stays in Drive for the next run")
+    names, skipped = [], 0
+    staged = sorted(f for f in os.listdir(STAGE) if f.lower().endswith(IMAGES))   # also an earlier run's
+    known = known_photos((DONE_DIR, IN_DIR, DEST)) if staged else {}
+    for f in staged:
+        path = os.path.join(STAGE, f)
+        sum_ = md5(path)
+        if sum_ in known and drop_duplicate(path, known[sum_]):
+            skipped += 1
+            continue
+        got, readable = settle(path)
+        known[sum_] = os.path.join(DEST, got)          # the same twice in one batch: once
+        names.append(got)
+        if not readable:
+            print(f"logo-inbox: could not read {f}: moved as it is, to look at")
+    if names:
+        print(f"logo-inbox: {len(names)} in {DEST}: " + ", ".join(names))
+        notify(names, skipped)
+    return 0
+
+
+# --- naming ----------------------------------------------------------------------
+SCHEMA = {"type": "object", "required": ["names"], "properties": {"names": {"type": "array", "items": {
+    "type": "object", "required": ["file", "name"],
+    "properties": {"file": {"type": "string"}, "name": {"type": "string"}}}}}}
+
+
+def taken():
+    """Names already used: logos, photos converted or waiting."""
+    names = set()
+    for d in (LOGO_DIR, DONE_DIR, IN_DIR):
+        if os.path.isdir(d):
+            names |= {os.path.splitext(f)[0].lower() for f in os.listdir(d)}
+    return names
+
+
+def clean(name):
+    """A logo name: letters and digits, CamelCase as given, at most 40."""
+    words = re.findall(r"[A-Za-z0-9]+", name or "")
+    joined = "".join(w[:1].upper() + w[1:] for w in words)
+    return joined[:40]
+
+
+def unique(name, used):
+    out, k = name, 2
+    while out.lower() in used:
+        out, k = f"{name}{k}", k + 1
+    used.add(out.lower())
+    return out
+
+
+def previews(files, tmp):
+    """A small JPEG of each picture for Claude to look at (a GIF: its middle frame)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    convert = importlib.machinery.SourceFileLoader("logo_convert", os.path.join(here, "logo-convert")).load_module()
+    out = {}
+    for i, f in enumerate(files):
+        src, dst = os.path.join(DEST, f), os.path.join(tmp, f"{i:03d}.jpg")
+        pick = []
+        if convert.is_gif(src):
+            pick = [f"select=eq(n\\,{len(convert.gif_delays(src)) // 2}),"]
+        r = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-y", "-i", src, "-vf",
+                            (pick[0] if pick else "") + "scale='min(768,iw)':-2", "-frames:v", "1", "-q:v", "4", dst])
+        if r.returncode == 0 and os.path.exists(dst):
+            out[dst] = f
+    return out
+
+
+def ask_claude(shown, model):
+    """{preview path: proposed name} from Claude, who only reads the previews."""
+    mine = sorted(os.path.splitext(f)[0] for f in os.listdir(LOGO_DIR)) if os.path.isdir(LOGO_DIR) else []
+    prompt = (
+        "Name each of these pictures for a collection of ASCII-art logos and wallpapers. "
+        "Look at every file below (use the Read tool on each), then give one name per file.\n"
+        "Rules: CamelCase, letters and digits only, 2 to 4 words, at most 30 characters; say who or what "
+        "it is (a character, artist, place or work you recognize: use its usual name) and one detail that "
+        "tells it apart (a colour, a pose, an object, a style), so the name is recognizable later. "
+        "Never one of the names already used.\n"
+        "Names already used, for the style (and to avoid): " + ", ".join(mine[:600]) + "\n\n"
+        "Files:\n" + "\n".join(shown))
+    cmd = ["claude", "-p", prompt, "--tools", "Read", "--allowedTools", "Read", "--json-schema", json.dumps(SCHEMA),
+           "--output-format", "json", "--no-session-persistence", "--strict-mcp-config"]
+    if model:
+        cmd += ["--model", model]
+    r = subprocess.run(cmd, capture_output=True, text=True, cwd=os.path.dirname(shown[0]), timeout=900)
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "no answer")
+    if d.get("is_error"):
+        raise RuntimeError(str(d.get("result"))[:300])
+    names = (d.get("structured_output") or {}).get("names") or []
+    return {os.path.join(os.path.dirname(shown[0]), os.path.basename(n["file"])): n["name"] for n in names}, d.get("total_cost_usd") or 0
+
+
+def review(plan):
+    """The list, then: Enter all / r one by one / n none. Returns the plan to apply."""
+    width = max(len(f) for f, _ in plan)
+    for i, (f, n) in enumerate(plan, 1):
+        print(f"  {i:3}  {f:{width}}  ->  {n}")
+    a = input(f"\nMove them to {IN_DIR.replace(HOME, '~')} with these names?  [Enter] yes   [r] one by one   [n] no  ").strip().lower()
+    if a == "n":
+        return []
+    if a != "r":
+        return plan
+    out = []
+    for f, n in plan:
+        while True:
+            a = input(f"  {f}  ->  {n}   [Enter] ok · a new name · s skip · o open it  ").strip()
+            if a == "o":
+                subprocess.Popen(["xdg-open", os.path.join(DEST, f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                continue
+            if a.lower() == "s":
+                break
+            out.append((f, clean(a) or n) if a else (f, n))
+            break
+    return out
+
+
+def place(f, name):
+    """To_name/f -> logos-in/Name.jpg (or .gif); other formats become JPEG."""
+    src = os.path.join(DEST, f)
+    ext = os.path.splitext(f)[1].lower()
+    if ext in KEEP:
+        dst = os.path.join(IN_DIR, name + (".gif" if ext == ".gif" else ".jpg"))
+        shutil.move(src, dst)
+        return dst
+    dst = os.path.join(IN_DIR, name + ".jpg")
+    r = subprocess.run(["ffmpeg", "-loglevel", "quiet", "-y", "-i", src, "-frames:v", "1", "-q:v", "2", dst])
+    if r.returncode != 0 or not os.path.exists(dst):
+        return None
+    os.remove(src)
+    return dst
+
+
+def name_cmd(args):
+    yes = "--yes" in args
+    model = args[args.index("--model") + 1] if "--model" in args and args.index("--model") + 1 < len(args) else None
+    if not ready():
+        fetch()
+    files = sorted(f for f in os.listdir(DEST) if f.lower().endswith(IMAGES)) if os.path.isdir(DEST) else []
+    if files:                                  # put there by hand, maybe already converted
+        known = known_photos((DONE_DIR, IN_DIR))
+        keep = []
+        for f in files:
+            sum_ = md5(os.path.join(DEST, f))
+            if sum_ in known and drop_duplicate(os.path.join(DEST, f), known[sum_]):
+                continue
+            known.setdefault(sum_, os.path.join(DEST, f))
+            keep.append(f)
+        files = keep
+    if not files:
+        print(f"logo-inbox: nothing to name in {DEST.replace(HOME, '~')}")
+        return 0
+    if not shutil.which("claude"):
+        print("logo-inbox name: needs Claude Code (the claude command) to look at the pictures")
+        return 1
+    print(f"logo-inbox: {len(files)} to name; Claude is looking at them...", flush=True)
+    used, plan, cost = taken(), [], 0.0
+    with tempfile.TemporaryDirectory() as tmp:
+        shown = previews(files, tmp)
+        paths = list(shown)
+        for i in range(0, len(paths), BATCH):
+            part = paths[i:i + BATCH]
+            try:
+                got, c = ask_claude(part, model)
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                print(f"logo-inbox name: Claude could not answer ({e}); these stay in To_name")
+                continue
+            cost += c
+            for p in part:
+                n = clean(got.get(p, ""))
+                if n:
+                    plan.append((shown[p], unique(n, used)))
+            print(f"  {min(i + BATCH, len(paths))}/{len(paths)} looked at", flush=True)
+    missing = [f for f in files if f not in {a for a, _ in plan}]
+    if not plan:
+        print("logo-inbox name: no names came back; nothing moved")
+        return 1
+    if not yes and sys.stdin.isatty():
+        plan = review(plan)
+    os.makedirs(IN_DIR, exist_ok=True)
+    moved = [(f, place(f, n)) for f, n in plan]
+    ok = [p for _, p in moved if p]
+    print(f"logo-inbox: {len(ok)} moved to {IN_DIR.replace(HOME, '~')}" + (f" (about ${cost:.2f} of Claude)" if cost else "")
+          + "; their logos and wallpapers follow, and a notification will show the new ones")
+    left = missing + [f for f, p in moved if not p]
+    if left:
+        print("  still in To_name: " + ", ".join(left))
+    return 0
+
+
+def status():
+    missing = ready()
+    print(f"from : {REMOTE}")
+    print(f"to   : {DEST}  (then named, then ~/Pictures/logos-in)")
+    if missing:
+        print(f"not ready: {missing}")
+        return 1
+    r = subprocess.run(["rclone", "lsf", REMOTE], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"could not reach {REMOTE}: {r.stderr.strip().splitlines()[-1:] or ''}")
+        return 1
+    waiting = [f for f in r.stdout.split("\n") if f.lower().endswith(IMAGES)]
+    print(f"waiting in Drive: {len(waiting)}" + (" (" + ", ".join(waiting[:6]) + (" ...)" if len(waiting) > 6 else ")") if waiting else ""))
+    return 0
+
+
+def main():
+    load_settings()
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if args and args[0] == "status":
+        return status()
+    if args and args[0] == "name":
+        return name_cmd(args[1:])
+    return fetch()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

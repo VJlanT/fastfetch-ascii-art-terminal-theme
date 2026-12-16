@@ -37,6 +37,7 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall random on / off     a new mix of transition, colours and effects at every
                           picture (never the same twice in a row); off: your own
                           settings back. wall random now: a new mix right away
+  wall new NAME...        show these now and next (the new-wallpapers notification does it)
   wall preset             your saved configurations ([x]: comes back at the next pictures)
   wall preset save NAME   save the living wallpaper's settings as they are now
   wall preset use NAME    put a saved configuration on now
@@ -632,9 +633,11 @@ RANDOM_KEYS = ["Transition", "TransitionColour", "ColourMode", "Palette", "Cycle
 # two character effects, at most one light, and now and then the cursor or dust.
 # (name, weight): None is "nothing from this family".
 MIX_TRANSITIONS = [("morph", 31), ("typein", 29), ("fade", 28), ("focus", 12)]
-MIX_MOTION = [(None, 72), ("Drift", 18), ("Breathe", 10)]
-MIX_CHARACTERS = [(None, 40), ("Shimmer", 20), ("Ripple", 20), ("Decay", 20)]
-MIX_LIGHT = [(None, 50), ("Sweep", 15), ("Sunlight", 15), ("Crt", 12), ("ColourSweep", 8)]
+MIX_MOTION = [(None, 62), ("Drift", 28), ("Breathe", 10)]
+MIX_CHARACTERS = [(None, 15), ("Shimmer", 28), ("Ripple", 29), ("Decay", 28)]
+MIX_LIGHT = [(None, 25), ("Sweep", 24), ("Sunlight", 22), ("Crt", 17), ("ColourSweep", 12)]
+MIX_EFFECTS = (3, 4)          # how many effects a mix has (motion, characters, light, cursor, dust)
+MIX_KEYS = ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep", "Cursor", "Dust")
 MIX_COLOURS = [("original", 35), ("palette", 20), ("duo", 18), ("mono", 15), ("boosted", 12)]
 
 
@@ -643,8 +646,8 @@ def pick(options):
 
 
 def random_mix(last=None):
-    """A mix of settings, at least 3 of them different from the last one and never the
-    same transition twice in a row."""
+    """A mix of settings with 3 or 4 effects (MIX_EFFECTS), at least 3 settings different
+    from the last one and never the same transition twice in a row."""
     for _ in range(200):
         mix = {k: False for k in ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep")}
         mix["Transition"] = pick(MIX_TRANSITIONS)
@@ -654,7 +657,7 @@ def random_mix(last=None):
         first = pick(MIX_CHARACTERS)
         if first:
             mix[first] = True
-            if random.random() < 0.15:                                       # now and then two
+            if random.random() < 0.4:                                        # often two
                 mix[pick([o for o in MIX_CHARACTERS if o[0] not in (None, first)])] = True
         light = pick(MIX_LIGHT)
         if light:
@@ -666,9 +669,11 @@ def random_mix(last=None):
             "Cycle": random.random() < 0.4,
             # mostly the picture's own colours (your rule), now and then a preset
             "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
-            "Cursor": random.random() < 0.25,
-            "Dust": random.random() < 0.3,
+            "Cursor": random.random() < 0.35,
+            "Dust": random.random() < 0.45,
         })
+        if not MIX_EFFECTS[0] <= sum(mix[k] for k in MIX_KEYS) <= MIX_EFFECTS[1]:
+            continue
         if not last or (sum(mix[k] != last.get(k) for k in mix) >= 3 and mix["Transition"] != last.get("Transition")):
             return mix
     return mix
@@ -731,7 +736,7 @@ for (const d of desktops()) {{
 def test_files(folder):
     if not os.path.isdir(folder):
         return []
-    return sorted((f for f in os.listdir(folder) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".json"))), key=str.lower)
+    return sorted((f for f in os.listdir(folder) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".json", ".gif"))), key=str.lower)
 
 
 def test_folders():
@@ -755,6 +760,30 @@ SAMPLE_OFF = ["Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "
               "Sunlight", "Pulse", "Lens", "Dust"]
 
 
+TEST_LIVE = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "test-live")
+
+
+def test_live(path):
+    """The living wallpaper's data for a GIF of a test folder, made the way
+    logo-wallpapers makes it (frames included), into a cache: once per GIF."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    data = os.path.join(TEST_LIVE, stem + ".json")
+    if not (os.path.exists(data) and os.path.getmtime(data) >= os.path.getmtime(path)):
+        import importlib.machinery
+        here = os.path.dirname(os.path.realpath(__file__))
+        lw = importlib.machinery.SourceFileLoader("logo_wallpapers", os.path.join(here, "logo-wallpapers")).load_module()
+        lw.load_settings()
+        os.makedirs(TEST_LIVE, exist_ok=True)
+        lw.DONE_DIR, lw.LIVE_DIR, lw.OUT_DIR = os.path.dirname(path), TEST_LIVE, TEST_LIVE
+        print(f"wall test: preparing {os.path.basename(path)} (its frames, once)...", flush=True)
+        used = {}
+        lines = lw.art(stem, None, used)
+        lw.render(lines, os.path.join(TEST_LIVE, stem + ".png"))
+        lw.write_live(stem, None, lines, used)
+    with open(data, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def test_show(st):
     t = st["test"]
     path = os.path.join(t["folder"], t["files"][t["index"]])
@@ -773,6 +802,14 @@ for (const d of desktops()) {{
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
     for (const k in settings) d.writeConfig(k, settings[k]);
     d.writeConfig("Picture", {js(json.dumps(live_data(sample.get("picture", ""))))});
+}}""")
+    elif path.lower().endswith(".gif"):              # an animated GIF: played live
+        picture = test_live(path)
+        plasma(f"""
+for (const d of desktops()) {{
+    if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
+    d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
+    d.writeConfig("Picture", {js(json.dumps(picture))});
 }}""")
     else:
         show_png(path)
@@ -981,6 +1018,15 @@ def main():
             sys.exit("wall: which one? wall set NAME (see: wall list)")
         go(st, find(" ".join(rest)))
         print(st["current"])
+    elif cmd == "new":                     # new wallpapers: shown now and next
+        need_on(st)
+        pics = pictures()
+        names = [n for n in rest if n in pics]
+        if not names:
+            sys.exit("wall new: none of these is a wallpaper (yet)")
+        st["queue"] = names[1:] + [q for q in st["queue"] if q not in names]
+        go(st, names[0])
+        print(f"wall: {names[0]} now" + (f", then {', '.join(names[1:])}" if names[1:] else ""))
     elif cmd == "shell":
         need_on(st)
         try:

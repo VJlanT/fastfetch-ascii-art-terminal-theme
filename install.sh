@@ -136,6 +136,9 @@ if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload
   systemctl --user enable --now logo-convert.path >/dev/null 2>&1
   systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
+  systemctl --user enable --now logo-inbox.timer >/dev/null 2>&1
+  command -v rclone >/dev/null && say "phone inbox: looking in Drive every 10 min (logo-inbox status)" \
+    || say "phone inbox: needs rclone (sudo pacman -S rclone; see logo-inbox --help)"
   systemctl --user enable --now wall.timer >/dev/null 2>&1
   systemctl --user is-active --quiet wall.timer && say "desktop slideshow ready (start it with: wall on)" || say "WARNING: wall.timer did not start"
   if python3 -c 'import cairo' 2>/dev/null; then

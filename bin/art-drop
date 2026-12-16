@@ -59,7 +59,7 @@ def photos_of(name):
     """The photo a logo came from plus its older copies (name-1.jpg ...)."""
     if not os.path.isdir(DONE):
         return []
-    pat = re.compile(re.escape(name) + r"(-\d+)?\.(?i:jpe?g)")
+    pat = re.compile(re.escape(name) + r"(-\d+)?\.(?i:jpe?g|gif)")
     return sorted(os.path.join(DONE, f) for f in os.listdir(DONE) if pat.fullmatch(f))
 
 

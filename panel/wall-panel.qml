@@ -101,7 +101,7 @@ Window {
             if (code !== 0) return;
             try {
                 const s = JSON.parse(out);
-                if (Date.now() - touched < 1500) return;
+                if (Date.now() - touched < 1500 || picking) return;   // the picker's list holds still
                 const before = info.current;
                 info = s;
                 buildRows();
@@ -132,11 +132,13 @@ Window {
     }
 
     property var preview: ({rows: [], name: ""})
+    property string previewWant: ""
     function loadPreview(name) {
         if (!name) return;
+        previewWant = name;
         // as many columns as fit across, at most 28 rows
         run(["preview", name, String(Math.floor((width - 28) / 4.9)), "28"], (out, code) => {
-            if (code !== 0) return;
+            if (code !== 0 || name !== previewWant) return;     // one asked for since: skip
             try { preview = JSON.parse(out); } catch (e) {}
         });
     }
@@ -452,13 +454,23 @@ Window {
         const starts = all.filter(n => n.toLowerCase().startsWith(q));
         return starts.concat(all.filter(n => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q)));
     }
+    property string pickedName: ""
     function openPicker() {
+        pickedName = info.current || "";
         picking = true; query = "";
         const i = (info.pictures || []).indexOf(info.current);
         pickList.currentIndex = Math.max(0, i);
     }
-    function closePicker() { picking = false; loadPreview(info.current); }
-    onMatchesChanged: if (picking) pickList.currentIndex = 0
+    function closePicker() { picking = false; pickClosed = Date.now(); loadPreview(info.current); }
+    function choose(n) {
+        picking = false;
+        pickClosed = Date.now();
+        if (n) act(["set", n]);
+        const i = rows.findIndex(r => r.kind === "pic");        // the cursor on "picture"
+        if (i >= 0) list.currentIndex = i;
+    }
+    onMatchesChanged: if (picking) { const i = matches.indexOf(pickedName); pickList.currentIndex = i >= 0 ? i : 0; }
+    onQueryChanged: pickedName = ""
     Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex]) win.loadPreview(win.matches[pickList.currentIndex]) }
 
     // ---- typing a colour -----------------------------------------------------------
@@ -469,10 +481,14 @@ Window {
         id: keys
         anchors.fill: parent
         focus: true
-        Keys.onPressed: (e) => { e.accepted = win.press(e.key, e.text, e.modifiers); }
+        Keys.onPressed: (e) => { e.accepted = win.press(e.key, e.text, e.modifiers, e.isAutoRepeat); }
     }
 
-    function press(k, t, mods) {
+    // when the picker closed: the Enter (or click) that chose a picture, repeated or
+    // pressed once more, must not fall on the settings underneath and change one
+    property real pickClosed: 0
+    function settling() { return Date.now() - pickClosed < 500; }
+    function press(k, t, mods, repeat) {
             if (ask && ask.mode === "name") {                  // a name for a configuration
                 if (k === Qt.Key_Escape) ask = null;
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
@@ -501,9 +517,7 @@ Window {
             if (picking) {
                 if (k === Qt.Key_Escape) closePicker();
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
-                    const n = matches[pickList.currentIndex];
-                    if (n) act(["set", n]);
-                    picking = false;
+                    if (!repeat) choose(matches[pickList.currentIndex]);
                 } else if (k === Qt.Key_Down || (k === Qt.Key_N && mods & Qt.ControlModifier)) { pickList.incrementCurrentIndex(); pickPreview.restart(); }
                 else if (k === Qt.Key_Up || (k === Qt.Key_P && mods & Qt.ControlModifier)) { pickList.decrementCurrentIndex(); pickPreview.restart(); }
                 else if (k === Qt.Key_Backspace) { query = query.slice(0, -1); pickPreview.restart(); }
@@ -511,6 +525,8 @@ Window {
                 return true;
             }
             const r = rows[list.currentIndex];
+            const toggling = k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space;
+            if (toggling && (repeat || settling())) return true;     // a held or stray Enter: nothing
             if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
             else if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Tab) move(1);
             else if (k === Qt.Key_Up || k === Qt.Key_K || k === Qt.Key_Backtab) move(-1);
@@ -625,7 +641,7 @@ Window {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (m) => {
                         const r = win.rows[index];
-                        if (!r) return;
+                        if (!r || win.settling()) return;           // the click that chose a picture
                         if (r.kind === "head") { list.currentIndex = index; win.activate(r); keys.forceActiveFocus(); return; }
                         if (list.currentIndex === index) {
                             if (m.button === Qt.RightButton) win.step(r, -1);
@@ -650,6 +666,7 @@ Window {
             ListView {
                 id: pickList
                 width: parent.width
+                onCurrentIndexChanged: if (win.picking && win.matches[currentIndex]) win.pickedName = win.matches[currentIndex]
                 height: parent.height - win.lineH
                 clip: true
                 model: win.matches.length
@@ -668,7 +685,7 @@ Window {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            if (pickList.currentIndex === index) { win.act(["set", win.matches[index]]); win.picking = false; }
+                            if (pickList.currentIndex === index) win.choose(win.matches[index]);
                             else { pickList.currentIndex = index; pickPreview.restart(); }
                         }
                     }

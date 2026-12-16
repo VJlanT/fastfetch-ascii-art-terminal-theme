@@ -17,6 +17,7 @@ d = tempfile.mkdtemp()
 w.PICS, w.STATE_DIR = f"{d}/pics", f"{d}/state"
 w.STATE = f"{d}/state/state.json"
 w.SHELL_LOGO = f"{d}/shell-logo"
+w.PRESETS = f"{d}/presets.json"              # never your saved configurations
 os.makedirs(w.PICS)
 names = ["Alpha", "Beta", "Gamma", "SmokinA", "SmokinB"]
 for n in names:
@@ -67,6 +68,14 @@ check(w.load()["current"] == before, "wall prev: goes back to the picture before
 run("next")
 check(w.load()["current"] == after, "wall next after prev: returns to where it was")
 check(run("set", "gam")[1] == "Gamma" and shown[-1] == "Gamma", "wall set: part of the name is enough")
+# wall new: the new wallpapers now and next (the notification's button)
+pics = w.pictures()
+a_, b_ = [p for p in pics if p != w.load()["current"]][:2]
+code, out = run("new", a_, b_, "NotThere")
+check(code == 0 and shown[-1] == a_, "wall new: the first new one on screen now")
+run("next")
+check(shown[-1] == b_, "wall new: the other new ones come next")
+check(run("new", "NotThere")[0] != 0, "wall new: refused when none is a wallpaper")
 code, out = run("set", "smokin")
 check(code != 0 and "SmokinA" in out and "SmokinB" in out, "wall set: an ambiguous name lists the matches")
 check(run("set", "zzz")[0] != 0, "wall set: unknown name is refused")
@@ -196,8 +205,9 @@ for _ in range(2000):
     ok &= moving <= 1 and not (moving and m["Transition"] == "focus")
     ok &= m["Shimmer"] + m["Ripple"] + m["Decay"] <= 2 and m["Sweep"] + m["Sunlight"] + m["Crt"] + m["ColourSweep"] <= 1
     ok &= last is None or m["Transition"] != last["Transition"]
+    ok &= 3 <= sum(m[k] for k in w.MIX_KEYS) <= 4
     last = m
-check(ok, "wall random: by family (one motion at most, none after focus; one light; two character effects), no transition twice")
+check(ok, "wall random: 3 or 4 effects, by family (one motion at most, none after focus; one light; two character effects), no transition twice")
 before = w.load()["random"]["last"]
 code, out = run("random", "now")
 check(code == 0 and w.load()["random"]["last"] != before, "wall random now: a new mix without changing the picture")
