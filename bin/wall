@@ -548,6 +548,15 @@ def preset_text(settings):
     return f"{settings.get('Transition', 'morph')} · {colours}" + (" · " + ", ".join(on) if on else "")
 
 
+# a configuration that is not a saved one: a random mix of everything, or the mix kept as it was
+SPECIAL = {"random": "random mix", "kept": "kept mix"}
+
+
+def preset_label(name):
+    """The name a configuration shows: its own, or random mix / kept mix."""
+    return SPECIAL.get(name, name) if name else None
+
+
 VEIL_WAIT = 0.45                          # s: the wallpaper is dark by then
 
 
@@ -563,7 +572,7 @@ for (const d of desktops()) {{
     apply_settings(settings)
 
 
-def preset_on(st, d, name, settings):
+def preset_on(st, d, name, settings, fade=True):
     """Check a configuration: on now, and kept at the next pictures. The settings it
     replaces are kept aside (only the first time: switching from one checked to another
     still goes back to what you had before any)."""
@@ -572,7 +581,8 @@ def preset_on(st, d, name, settings):
         d["before"] = {k: vals[k] for k in set(preset_keys()) | set(RANDOM_KEYS) if k in vals}
     d["on"] = {"name": name, "settings": settings}
     presets_save(d)
-    apply_veiled(settings)
+    if fade:
+        apply_veiled(settings)
 
 
 def preset_off(d, veiled=True):
@@ -594,8 +604,8 @@ def preset_cmd(st, rest):
             print("liv config: none saved yet (liv config save NAME)")
         for p in d["presets"]:
             print(f"  [{'x' if p['name'] == on else ' '}] {p['name']:20} {preset_text(p['settings'])}")
-        if on == "random":
-            print(f"  [x] {'(random mix)':20} {preset_text(d['on']['settings'])}")
+        if on in SPECIAL:
+            print(f"  [x] {'(' + SPECIAL[on] + ')':20} {preset_text(d['on']['settings'])}")
         print("  [x]: on now and kept (liv config on NAME / liv config off, liv config random [all])")
     elif sub == "save":
         if not name:
@@ -614,12 +624,18 @@ def preset_cmd(st, rest):
         if not on:
             sys.exit("liv config: none is checked")
         preset_off(d)
-        print(f"liv config: {on} off, your settings from before are back")
+        print(f"liv config: {preset_label(on)} off, your settings from before are back"
+              + (" (and a new mix at each picture)" if st.get("random") else ""))
+    elif sub == "keep":                          # the look on now, kept for every picture
+        vals = fx_read()
+        settings = {k: vals[k] for k in preset_keys() if k in vals}
+        preset_on(st, d, "kept", settings, fade=False)
+        print("liv config: kept mix, the mix on now for every picture  (" + preset_text(settings) + ")")
     elif sub == "random":                        # a random saved one, or (all) anything
         if rest[1:2] == ["all"]:
             mix = random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)])
             preset_on(st, d, "random", mix)
-            print("liv config: a random mix of everything  (" + preset_text(mix) + ")")
+            print("liv config: random mix, drawn once for every picture  (" + preset_text(mix) + ")")
         else:
             pool = [p for p in d["presets"] if p["name"] != on] or d["presets"]
             if not pool:
@@ -893,6 +909,8 @@ def random_cmd(st, rest):
     elif sub == "status":
         mood = f" ({mood_now(st)})" if r and st["calm"] else ""
         print("liv mix: " + (("on" + mood + ", now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
+        if r and presets_load()["on"]:
+            print("   paused: a configuration is kept (liv config off, or liv mix: a new mix now)")
     else:
         sys.exit("liv mix: on | now | off | calm on|off")
 
@@ -1411,7 +1429,8 @@ def main():
                         if st["on"] and not st["paused"] and not st["test"] else None),
             "presets": [{"name": p["name"], "on": p["name"] == (pd["on"] or {}).get("name"), "text": preset_text(p["settings"])}
                         for p in pd["presets"]],
-            "preset_random": preset_text(pd["on"]["settings"]) if (pd["on"] or {}).get("name") == "random" else None,
+            "preset_random": preset_text(pd["on"]["settings"]) if (pd["on"] or {}).get("name") in SPECIAL else None,
+            "preset_on": preset_label((pd["on"] or {}).get("name")),
             "order": st["order"], "current": st["current"], "pal": pal or [],
             "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
             "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),

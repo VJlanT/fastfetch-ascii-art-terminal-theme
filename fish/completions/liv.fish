@@ -39,9 +39,9 @@ complete -c liv -n '__fish_seen_subcommand_from windows; and not __fish_seen_sub
 complete -c liv -n '__fish_seen_subcommand_from slideshow; and not __fish_seen_subcommand_from on off pause resume every order' -a 'on off pause resume every order'
 complete -c liv -n '__fish_seen_subcommand_from every' -a '1m 5m 10m 30m 1h 6h 1d'
 complete -c liv -n '__fish_seen_subcommand_from order' -a 'random name'
-complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from save on off random delete use' -a 'save on off random delete'
+complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from save on off random delete use keep' -a 'save on off keep random delete'
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from on delete use' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
-complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from random' -a all -d 'a random mix of everything'
+complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from random' -a all -d 'a random mix, kept for every picture'
 complete -c liv -n '__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set folder' -a 'on off next prev'
 complete -c liv -n '__fish_seen_subcommand_from logo; and not __fish_seen_subcommand_from next prev name compare palette' -a 'next prev name compare palette'
 complete -c liv -n '__fish_seen_subcommand_from compare palette' -a "$logos"

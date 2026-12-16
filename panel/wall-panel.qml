@@ -112,9 +112,15 @@ Window {
     function act(args, after) {
         lastCmd = livOf(args);
         message = ""; lastError = null; errorOpen = false;
+        const was = info.preset_on;           // a configuration: the bottom names it, not only the command
         run(args, (out, code) => {
             if (code === 0 && out) say(out.split("\n").pop(), false);
-            refresh();
+            if (code === 0 && args[0] === "preset" && args[1] !== "check")
+                refresh(s => {
+                    const name = args[1] === "uncheck" ? was : s.preset_on;
+                    if (name) lastCmd = livOf(args) + " · " + name;
+                });
+            else refresh();
             if (after) after();
         });
     }
@@ -122,11 +128,12 @@ Window {
     // ---- state -----------------------------------------------------------------------
     property var info: ({})
     property real touched: 0           // last change by hand: a refresh does not undo it meanwhile
-    function refresh() {
+    function refresh(done) {                  // done(state): when the new state is read
         run(["json"], (out, code) => {
             if (code !== 0) return;
             try {
                 const s = JSON.parse(out);
+                if (done) done(s);
                 if (Date.now() - touched < 1500 || picking) return;   // the picker's list holds still
                 const before = info.current;
                 info = s;
@@ -277,11 +284,11 @@ Window {
         const s = info, t = s.test || {}, v = fxItems(), val = k => v[k] ? v[k].value : undefined;
         switch (id) {
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
-        case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? " · random mix" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "") : "");
+        case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? (kept() ? " · mix paused" : " · mix each picture" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "")) : "");
         case "help": return commands.length + " commands, to copy";
         case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "windows, inbox, compare, remove, undo";
         case "configurations": {
-            const ps = s.presets || [], on = s.preset_random ? "random mix" : (ps.find(p => p.on) || {}).name;
+            const ps = s.presets || [], on = s.preset_on;
             return (ps.length ? ps.length + " saved" : "none saved") + (on ? " · on: " + on : "");
         }
         case "transitions": return val("Transition") + (val("TransitionColour") ? " · colour" : "") + " · " + Number(val("Speed")).toFixed(1) + "x";
@@ -329,9 +336,9 @@ Window {
                 r.push({kind: "wall", key: "every", label: "every", type: "choice", choices: everyChoices, value: human(s.every)});
                 r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
-                if (s.live) r.push({kind: "wall", key: "random", label: "random mix", type: "bool", value: !!s.random});
+                if (s.live) r.push({kind: "wall", key: "random", label: "mix each picture", type: "bool", value: !!s.random});
                 if (s.live && s.random) r.push({kind: "wall", key: "calm", label: "  calmer at night", type: "bool", value: s.calm !== false, mood: s.mood});
-                r.push({kind: "act", key: "shell", label: "terminal's logo", text: "show it here"});
+                r.push({kind: "act", key: "shell", label: "terminal's logo", text: "the last one opened, on the desktop"});
             }
         }
         if (head(r, "actions", "actions")) {
@@ -350,10 +357,10 @@ Window {
             for (const p of s.presets || [])
                 r.push({kind: "preset", key: "preset:" + p.name, label: fit(p.name, 18), name: p.name, on: !!p.on, text: p.text});
             if (s.preset_random)                       // a random mix of everything, checked now
-                r.push({kind: "preset", key: "preset:random", label: "random mix", name: "random", random: true, on: true, text: s.preset_random});
+                r.push({kind: "preset", key: "preset:random", label: s.preset_on, name: s.preset_on, random: true, on: true, text: s.preset_random});
             if ((s.presets || []).length > 1)
-                r.push({kind: "act", key: "presetrandom", label: "random saved", text: "one of these, by chance"});
-            r.push({kind: "act", key: "presetall", label: "random new", text: "a mix of everything"});
+                r.push({kind: "act", key: "presetrandom", label: "keep one of these", text: "by chance, for every picture"});
+            r.push({kind: "act", key: "presetkeep", label: "keep this mix", text: "the one on now, for every picture"});
             r.push({kind: "act", key: "presetsave", label: "save as", text: "the settings on now…"});
         }
         // the living wallpaper: only in live mode, by family; fine settings only when
@@ -479,7 +486,8 @@ Window {
         const v = r.value;
         switch (r.type) {
         case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim)
-                          + (r.key === "calm" && v && r.mood ? span("  now: " + r.mood, grey) : "");
+                          + (r.key === "calm" && v && r.mood ? span("  now: " + r.mood, grey) : "")
+                          + (r.key === "random" && v && kept() ? span("  paused: a configuration is kept", grey) : "");
         case "choice": {
             let t = sel ? span("‹ ", accent) + span(v, white) + span(" ›", accent) : span(v, white);
             if (r.key === "CycleSource") t += span("  ", dim) + cyclePal(v).map(swatch).join(span(" ", dim)) + (v === "tour" ? span("all of them", dim) : "");
@@ -593,7 +601,7 @@ Window {
         if (r.kind === "test") { step(r, 1); return; }
         if (r.kind === "preset") { togglePreset(r); return; }
         if (r.key === "presetrandom") { act(["preset", "random"]); return; }
-        if (r.key === "presetall") { act(["preset", "random", "all"]); return; }
+        if (r.key === "presetkeep") { act(["preset", "keep"]); return; }
         if (r.kind === "cmd") {
             const t = r.liv ? "liv " + r.liv : r.cmd.replace(/ \[.*$/, "").replace(/\|.*$/, "");
             copy(t);
@@ -604,15 +612,17 @@ Window {
         if (r.key === "presetsave") { ask = {row: r, text: "", mode: "name"}; return; }
         if (r.key === "paused" || r.key === "testinfo") return;
         if (r.key === "start") { act(["on"]); return; }
-        if (r.key === "shell") { act(["shell"]); return; }
         if (r.key === "nextin") { act(["next"]); return; }
         if (r.key === "inbox" || r.key === "compare" || r.key === "browse" || r.key === "undo") { act([r.key]); return; }
         if (r.key === "hidewin" || r.key === "showwin") { act(["windows", r.key === "hidewin" ? "hide" : "show"]); return; }
+        if (r.key === "shell") { act(["shell"]); return; }
         if (r.key === "drop") { askDrop(); return; }
         if (r.type === "bool" || r.type === "choice") { step(r, 1); return; }
         if (r.type === "color") { ask = {row: r, text: r.value.replace("#", "")}; return; }
     }
     // check: on now (the wallpaper fades to it), the others unchecked; uncheck: your settings back
+    // a checked configuration keeps its look at every picture: the per-picture mix waits
+    function kept() { return !!(info.preset_random || (info.presets || []).some(p => p.on)); }
     function togglePreset(r) {
         const on = !r.on;
         for (const x of rows) if (x.kind === "preset") x.on = false;

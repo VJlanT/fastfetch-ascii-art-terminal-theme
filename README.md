@@ -8,7 +8,8 @@ phone, and it becomes:
 
 - **a living wallpaper**: the picture redrawn as coloured characters, live, with
   transitions and effects (breathing, drift, ripples, sunlight with the hours, dust,
-  music pulse...), a random mix that calms down at night, and GIFs that play as ASCII;
+  music pulse...), a new random mix at each picture (calmer at night) or one you keep,
+  and GIFs that play as ASCII;
 - **a sidebar** (`Meta+Shift+W`) to control it all with a few keys, with a real terminal
   at its bottom;
 - **`liv`**: the same from the terminal, in a letter or two;
@@ -53,7 +54,8 @@ a desktop wallpaper. Then:
 | `Meta+Shift+W` | open / close the sidebar: the picture, the slideshow, every effect, saved configurations, a terminal |
 | `Meta+Ctrl+W` | back into the open sidebar from another window |
 | `liv n` / `liv p` | next / previous wallpaper |
-| `liv r` | a new random mix of effects |
+| `liv r` | a new random mix of effects (one at each picture while `liv mix on`) |
+| `liv config keep` | keep the mix on now for every picture (`liv config off`: a new one each time again) |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
 | `liv inbox` | name the pictures sent from your phone |
 | `liv browse` | look through the wallpapers (`--logos`: the terminal logos) |

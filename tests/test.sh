@@ -341,9 +341,9 @@ for p in wall art-drop logo-undo logo-restore logo-compare logo-palette logo-inb
 done
 got=$(cd "$L" && for c in "" "n" "p" "r" "mix on" "mix calm off" "hw" "sw" "status" "show Gho" "show" "list" "browse" \
   "slideshow pause" "slideshow every 10m" "slideshow order random" "live on" "set speed 2" "config" "config on Calm" "config off" \
-  "config random all" "test next" "remove" "remove X --desktop" "remove --terminal" "undo" "restore X" "logo palette X" \
+  "config random all" "config keep" "test next" "remove" "remove X --desktop" "remove --terminal" "undo" "restore X" "logo palette X" \
   "logo compare X" "inbox" "inbox status" "sidebar go"; do ./liv $c 2>&1; done | tr '\n' '|')
-want="wall panel|wall next|wall prev|wall random now|wall random on|wall random calm off|wall windows hide|wall windows show|wall status|wall set Gho|wall shell|wall list|wall browse|wall pause|wall every 10m|wall order random|wall live on|wall fx speed 2|wall preset list|wall preset check Calm|wall preset uncheck|wall preset random all|wall test next|art-drop both Cur|art-drop desk X|art-drop shell|logo-undo |logo-restore X|logo-palette X|logo-compare X|logo-inbox name|logo-inbox status|wall panel go|"
+want="wall panel|wall next|wall prev|wall random now|wall random on|wall random calm off|wall windows hide|wall windows show|wall status|wall set Gho|wall shell|wall list|wall browse|wall pause|wall every 10m|wall order random|wall live on|wall fx speed 2|wall preset list|wall preset check Calm|wall preset uncheck|wall preset random all|wall preset keep|wall test next|art-drop both Cur|art-drop desk X|art-drop shell|logo-undo |logo-restore X|logo-palette X|logo-compare X|logo-inbox name|logo-inbox status|wall panel go|"
 [ "$got" = "$want" ] && ok "liv: every command (and n p r hw sw) runs the right program" || bad "liv commands" "got: $got"
 "$L/liv" nope >/dev/null 2>&1 && bad "liv" "an unknown command is accepted" || ok "liv: an unknown command is refused"
 missing=$(for w in $("$L/liv" help | awk '/^  liv /{split(substr($0, 3, 21), u, " "); if (u[2] != "") print u[2]}' | sort -u); do "$L/liv" help "$w" >/dev/null 2>&1 || echo "$w"; done)

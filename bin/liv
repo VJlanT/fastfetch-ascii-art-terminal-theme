@@ -56,9 +56,12 @@ COMMANDS = [
     ("effects", "liv config", "", "saved configurations",
      "liv config                 the saved ones ([x]: on now)\n"
      "liv config save NAME       the settings as they are now\n"
-     "liv config on NAME         put it on (kept at the next pictures)\n"
+     "liv config on NAME         put it on, kept for every picture\n"
+     "                           (the mix at each picture waits meanwhile)\n"
      "liv config off             your settings from before are back\n"
-     "liv config random [all]    a random saved one (all: a random mix of everything)\n"
+     "liv config keep            keep the mix on now for every picture\n"
+     "liv config random [all]    keep a saved one picked by chance\n"
+     "                           (all: a random mix, kept for every picture)\n"
      "liv config delete NAME"),
     ("effects", "liv test", "", "try, then go back",
      "liv test on [FOLDER]   test mode: the desktop shows the pictures of FOLDER\n"

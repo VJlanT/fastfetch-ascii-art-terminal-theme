@@ -46,7 +46,8 @@ Five shortcuts for every day: `n` `p` `r` `hw` `sw`.
 | `liv config` | the saved configurations (`[x]`: on now) |
 | `liv config save NAME` | save the settings as they are now |
 | `liv config on NAME` / `off` | put one on (kept at the next pictures) / your settings from before back |
-| `liv config random` | a random saved one (`random all`: a random mix of everything) |
+| `liv config keep` | keep the mix on now for every picture |
+| `liv config random` | keep a saved one picked by chance (`random all`: a random mix, kept for every picture) |
 | `liv config delete NAME` | |
 | `liv test on [FOLDER]` | test mode: the desktop shows the pictures of FOLDER; `next`, `prev`, `off` |
 

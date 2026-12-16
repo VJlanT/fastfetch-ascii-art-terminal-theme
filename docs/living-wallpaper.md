@@ -69,7 +69,8 @@ stay).
 
 ## Random mix
 
-`liv mix on` (or *random mix* in the sidebar) gives every new picture its own mix.
+`liv mix on` (or *mix each picture* in the sidebar) gives every new picture its own mix.
+While a configuration is checked (below) it waits: the sidebar says *paused*.
 It picks by family, with 3 or 4 effects every time (`MIX_EFFECTS`), and breathing stays
 rare:
 
@@ -112,22 +113,26 @@ liv config save "Calm night"   # the living wallpaper's look as it is now
 liv config                     # the list: [x] on the one that is on now
 liv config on calm          # [x]: on now, and kept (part of the name is enough)
 liv config off             # [ ]: your settings from before are back
-liv config random              # check a random one of the saved ones
-liv config random all          # or a random mix of everything there is
+liv config random              # keep a saved one, picked by chance
+liv config keep                # keep the mix on now for every picture
+liv config random all          # or a random mix, kept for every picture
 liv config delete calm
 ```
 
 A configuration is the look: transitions, effects and colours, not the frames per
 second. Checking one puts it on with a transition (the wallpaper fades down, changes,
-and comes back), and it stays at the next pictures: while one is checked, the random
-mix leaves your settings alone. One is checked at a time; checking another switches to
-it, and unchecking always goes back to the settings you had before the first. A random
-mix of everything shows in the list as `(random mix)` and unchecks the same way.
+and comes back), and it stays at the next pictures: while one is checked, the mix at
+each picture is paused. One is checked at a time; checking another switches to
+it, and unchecking always goes back to the settings you had before the first. A mix kept this
+way has no saved name: it shows as `(kept mix)` (`liv config keep`, the mix on now)
+or `(random mix)` (`liv config random all`), and unchecks the same way: then every
+picture gets its own mix again. The sidebar's bottom line names the configuration
+each command put on or took off.
 `liv config use NAME` puts one on without keeping your settings aside.
 
 In the sidebar it is the **configurations** section: `Enter` (or `Space`, `h`, `l`)
-checks or unchecks one, *a random one of these* and *a random mix of everything* do
-the same as `random`, `x` deletes one (after `y`), and *save the current one as…* asks
+checks or unchecks one, *keep one of these* and *keep this mix* do
+the same as `random` and `keep`, `x` deletes one (after `y`), and *save the current one as…* asks
 for a name. They are kept in `~/.config/logo-wall-presets.json`.
 
 ## Test mode
