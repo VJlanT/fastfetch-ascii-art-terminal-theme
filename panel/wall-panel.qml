@@ -336,8 +336,8 @@ Window {
         }
         if (head(r, "actions", "actions")) {
             const n = s.inbox || 0;
-            r.push({kind: "act", key: "hidewin", label: "windows", text: "hide them all"});
-            r.push({kind: "act", key: "showwin", label: "", text: "show them all again"});
+            r.push({kind: "act", key: "hidewin", label: "hide windows", text: "only the picture stays"});
+            r.push({kind: "act", key: "showwin", label: "show windows", text: "all of them again"});
             r.push({kind: "act", key: "inbox", label: "phone inbox", note: n ? n + " to name" : "", text: n ? "name them" : "fetch and name"});
             if (s.current) {
                 r.push({kind: "act", key: "compare", label: "compare", text: "logo and wallpaper"});
@@ -352,9 +352,9 @@ Window {
             if (s.preset_random)                       // a random mix of everything, checked now
                 r.push({kind: "preset", key: "preset:random", label: "random mix", name: "random", random: true, on: true, text: s.preset_random});
             if ((s.presets || []).length > 1)
-                r.push({kind: "act", key: "presetrandom", label: "", text: "a random one of these"});
-            r.push({kind: "act", key: "presetall", label: "", text: "a random mix of everything"});
-            r.push({kind: "act", key: "presetsave", label: "", text: "save the current one as…"});
+                r.push({kind: "act", key: "presetrandom", label: "random saved", text: "one of these, by chance"});
+            r.push({kind: "act", key: "presetall", label: "random new", text: "a mix of everything"});
+            r.push({kind: "act", key: "presetsave", label: "save as", text: "the settings on now…"});
         }
         // the living wallpaper: only in live mode, by family; fine settings only when
         // their effect is on, your colours only when cycling through them
@@ -366,16 +366,21 @@ Window {
             gs.find(g => g.id === "extras").keys.push(...rest);
             for (const g of gs) {
                 if (!head(r, g.id, g.title)) continue;
-                if (g.id === "performance") r.push({kind: "sub", text: "wallpaper"});
+                if (g.id === "performance") {           // two parents, their settings hanging from them
+                    const fps = Number(items.Fps ? items.Fps.value : 30), pause = items.PauseCovered && items.PauseCovered.value;
+                    r.push({kind: "group", label: "wallpaper", text: fps + " fps" + (pause ? " · pauses when covered" : "")});
+                }
                 let parent = null;
                 for (const k of g.keys) {
                     const it = items[k];
                     if (!it.label.startsWith("  ")) parent = it;
                     else if (parent && parent.type === "bool" && !parent.value) continue;
                     if (/^Custom/.test(k) && (items.CycleSource || {}).value !== "custom") continue;
-                    r.push(Object.assign({kind: "fx"}, it));
+                    r.push(g.id === "performance"         // shorter names, as branches of "wallpaper"
+                        ? Object.assign({kind: "fx"}, it, {label: "  " + ({Fps: "frames/second", PauseCovered: "stop if covered", BatteryFps: "battery fps"}[k] || it.label.trim())})
+                        : Object.assign({kind: "fx"}, it));
                 }
-                if (g.id === "performance") r.push({kind: "sub", text: ""}, ...sidebarRows());
+                if (g.id === "performance") r.push(...sidebarRows());
             }
         } else if (!s.live) {
             r.push({kind: "head", id: "", text: "effects", note: "drawn: live, in picture"});
@@ -388,7 +393,7 @@ Window {
             if (folders.length > 1)
                 r.push({kind: "wall", key: "testfolder", label: "folder", type: "choice", choices: folders, value: base(t.folder),
                         paths: t.folders});
-            r.push({kind: "act", key: "testinfo", label: "", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
+            r.push({kind: "act", key: "testinfo", label: "pictures", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
         }
         // every command of living-ascii, by group (⏎ copies one)
         if (commands.length && head(r, "help", "help")) {
@@ -498,6 +503,8 @@ Window {
             return cursor + span("▸ ", sel ? accent : dim) + span(pad(r.text, 18), sel ? white : grey) + span(fit(summary(r.id), cols - 22), dim);
         }
         const guide = r.inside ? span("│ ", accent) : span("  ", dim);
+        if (r.kind === "group")                        // a parent: its settings hang from it
+            return span(" ", dim) + guide + span(pad(r.label, 17), white) + "&nbsp;" + span(r.text, grey);
         if (r.kind === "end")                          // where an open section stops
             return span(" └" + "─".repeat(Math.max(0, cols - 2)), accent);
         if (r.kind === "sub")                          // a group of commands: a thin heading
@@ -523,7 +530,7 @@ Window {
         if (r.kind === "pic") { act([d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "test") { act(["test", d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "preset") { togglePreset(r); return; }
-        if (r.kind === "act" || r.kind === "cmd" || r.kind === "sub" || r.kind === "end") return;
+        if (r.kind === "act" || r.kind === "cmd" || r.kind === "sub" || r.kind === "end" || r.kind === "group") return;
         let v = r.value;
         if (r.type === "bool") v = !v;
         else if (r.type === "choice") {
@@ -541,8 +548,8 @@ Window {
     }
     // performance: the sidebar stays in the background when closed (opens at once)
     function sidebarRows() {
-        return [{kind: "sub", text: "sidebar"},
-                {kind: "pref", key: "background", label: "run in background", type: "bool", value: prefs.background}];
+        return [{kind: "group", label: "sidebar", text: prefs.background ? "stays in background" : "quits when closed"},
+                {kind: "pref", key: "background", label: "  in background", type: "bool", value: prefs.background}];
     }
     function set(r, v) {
         if (r.kind === "pref") {
@@ -593,7 +600,7 @@ Window {
             lastCmd = t; say("copied: paste it in a terminal (ctrl+shift+v)", false);
             return;
         }
-        if (r.kind === "sub" || r.kind === "end") return;
+        if (r.kind === "sub" || r.kind === "end" || r.kind === "group") return;
         if (r.key === "presetsave") { ask = {row: r, text: "", mode: "name"}; return; }
         if (r.key === "paused" || r.key === "testinfo") return;
         if (r.key === "start") { act(["on"]); return; }
@@ -628,7 +635,7 @@ Window {
         for (;;) {
             i += d;
             if (i < 0 || i >= rows.length) return;
-            if ((rows[i].kind !== "head" || rows[i].id) && rows[i].kind !== "sub" && rows[i].kind !== "end") break;
+            if ((rows[i].kind !== "head" || rows[i].id) && rows[i].kind !== "sub" && rows[i].kind !== "end" && rows[i].kind !== "group") break;
         }
         list.currentIndex = i;
     }
