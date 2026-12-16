@@ -362,6 +362,12 @@ check(any('"Transition"' in x and '"morph"' in x and '"Drift"' in x for x in scr
 check(w.load()["test_folder"] == sdir and w.test_folder(w.load()) == sdir, "wall test: the folder used last is the one next time")
 os.remove(f"{sdir}/01 drift - Gamma.json"); os.remove(f"{sdir}/02 still.png")
 check(w.test_folder(w.load()) != sdir, "wall test: an emptied folder is not used any more")
+# the sidebar's inbox line: how many phone pictures wait to be named
+w.INBOX = f"{d}/to-name"; os.makedirs(w.INBOX)
+for f in ("a.jpg", "b.GIF", "c.webp", "notes.txt"): open(f"{w.INBOX}/{f}", "w").close()
+check(w.inbox_waiting() == 3, "wall json: counts the pictures waiting in To_name (not other files)")
+w.INBOX = f"{d}/nowhere"
+check(w.inbox_waiting() == 0, "wall json: no To_name folder, nothing waiting")
 run("off")
 shutil.rmtree(d)
 sys.exit(1 if fails else 0)

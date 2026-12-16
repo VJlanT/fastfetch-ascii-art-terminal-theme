@@ -10,7 +10,9 @@ phone, and it becomes:
   transitions and effects (breathing, drift, ripples, sunlight with the hours, dust,
   music pulse...), a random mix that calms down at night, and GIFs that play as ASCII;
 - **a sidebar** (`Meta+Shift+W`) to control it all with a few keys: the picture, the
-  slideshow, every effect and colour, saved configurations, tests;
+  slideshow, every effect and colour, saved configurations, tests, and the phone inbox;
+- **`liv`**: the same from the terminal, in a letter or two (`liv n` next picture, `liv r`
+  a new mix, `liv i` name the phone pictures, `liv ?` all of them);
 - **a terminal logo**: an 80-column ASCII art logo shown by fastfetch in every new fish
   terminal, with the Starship prompt, `ls` (eza), `grep` and `git` in its colours.
 
@@ -45,14 +47,41 @@ Open a new terminal after installing.
 
 One photo gives two things: an 80-column **logo** in the terminal, and a finer
 **wallpaper** for the desktop (150 to 300 columns, see [Wallpaper formats](#wallpaper-formats)). Terminal commands start with `logo-`, desktop commands
-with `wall`, so the two never get mixed up. Tab completes commands and names.
+with `wall`, so the two never get mixed up; [`liv`](#liv-everything-in-a-letter-or-two)
+does both in a letter or two. Tab completes commands and names.
 
 **For the desktop, you don't need to type anything.** Open the [sidebar](#sidebar) with
 `wall panel` (or the key you give it, `Meta+Shift+W` for instance) and everything is
 there: the picture, the slideshow, the living wallpaper's effects and colours, the
 random mix, saved configurations, tests. Each change it makes is shown at its bottom as
-the `wall` command it ran, so the commands below are only for those who like to type,
-or for scripts.
+the short `liv` command that does the same, so the commands below are only for those
+who like to type, or for scripts.
+
+### `liv`: everything in a letter or two
+
+`liv` (a fish command) is the short way to type all of it: the desktop, the terminal
+logos and the phone inbox. `liv` alone opens or closes the sidebar, `liv ?` lists the
+letters, and Tab shows them with what they do. The long commands below still work.
+
+| | Desktop | | Terminal logos |
+|---|---|---|---|
+| `liv n` / `liv p` | next / previous wallpaper | `liv l` | name of the logo here |
+| `liv s NAME` | show this one | `liv ln` / `liv lp` | next / previous logo |
+| `liv sh` | the terminal's logo on the desktop | `liv b` | browse the logos (`b -s 2h`, `b -l 5`) |
+| `liv w` / `liv st` | name on screen / what is on, and when it changes | `liv bw` | browse the wallpapers |
+| `liv e 10m` | change every 10 minutes | `liv c [NAME]` | logo and wallpaper side by side |
+| `liv z` / `liv g` | stay on this one / go again | **Removing** | |
+| `liv o r` / `liv o n` | random order / by name | `liv d [NAME]` | remove a wallpaper (logo stays) |
+| `liv on` / `liv off` | slideshow on / off | `liv ld [NAME]` | remove a terminal logo (wallpaper stays) |
+| `liv lv on` / `off` | living wallpaper / still pictures | `liv dd [NAME]` | remove both |
+| **Effects** | | `liv u` | undo the last removal |
+| `liv r` | a new random mix now (`r on`, `r off`, `r calm on`) | `liv rs [NAME]` | bring one back from the Trash |
+| `liv f [NAME [VALUE]]` | living wallpaper settings | **Phone** | |
+| `liv pr` | saved configurations: `pr s`/`u`/`c`/`x`/`d NAME` = save / use / check / uncheck / delete | `liv i` / `liv is` | name what came from the phone / what waits in Drive |
+| `liv t` | test mode (`t on FOLDER`, `t n`, `t p`, `t off`) | | |
+
+`liv -b` works like `liv b`. A word `liv` does not know goes to `wall` as it is
+(`liv preset save Calm` = `wall preset save Calm`).
 
 ### Adding photos
 
@@ -155,6 +184,7 @@ then changes picture by itself.
 | Saved configurations (see below) | `wall preset` / `wall preset save NAME` / `wall preset use NAME` / `wall preset check NAME` |
 | Test pictures on the desktop, then back (see below) | `wall test on [FOLDER]` / `wall test next` / `wall test off` |
 | The sidebar (see below) | `wall panel` (open / close) / `wall panel key Meta+Shift+W` (its shortcut) |
+| The sidebar's actions, typed | `wall inbox` (name the phone pictures) / `wall compare [NAME]` / `wall undo` |
 | All the commands | `wall help` |
 
 The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
@@ -173,7 +203,7 @@ back to the still pictures.
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
 | Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · the effects below, each `on`/`off` with its own settings · `night-dim` on/off |
-| Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour, custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
+| Colours | `colour-mode` original, palette, mono, duo, white, boosted · `palette` main (the most used colours) or spread (the 3 farthest apart) · `colour-by-hour` on/off · `cycle` on/off, `cycle-source` picture, synthwave, sunset, ocean, forest, fire, ice, neon, gold, tour (every palette in turn, gliding from one to the next), custom, `cycle-period`, `custom1`-`custom3` #rrggbb · `colour-sweep` on/off |
 | Smoothness | `fps` 5-60 (only while something moves; a still picture costs nothing) · `pause-covered` on/off (stops while a maximized or fullscreen window hides the desktop; on at first) · `battery-fps` 0-60 (at most this many on battery, 10 at first; 0: as on mains) |
 
 ```sh
@@ -239,15 +269,19 @@ The shortcut is a normal KDE one: it is listed as **Wall panel** in System Setti
 another shortcut already uses.
 
 It shows the picture on screen, small and in its colours, with its 3 colours, then the
-settings in sections: picture, configurations, transitions, then the effects by
+settings in sections: picture, actions, configurations, transitions, then the effects by
 family (motion, characters, light, extras), colours, smoothness and tests. One section
 is open at a time; the others fold into one line that says what is on in them
 (`▸ light   sunlight · old screen`), and the sidebar remembers which one was open. The
 picture section counts down to the next picture (*next in*, `Enter` on it: the next
 one now). The
 fine settings of an effect (amount, period...) show only while it is on, your own
-colours only when cycling through them. The bottom line shows the `wall` command each
-change ran, and the keys for the line under the cursor.
+colours only when cycling through them. The bottom line shows the `liv` command that
+does what each change did (so the letters come by themselves), and the keys for the line
+under the cursor. The *actions* section does what would otherwise need a terminal:
+name the phone pictures (it says how many wait), compare the logo and the wallpaper,
+browse, remove this wallpaper (it asks first) and undo; the ones that need a terminal
+open in a new Konsole window.
 
 | Key | |
 |---|---|
@@ -258,7 +292,11 @@ change ran, and the keys for the line under the cursor.
 | `n` `p` | next / previous picture (in test mode: test picture) |
 | `r` | a new random mix now (when *random mix* is on) |
 | `x` | on a configuration: delete it (`y` to confirm) |
+| `i` | name the phone pictures waiting (`logo-inbox name`, in a new window) |
+| `c` / `b` | the logo and the wallpaper side by side / browse the wallpapers (new window) |
+| `d` / `u` | remove this wallpaper (`y` to confirm) / undo the last removal |
 | `g` `G` | top / bottom |
+| `?` | every key, with the `liv` letter that does the same in a terminal |
 | `q` `Esc` | close |
 
 The mouse works too: click a section to open it, a line to select it, click again to

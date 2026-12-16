@@ -26,6 +26,10 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           terminal logo stays (logo-drop: terminal only,
                           drop-both: both; logo-undo reverses the last one)
   wall restore NAME       bring a removed wallpaper back
+  wall undo               undo the last removal (logo-undo)
+  wall compare [NAME]     terminal logo and wallpaper side by side (default: on screen)
+  wall inbox              name the phone pictures waiting in ~/Downloads/To_name
+                          (logo-inbox name); from the sidebar, in a new window
   wall live on            living wallpaper: the pictures are drawn live as ASCII,
                           with transitions and effects (set them with wall fx,
                           the sidebar, or the desktop's wallpaper settings)
@@ -54,6 +58,8 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
   wall panel              open or close the sidebar
   wall panel key COMBO    open/close it with a keyboard shortcut, e.g.
                           wall panel key Meta+Shift+W  (wall panel key none: remove)
+
+Shorter: liv (a fish command) does all of this in a letter or two: liv ? lists them.
 """
 import json
 import math
@@ -554,31 +560,28 @@ def preset_cmd(st, rest):
 AUDIO_PORT = 47833                       # 127.0.0.1 only
 
 
-def audio_levels(chunks):
+def audio_levels(chunks, rate=5512):
     """From blocks of 16-bit samples: (level, bass) between 0 and 1, quick to rise and
-    slow to fall, scaled to how loud the music has been lately."""
+    slow to fall, scaled to how loud the music has been lately. No loop over the samples
+    in Python: sums of squares in C (sum, map), and the bass as the loudness of short
+    averages (a mean over ~1/250 s keeps what is lower than that)."""
     import array
+    import operator
     level = bass = 0.0
-    low = 0.0
     peak = 1500.0
+    k = max(1, rate // 250)
     for raw in chunks:
         a = array.array("h", raw)
-        if not a:
+        n = len(a)
+        if not n:
             continue
-        sq = lows = 0.0
-        for v in a:
-            low += (v - low) * 0.06              # a simple low-pass: the bass
-            sq += v * v
-            lows += low * low
-        rms, lrms = (sq / len(a)) ** 0.5, (lows / len(a)) ** 0.5
+        rms = (sum(map(operator.mul, a, a)) / n) ** 0.5
+        means = [sum(a[i:i + k]) / k for i in range(0, n - k + 1, k)]
+        lrms = (sum(map(operator.mul, means, means)) / max(1, len(means))) ** 0.5
         peak = max(rms, peak * 0.995, 1500.0)   # loud lately: the scale follows
-        for name, x in (("level", rms / peak), ("bass", min(1.0, lrms / peak * 1.6))):
-            old = level if name == "level" else bass
-            new = old + (x - old) * (0.6 if x > old else 0.12)
-            if name == "level":
-                level = new
-            else:
-                bass = new
+        x, y = rms / peak, min(1.0, lrms / peak * 1.6)
+        level += (x - level) * (0.6 if x > level else 0.12)
+        bass += (y - bass) * (0.6 if y > bass else 0.12)
         yield min(1.0, level), min(1.0, bass)
 
 
@@ -610,7 +613,7 @@ def audio_serve():
         return                                   # already running
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    rate, block = 11025, 512                     # about 21 levels a second
+    rate, block = 5512, 256                      # about 21 levels a second (bass is under 250 Hz)
     proc = subprocess.Popen(["parec", "--device=@DEFAULT_MONITOR@", "--format=s16le", f"--rate={rate}",
                              "--channels=1", "--latency-msec=40"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
@@ -621,7 +624,7 @@ def audio_serve():
                 return
             yield raw
     try:
-        for v in audio_levels(chunks()):
+        for v in audio_levels(chunks(), rate):
             now["v"] = v
             if time.time() - now["asked"] > 15:
                 break
@@ -1049,6 +1052,31 @@ def need_on(st):
         sys.exit("wall: the slideshow is off. Start it with: wall on")
 
 
+INBOX = os.path.expanduser("~/Downloads/To_name")
+
+
+def inbox_waiting():
+    """How many phone pictures wait in ~/Downloads/To_name to be named."""
+    try:
+        return sum(1 for f in os.listdir(INBOX)
+                   if os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".gif", ".png", ".webp"))
+    except OSError:
+        return 0
+
+
+def in_terminal(cmd):
+    """Run a command in a new terminal window that stays open (for the sidebar)."""
+    term = next((t for t in ("konsole", "kitty", "alacritty", "foot", "xterm")
+                 if subprocess.run(["sh", "-c", f"command -v {t}"], capture_output=True).returncode == 0), None)
+    if not term:
+        sys.exit("wall: no terminal found to open (konsole, kitty, alacritty, foot, xterm)")
+    hold = {"konsole": ["konsole", "--hold", "-e"], "kitty": ["kitty", "--hold"],
+            "alacritty": ["alacritty", "--hold", "-e"], "foot": ["foot", "--hold"], "xterm": ["xterm", "-hold", "-e"]}[term]
+    subprocess.Popen(hold + cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    print("opened in " + term)
+
+
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else "status"
@@ -1144,7 +1172,23 @@ def main():
         print(f"wall: {rest[0]} order")
     elif cmd == "browse":
         here = os.path.dirname(os.path.realpath(__file__))
+        if os.environ.get("WALL_WINDOW"):   # from the sidebar: in a new terminal window
+            return in_terminal([os.path.join(here, "wall-browse"), *rest])
         os.execv(os.path.join(here, "wall-browse"), ["wall browse", *rest])
+    elif cmd in ("inbox", "compare", "undo"):
+        # inbox: the phone pictures, named and moved to logos-in (logo-inbox name)
+        # compare: the terminal logo and the wallpaper side by side (default: on screen)
+        # undo: the last removal back (logo-undo)
+        here = os.path.dirname(os.path.realpath(__file__))
+        if cmd == "compare" and not rest:
+            if not st["current"]:
+                sys.exit("wall: which one? wall compare NAME")
+            rest = [st["current"]]
+        run = {"inbox": ["logo-inbox", "name"], "compare": ["logo-compare"], "undo": ["logo-undo"]}[cmd]
+        run = [os.path.join(here, run[0]), *run[1:], *rest]
+        if cmd != "undo" and os.environ.get("WALL_WINDOW"):   # from the sidebar
+            return in_terminal(run)
+        sys.exit(subprocess.run(run).returncode)
     elif cmd in ("drop", "restore"):
         if cmd == "restore" and not rest:
             sys.exit("wall: which one? wall restore NAME")
@@ -1218,6 +1262,7 @@ def main():
                     if st["test"] else {"on": False, "folder": test_folder(st),
                                         "count": len(test_files(test_folder(st))), "folders": test_folders()},
             "pictures": pictures(),
+            "inbox": inbox_waiting(),
             "fx": [{"section": section, "items": [
                 {"key": k, "name": fx_name(k), "label": label, "type": kind, "value": vals[k],
                  "choices": extra if kind == "choice" else None,

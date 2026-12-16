@@ -325,6 +325,24 @@ while read -r line; do
 done < <(python3 -I "$HERE/wall.py" 2>&1)
 systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "wall.timer" "not active"
 
+echo "== liv (short commands), against stand-ins that only say what they would run"
+if command -v fish >/dev/null; then
+  got=$(fish --no-config -c '
+    for f in wall logo-drop drop-both logo-undo logo-restore logo-next logo-prev logo-browse logo-compare logo-inbox
+      function $f --inherit-variable f; echo $f $argv; end
+    end
+    function logo-name; echo Shown; end
+    source '"$HERE"'/../fish/functions/liv.fish
+    liv; liv n; liv s Gho; liv o r; liv z; liv r; liv r calm off; liv pr c Calm; liv lv on; liv d; liv ld X; liv dd
+    liv u; liv rs X; liv ln; liv -b -s 2h; liv bw; liv c; liv i; liv is; liv t n; liv preset save Y; liv f speed 2' 2>&1 | tr '\n' '|')
+  want="wall panel|wall next|wall set Gho|wall order random|wall pause|wall random now|wall random calm off|wall preset check Calm|wall live on|wall drop|logo-drop X|drop-both|logo-undo|logo-restore X|logo-next|logo-browse -s 2h|wall browse|logo-compare Shown|logo-inbox name|logo-inbox status|wall test next|wall preset save Y|wall fx speed 2|"
+  [ "$got" = "$want" ] && ok "liv: every letter runs the right command" || bad "liv" "got: $got"
+  fish --no-config -c 'source '"$HERE"'/../fish/functions/liv.fish; liv ?' | grep -q 'phone' && ok "liv ?: the list" || bad "liv ?" "no list"
+  fish -n "$HERE/../fish/completions/liv.fish" && ok "liv: completions parse" || bad "liv completions" "fish -n failed"
+else
+  echo "      skipped: needs fish"
+fi
+
 echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
@@ -332,13 +350,21 @@ if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"next\\": False, \\"text\\": \\"fade\\"}]; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
   chmod +x "$T/wall"
   # (living mode, slideshow on) open configurations, check T; open transitions, next transition; colour version on; picker: type "a", Enter; next picture
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjljljjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjjljljjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys check a configuration, change settings, pick a picture, go to the next one ($got)";;
     *) bad "sidebar keys" "recorded: ${got:-nothing}";;
   esac
   [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"
+  # ? shows the keys (any key back), d asks first (y: removed), then undo, compare, inbox, browse
+  : > "$T/log"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=?xdydxucib" --shot="$T/shot2.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview' "$T/log" 2>/dev/null | tr '\n' '|')
+  case "$got" in
+    "drop "*"|undo|compare|inbox|browse|") ok "sidebar: ? lists the keys, d asks before removing (any other key: no), u c i b run ($got)";;
+    *) bad "sidebar action keys" "recorded: ${got:-nothing}";;
+  esac
   rm -rf "$T"
 else
   echo "      skipped: needs qml6 and a Wayland session"
@@ -482,13 +508,13 @@ echo $(( n - 1 )) > ~/.cache/fastfetch-logo-index
 res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; set b (logo-name); logo-prev >/dev/null; set c (logo-name); echo "$a|$b|$c"')
 [ "$res" = "$last|$first|$last" ] && ok "next/prev wrap around the ends" || bad "wrap-around" "got $res, expected $last|$first|$last"
 
-out=$(echo q | ffish logo-browse 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
+out=$(echo q | ffish logo-browse 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
 echo "$out" | grep -q "\[1/$n\]" && ok "logo-browse shows [1/$n] and quits on q" || bad "logo-browse" "no counter in output"
 # logo-browse --since / --last: test logos with known ages
 for a in "10 minutes" "5 hours" "3 days" "20 days"; do
   f="$OUT/zz-t-age-${a// /}.txt"; echo "$a" > "$f"; touch -d "$a ago" "$f"
 done
-shown(){ (yes '' | head -200) | ffish "logo-browse $1" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | sed 's/^\[[0-9]*\/[0-9]*\] //'; }
+shown(){ (yes '' | head -200) | ffish "logo-browse $1" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | sed 's/^\[[0-9]*\/[0-9]*\] //'; }
 want(){ got=$(shown "$1" | grep '^zz-t-age-' | tr '\n' ' '); [ "$got" = "$2" ] && ok "logo-browse $1 -> $3" || bad "logo-browse $1" "got '$got', wanted '$2'"; }
 want "--since 30m" "zz-t-age-10minutes " "minutes"
 want "--since 1h"  "zz-t-age-10minutes " "an hour"
@@ -507,7 +533,7 @@ got=$(shown "--since 30d --last 3" | tr '\n' ' ')
 [ "$got" = "$newest" ] && ok "logo-browse --since and --last together" || bad "logo-browse --since 30d --last 3" "got '$got'"
 older=$(shown "--since 6h" | grep -c -x 'zz-t-age-20days')
 [ "$older" = 0 ] && ok "logo-browse --since leaves out older logos" || bad "logo-browse --since 6h" "20-day-old logo shown"
-out=$(echo q | ffish "logo-browse --since 1h" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
+out=$(echo q | ffish "logo-browse --since 1h" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
 echo "$out" | grep -q -E 'added (just now|[0-9]+ min ago)' && ok "logo-browse --since shows when each logo was added" || bad "added time" "no 'added ...' line"
 for badarg in "--since soon-ish" "--last 0" "--last x"; do
   ffish "logo-browse $badarg" >/dev/null 2>&1 </dev/null; rc=$?
@@ -521,7 +547,7 @@ rm -f "$OUT"/zz-t-age-*.txt
 # keys inside logo-browse: three test logos, newest first with --last 3
 for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-br$i.txt"; cp "$SQUARE" "$DONE/zz-t-br$i.jpg"; touch -d "-$((4 - i)) sec" "$OUT/zz-t-br$i.txt"; done
 logo-wallpapers >/dev/null
-seq3(){ printf "$1" | ffish "logo-browse --last ${2:-3}" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | tr '\n' ' '; }
+seq3(){ printf "$1" | ffish "logo-browse --last ${2:-3}" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | tr '\n' ' '; }
 got=$(seq3 'n\np\nn\nn\nq\n')
 [ "$got" = "[1/3] zz-t-br3 [2/3] zz-t-br2 [1/3] zz-t-br3 [2/3] zz-t-br2 [3/3] zz-t-br1 " ] \
   && ok "logo-browse: n = next, p = previous" || bad "logo-browse n/p" "got '$got'"
@@ -557,9 +583,9 @@ EOF
 printf 'x\n' > "$OUT/zz-t-nophoto.txt"
 logo-compare zz-t-nophoto --photo 2>&1 | grep -q 'No photo for zz-t-nophoto' && ok "logo-compare --photo: says when there is no photo" || bad "no photo" "no message"
 rm -f "$OUT/zz-t-nophoto.txt"
-got=$(printf 'n\np\nq\n' | ffish "logo-browse zz-t-br2" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] zz-t-br[0-9]' | sed 's/^\[[0-9]*\/[0-9]*\] //' | tr '\n' ' ')
+got=$(printf 'n\np\nq\n' | ffish "logo-browse zz-t-br2" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] zz-t-br[0-9]' | sed 's/^\[[0-9]*\/[0-9]*\] //' | tr '\n' ' ')
 [ "$got" = "zz-t-br2 zz-t-br3 zz-t-br2 " ] && ok "logo-browse NAME: starts at that logo, n/p continue from there" || bad "logo-browse NAME" "got '$got'"
-got=$(printf 'q\n' | ffish "logo-browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*')
+got=$(printf 'q\n' | ffish "logo-browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*')
 [ "$got" = "[1/3] zz-t-br3" ] && ok "logo-browse NAME: any case, combined with --last" || bad "logo-browse NAME --last" "got '$got'"
 out=$(ffish "logo-browse zz-t-br" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 logos' && ok "logo-browse NAME: several matches are listed" || bad "logo-browse ambiguous" "$out"
 out=$(ffish "logo-browse zz-t-none" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q "no logo called 'zz-t-none'" && ok "logo-browse NAME: unknown name says so" || bad "logo-browse unknown" "$out"
@@ -574,7 +600,7 @@ ffish "wall drop zz-t-br2" >/dev/null 2>&1
 # wall browse: the same, for the wallpapers (including those no longer in the terminal)
 for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-wb$i.txt"; cp "$SQUARE" "$DONE/zz-t-wb$i.jpg"; sleep 0.1; done
 logo-wallpapers >/dev/null; ffish "logo-drop zz-t-wb1" >/dev/null
-wb(){ printf "$1" | wall browse $2 2>&1 | sed 's/\x1b_G[^\x1b]*\x1b\\//g; s/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -a -o '^\[[0-9]*/[0-9]*\] [^ ]*   terminal: [a-z]*' | tr '\n' ';'; }
+wb(){ printf "$1" | wall browse $2 2>&1 | sed 's/\x1b_G[^\x1b]*\x1b\\//g; s/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -a -o '^\[[0-9]*/[0-9]*\] [^ ]*   terminal: [a-z]*' | tr '\n' ';'; }
 got=$(wb 'n\np\nq\n' "--last 3")
 [ "$got" = "[1/3] zz-t-wb3   terminal: yes;[2/3] zz-t-wb2   terminal: yes;[1/3] zz-t-wb3   terminal: yes;" ] \
   && ok "wall browse: n = next, p = previous, newest first with --last" || bad "wall browse n/p" "got '$got'"

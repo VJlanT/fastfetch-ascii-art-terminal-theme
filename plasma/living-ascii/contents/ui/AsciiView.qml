@@ -257,6 +257,7 @@ Item {
 
     // --- colours -----------------------------------------------------------------------
     function col(hex) { return Qt.color("#" + hex); }
+    function mixColour(a, b, f) { return Qt.rgba(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1); }
     // the picture's 3 colours: its main ones, or the 3 farthest apart (Palette: spread)
     function picPal(p, kind) { return p ? (kind === "spread" && p.far && p.far.length === 3 ? p.far : p.pal) : null; }
     function palOf(p, i, kind) { const q = picPal(p, kind === undefined ? colourSettings.palette : kind); return q ? col(q[i]) : Qt.color("white"); }
@@ -264,8 +265,12 @@ Item {
     function cyclePalFor(p, s) {
         if (s.source === "custom") return s.custom.map(x => Qt.color(x));
         if (s.source === "tour") {
-            const keys = Object.keys(presets);
-            return presets[keys[Math.floor(t / (cyclePeriod * 3)) % keys.length]].map(col);
+            // each palette holds, then its colours glide into the next palette's over the
+            // last 30 % of its turn (no jump from one palette to the next)
+            const keys = Object.keys(presets), pos = t / (cyclePeriod * 3), i = Math.floor(pos);
+            const f = ease(Math.max(0, (pos - i - 0.7) / 0.3));
+            const a = presets[keys[i % keys.length]], b = presets[keys[(i + 1) % keys.length]];
+            return a.map((x, j) => mixColour(col(x), col(b[j]), f));
         }
         if (presets[s.source]) return presets[s.source].map(col);
         const q = picPal(p, s.palette);
