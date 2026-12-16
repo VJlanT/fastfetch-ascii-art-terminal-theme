@@ -54,9 +54,9 @@ a desktop wallpaper. Then:
 | `liv n` / `liv p` | next / previous wallpaper |
 | `liv r` | a new random mix of effects |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
-| `liv i` | name the pictures sent from your phone |
-| `liv b` | look through the terminal logos |
-| `liv ?` / `liv all` | the short letters / every command |
+| `liv inbox` | name the pictures sent from your phone |
+| `liv browse` | look through the wallpapers (`--logos`: the terminal logos) |
+| `liv help` | every command (`liv help COMMAND`: one of them) |
 
 In the sidebar, `?` lists its keys; its last section, *help*, lists every command.
 
@@ -66,7 +66,7 @@ In the sidebar, `?` lists its keys; its last section, *help*, lists every comman
 - [The living wallpaper](docs/living-wallpaper.md): effects, the random mix and its calm hours, saved configurations, test mode, GIFs
 - [Photos, logos and wallpapers](docs/terminal-logos.md): adding photos, browsing, removing, settings, wallpaper formats
 - [From your phone](docs/phone-inbox.md): sending pictures through Google Drive, naming them
-- [Commands](docs/commands.md): `liv`, `wall` and `logo-*`, in full
+- [Commands](docs/commands.md): every `liv` command, in full
 - [How it works](docs/how-it-works.md): what each part does, where things are, tests
 
 ## Uninstall

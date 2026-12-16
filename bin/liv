@@ -1,5 +1,232 @@
-#!/usr/bin/env fish
-# liv as a program, for shells other than fish (the sidebar's TV runs one): the same
-# as the liv fish function (fish/functions/liv.fish), which fish itself uses first.
-source (path resolve (status filename) | path dirname)/../fish/functions/liv.fish
-liv $argv
+#!/usr/bin/env python3
+"""liv - living-ascii, in one command (like git: liv COMMAND [ARGS]).
+
+The work is done by internal programs (wall, logo-convert, art-drop...), kept off the
+PATH in ~/.local/lib/living-ascii (or this folder, straight from the repo). liv is the
+only name to know; `liv help` lists the commands, `liv help COMMAND` (or
+`liv COMMAND --help`) explains one.
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LIB = HERE if os.path.exists(os.path.join(HERE, "wall")) else os.path.expanduser("~/.local/lib/living-ascii")
+
+# every command: (group, usage, short alias, one line for the sidebar's help, longer help)
+# (the sidebar shows these through `wall commands --json`: keep each line short)
+COMMANDS = [
+    ("daily", "liv", "", "open / close sidebar",
+     "Open or close the sidebar (the same as Meta+Shift+W)."),
+    ("daily", "liv next", "n", "next picture",
+     "Show the next picture on the desktop."),
+    ("daily", "liv prev", "p", "previous picture",
+     "Show the picture before."),
+    ("daily", "liv mix", "r", "a new mix of effects",
+     "liv mix              a new random mix of effects now\n"
+     "liv mix on | off     a new mix at every picture / your own settings back\n"
+     "liv mix calm on|off  the mix calmer in the evening (19h) and at night (22h-7h)"),
+    ("daily", "liv windows hide", "hw", "hide every window",
+     "Minimize every window (not closed): only the picture and the sidebar."),
+    ("daily", "liv windows show", "sw", "show them all again",
+     "Bring back every minimized window."),
+    ("desktop", "liv status", "", "what is on screen",
+     "What is on the desktop, how it is drawn, and when it changes."),
+    ("desktop", "liv show [NAME]", "", "show a picture",
+     "liv show NAME   this picture now (part of the name is enough)\n"
+     "liv show        the picture of the logo in this terminal"),
+    ("desktop", "liv list", "", "every picture",
+     "Every picture of the slideshow (* = on screen)."),
+    ("desktop", "liv browse", "", "look through them",
+     "liv browse [NAME]          look through the wallpapers in the terminal\n"
+     "liv browse --logos [NAME]  the terminal logos instead\n"
+     "   --since 2h | --last 5   only the newest; keys: shown at the bottom"),
+    ("desktop", "liv slideshow", "", "on/off, pause, every",
+     "liv slideshow on | off         start / stop (off: your old wallpaper back)\n"
+     "liv slideshow pause | resume   stay on this picture / change again\n"
+     "liv slideshow every 10m        how often (m, h, d)\n"
+     "liv slideshow order random | name"),
+    ("desktop", "liv live on|off", "", "drawn live / still",
+     "liv live on    the pictures drawn live as coloured ASCII, with effects\n"
+     "liv live off   still pictures"),
+    ("effects", "liv set", "", "effect settings",
+     "liv set               every setting of the living wallpaper\n"
+     "liv set NAME          one of them\n"
+     "liv set NAME VALUE    change it, e.g. liv set transition focus, liv set shimmer on"),
+    ("effects", "liv config", "", "saved configurations",
+     "liv config                 the saved ones ([x]: on now)\n"
+     "liv config save NAME       the settings as they are now\n"
+     "liv config on NAME         put it on (kept at the next pictures)\n"
+     "liv config off             your settings from before are back\n"
+     "liv config random [all]    a random saved one (all: a random mix of everything)\n"
+     "liv config delete NAME"),
+    ("effects", "liv test", "", "try, then go back",
+     "liv test on [FOLDER]   test mode: the desktop shows the pictures of FOLDER\n"
+     "liv test next | prev   the next / previous test picture\n"
+     "liv test off           back to exactly what was on the desktop"),
+    ("removing", "liv remove [NAME]", "", "remove a picture",
+     "liv remove [NAME]              the logo and its wallpaper (default: the picture on screen)\n"
+     "liv remove [NAME] --desktop    the wallpaper only (the terminal logo stays)\n"
+     "liv remove [NAME] --terminal   the terminal logo only (default: the one shown last)"),
+    ("removing", "liv undo", "", "undo last removal",
+     "Put back what the last `liv remove` took away."),
+    ("removing", "liv restore NAME", "", "back from the Trash",
+     "liv restore NAME   bring a removed picture back (liv restore: the list)"),
+    ("terminal", "liv logo next|prev", "", "next / prev logo",
+     "The next / previous logo in this terminal (and in new ones after it)."),
+    ("terminal", "liv logo name", "", "the logo shown here",
+     "The name of the logo shown in this terminal."),
+    ("terminal", "liv logo compare", "", "logo vs wallpaper",
+     "liv logo compare [NAME]   the terminal logo and its wallpaper side by side"),
+    ("terminal", "liv logo palette", "", "a logo's 3 colours",
+     "liv logo palette NAME     the 3 main colours of a logo (hex)"),
+    ("phone", "liv inbox", "", "name phone pictures",
+     "liv inbox          fetch from Drive, let Claude name them, move them to logos-in\n"
+     "                   (--yes: no questions, --model sonnet: another model)\n"
+     "liv inbox status   what waits in Drive"),
+    ("sidebar", "liv sidebar go", "", "back in the sidebar",
+     "liv sidebar go           back into the open sidebar (opens it if closed)\n"
+     "liv sidebar key COMBO    its open / close shortcut, e.g. Meta+Shift+W\n"
+     "liv sidebar go-key COMBO the 'go' shortcut, e.g. Meta+Ctrl+W\n"
+     "liv sidebar shell PATH   the shell in its terminal (default: yours)"),
+    ("help", "liv help", "", "this list",
+     "liv help            every command\n"
+     "liv help COMMAND    one of them (or: liv COMMAND --help)"),
+]
+ALIASES = {"n": ["next"], "p": ["prev"], "r": ["mix"], "hw": ["windows", "hide"], "sw": ["windows", "show"]}
+
+
+def lib(name):
+    return os.path.join(LIB, name)
+
+
+def run(*argv):
+    """An internal program, its exit code passed on."""
+    sys.stdout.flush()
+    return subprocess.run(list(argv)).returncode
+
+
+def wall(*args):
+    return run(lib("wall"), *args)
+
+
+def overview():
+    out, group = ["liv: living-ascii in one command     (liv alone: open or close the sidebar)"], None
+    for g, usage, alias, text, _ in COMMANDS:
+        if g != group:
+            out.append("\n" + g)
+            group = g
+        out.append(f"  {usage:<21} {alias:<4} {text}")
+    out.append("\nliv help COMMAND (or liv COMMAND --help): more on one.   Shortcuts: n p r hw sw")
+    return "\n".join(out)
+
+
+def help_of(word):
+    hits = [c for c in COMMANDS if c[1].split()[1:2] == [word] or (len(c[1].split()) > 1 and c[1].split()[1].split("|")[0] == word)]
+    if word in ALIASES:
+        return help_of(ALIASES[word][0])
+    if not hits:
+        return None
+    return "\n\n".join(c[4] for c in hits)
+
+
+def need(args, n, usage):
+    if len(args) < n:
+        sys.exit(f"liv: {usage}")
+
+
+def main():
+    argv = sys.argv[1:]
+    if argv and argv[0] in ALIASES:
+        argv = ALIASES[argv[0]] + argv[1:]
+    if not argv:
+        return wall("panel")
+    cmd, rest = argv[0], argv[1:]
+    if cmd in ("-h", "--help"):
+        print(overview()); return 0
+    if rest[:1] in (["-h"], ["--help"]) and cmd not in ("browse",):
+        text = help_of(cmd)
+        if text:
+            print(text); return 0
+
+    if cmd == "help":
+        if rest:
+            text = help_of(rest[0])
+            if not text:
+                sys.exit(f"liv: no command '{rest[0]}' (liv help: the list)")
+            print(text)
+        else:
+            print(overview())
+        return 0
+    if cmd in ("next", "prev", "status", "list"):
+        return wall(cmd)
+    if cmd == "show":
+        return wall("set", *rest) if rest else wall("shell")
+    if cmd == "browse":
+        if "--logos" in rest:
+            return run("fish", "-c", "__liv_logo_browse $argv", "--", *[a for a in rest if a != "--logos"])
+        return wall("browse", *rest)
+    if cmd == "slideshow":
+        need(rest, 1, "liv slideshow on | off | pause | resume | every 10m | order random|name")
+        sub, more = rest[0], rest[1:]
+        if sub in ("on", "off", "pause", "resume", "every", "order"):
+            return wall(sub, *more)
+        sys.exit("liv: liv slideshow on | off | pause | resume | every 10m | order random|name")
+    if cmd == "live":
+        return wall("live", *rest)
+    if cmd == "mix":
+        return wall("random", *(rest or ["now"]))
+    if cmd == "set":
+        return wall("fx", *rest)
+    if cmd == "config":
+        sub = {"on": "check", "off": "uncheck"}.get(rest[0], rest[0]) if rest else "list"
+        return wall("preset", sub, *rest[1:])
+    if cmd == "test":
+        return wall("test", *rest)
+    if cmd == "windows":
+        return wall("windows", *rest)
+    if cmd == "remove":
+        where = "desk" if "--desktop" in rest else "shell" if "--terminal" in rest else "both"
+        names = [a for a in rest if not a.startswith("--")]
+        if where == "both" and not names:          # default: the picture on screen
+            cur = subprocess.run([lib("wall"), "name"], capture_output=True, text=True).stdout.strip()
+            if cur and not cur.startswith("wall:"):
+                names = [cur]
+        return run(lib("art-drop"), where, *names)
+    if cmd == "undo":
+        return run(lib("logo-undo"), *rest)
+    if cmd == "restore":
+        if not rest:
+            return run(lib("logo-restore"))
+        code = subprocess.run([lib("logo-restore"), *rest], capture_output=True, text=True)
+        if code.returncode == 0:
+            print(code.stdout, end="")
+            return 0
+        return wall("restore", *rest)              # a wallpaper removed on its own
+    if cmd == "logo":
+        need(rest, 1, "liv logo next | prev | name | compare [NAME] | palette NAME")
+        sub, more = rest[0], rest[1:]
+        if sub in ("next", "prev", "name"):
+            return run("fish", "-c", f"__liv_logo_{sub}")
+        if sub == "compare":
+            if not more:
+                name = subprocess.run(["fish", "-c", "__liv_logo_name"], capture_output=True, text=True).stdout.strip()
+                more = [name] if name and " " not in name else []
+            return run(lib("logo-compare"), *more)
+        if sub == "palette":
+            return run(lib("logo-palette"), *more)
+        sys.exit("liv: liv logo next | prev | name | compare [NAME] | palette NAME")
+    if cmd == "inbox":
+        if rest[:1] == ["status"]:
+            return run(lib("logo-inbox"), "status")
+        return run(lib("logo-inbox"), "name", *rest)
+    if cmd == "sidebar":
+        return wall("panel", *rest)
+    # internal: what the sidebar, the timers and the notifications use
+    if cmd == "_wall":
+        return wall(*rest)
+    sys.exit(f"liv: no command '{cmd}'. liv help: the list")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

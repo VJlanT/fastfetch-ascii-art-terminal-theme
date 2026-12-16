@@ -1,4 +1,4 @@
-function logo-prev --description 'Show the previous logo in the rotation now (and in new shells after it)'
+function __liv_logo_prev --description 'Show the previous logo in the rotation now (and in new shells after it)'
     set -l files (find ~/.config/fastfetch/logos -maxdepth 1 -name '*.txt' | sort)
     set -l n (count $files)
     if test $n -eq 0

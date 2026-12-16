@@ -477,7 +477,7 @@ def refit(dry_run):
         if not dry_run:
             os.makedirs(os.path.join(BACKUP_DIR, stamp), exist_ok=True)
             shutil.copy2(logo, os.path.join(BACKUP_DIR, stamp, name))
-            mtime = os.stat(logo).st_mtime           # keep its "added" time for logo-browse
+            mtime = os.stat(logo).st_mtime           # keep its "added" time for liv browse --logos
             with open(logo, "w", encoding="utf-8") as f:
                 f.write(new)
             os.utime(logo, (mtime, mtime))

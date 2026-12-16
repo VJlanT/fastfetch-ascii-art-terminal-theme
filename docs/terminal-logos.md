@@ -10,8 +10,8 @@ How a photo becomes a terminal logo and a desktop wallpaper, and how to look thr
 |---|---|
 | Add a logo and its wallpaper | Put a `.jpg` / `.jpeg`, or an animated `.gif`, in `~/Pictures/logos-in`. A few seconds later the photo moves to `done/`, its logo joins the terminal rotation and its wallpaper the desktop slideshow. |
 | Replace one | Drop a new photo with the same name: the logo and the wallpaper follow it; the old photo is kept as `done/NAME-1.jpg`. |
-| Convert a photo by hand | `logo-convert photo.jpg` |
-| Fix logos that are too tall or have empty borders | `logo-convert --refit --dry-run` to see, `logo-convert --refit` to do it |
+| Convert a photo by hand | `~/.local/lib/living-ascii/logo-convert photo.jpg` |
+| Fix logos that are too tall or have empty borders | `~/.local/lib/living-ascii/logo-convert --refit --dry-run` to see, `--refit` to do it |
 
 An animated GIF gives a still logo and a still wallpaper from its middle frame (the
 first one is often blank), and **plays as ASCII** on the living wallpaper: every frame
@@ -24,24 +24,24 @@ Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.serv
 ## Browsing
 
 Two browsers, one per side, with the same keys. Both show the pictures inside the
-terminal: `logo-browse` the terminal logos, `wall browse` the desktop wallpapers,
+terminal: `liv browse --logos` the terminal logos, `liv browse` the desktop wallpapers,
 including those kept on the desktop after their logo left the terminal.
 
-| | `logo-browse` | `wall browse` |
+| | `liv browse --logos` | `liv browse` |
 |---|---|---|
 | Goes through | the terminal logos | the desktop wallpapers |
 | Shows | the logo as text | the wallpaper as the whole screen |
 | Other views | `c` compare, `o` original photo | `c` compare, `o` original photo |
-| Start at a given one | `logo-browse 'OnizukaSmokeB&W'` | `wall browse 'OnizukaSmokeB&W'` |
+| Start at a given one | `liv browse --logos 'OnizukaSmokeB&W'` | `liv browse 'OnizukaSmokeB&W'` |
 | Only the newest | `--since 2h`, `--last 5` | `--since 2h`, `--last 5` |
 | Only the desktop-only ones | | `--desktop-only` |
 
 `--since` takes `30m`, `2h`, `3d`, `2w`, `today`, `yesterday`, `monday`, `2026-12-01` or
 `"2026-12-13 14:00"`; with `--since` or `--last` the newest come first. They combine.
 A name opens the browser on that image; `n` / `p` then go on through the others. Part
-of the name is enough (`logo-browse oniz`), in any case; if several match, they are
+of the name is enough (`liv browse --logos oniz`), in any case; if several match, they are
 listed. Quote names with `&`, `?` or spaces. It combines with the options:
-`wall browse --desktop-only albafica`.
+`liv browse --desktop-only albafica`.
 
 | Key | In both browsers |
 |---|---|
@@ -50,18 +50,18 @@ listed. Quote names with `&`, `?` or spaces. It combines with the options:
 | `c` | compare: the terminal logo beside the desktop wallpaper (as the whole screen, real proportions); press again to go back. Stays on while you move. |
 | `o` | the original photo it was made from (press again to go back). Stays on while you move; every other key still works. |
 | `w` | put its wallpaper on the desktop now (starts the slideshow if it is off) |
-| `d` | remove from this side: the terminal in `logo-browse`, the desktop in `wall browse` |
+| `d` | remove from this side: the terminal in `liv browse --logos`, the desktop in `liv browse` |
 | `b` | remove from both |
-| `r` | (`wall browse`) put it back in the terminal |
+| `r` | (`liv browse`) put it back in the terminal |
 | `q` | quit |
 
 The same views outside the browsers, for any name:
 
 | Command | Shows |
 |---|---|
-| `logo-compare NAME` | the terminal logo beside the desktop wallpaper |
-| `logo-compare NAME --desktop` | the desktop wallpaper alone |
-| `logo-compare NAME --photo` | the original photo |
+| `liv logo compare NAME` | the terminal logo beside the desktop wallpaper |
+| `liv logo compare NAME --desktop` | the desktop wallpaper alone |
+| `liv logo compare NAME --photo` | the original photo |
 
 The pictures are shown directly in Konsole, kitty, WezTerm and Ghostty; elsewhere
 through `chafa` if installed, else in a picture viewer.
@@ -70,16 +70,16 @@ through `chafa` if installed, else in a picture viewer.
 
 | Remove | Command | Default without NAME |
 |---|---|---|
-| the terminal logo only (the wallpaper stays) | `logo-drop [NAME]` | the logo of this terminal |
-| the wallpaper only (the terminal logo stays) | `wall drop [NAME]` | the wallpaper on screen, as Plasma shows it |
-| both | `drop-both [NAME]` | the image shown in this terminal and on the desktop; if they differ, it asks which |
+| the terminal logo only (the wallpaper stays) | `liv remove --terminal [NAME]` | the logo of this terminal |
+| the wallpaper only (the terminal logo stays) | `liv remove --desktop [NAME]` | the wallpaper on screen, as Plasma shows it |
+| both | `liv remove [NAME]` | the image shown in this terminal and on the desktop; if they differ, it asks which |
 
 | Bring back | Command |
 |---|---|
-| the last removal, whatever the command | `logo-undo` |
-| a logo (and its wallpaper) | `logo-restore NAME` (`logo-restore` alone lists them) |
-| a wallpaper only | `wall restore NAME` |
-| a terminal logo, while browsing the wallpapers | `r` in `wall browse` |
+| the last removal, whatever the command | `liv undo` |
+| a logo (and its wallpaper) | `liv restore NAME` (`liv restore` alone lists them) |
+| a wallpaper only | `liv restore NAME` |
+| a terminal logo, while browsing the wallpapers | `r` in `liv browse` |
 
 Removed files go to the Trash. A photo stays in `done/` while the terminal or the
 desktop still uses it, and goes to the Trash once neither does. A new photo with the
@@ -101,7 +101,7 @@ wallpaper_cols_portrait = 150
 wallpaper_fill = 0.85            # how much of the screen the art covers
 wallpaper_font = CaskaydiaMono Nerd Font Mono
 ```
-After changing a `wallpaper_*` line, run `logo-wallpapers --all` to redraw them.
+After changing a `wallpaper_*` line, run `~/.local/lib/living-ascii/logo-wallpapers --all` to redraw them.
 
 ## Wallpaper formats
 
@@ -118,5 +118,5 @@ borders are removed:
 | square | 0.9 to 1.12 | 200 | MontanaPalmers |
 | portrait | 1.12 and taller (4:5 up to a phone) | 150 | AriesNoShion |
 
-`logo-wallpapers --formats` lists every wallpaper by format. To try other sizes on
+`~/.local/lib/living-ascii/logo-wallpapers --formats` lists every wallpaper by format. To try other sizes on
 the real desktop, draw test pictures into a folder and use [test mode](living-wallpaper.md#test-mode).

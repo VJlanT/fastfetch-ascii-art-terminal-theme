@@ -15,11 +15,11 @@ Uses rclone, linked once to your Google account:
     rclone mkdir gdrive:logos-inbox
 
   logo-inbox          fetch what is waiting, now
-  logo-inbox name     fetch, then name what waits in To_name and move it to logos-in:
+  liv inbox     fetch, then name what waits in To_name and move it to logos-in:
                       Claude (the claude command) looks at each picture and proposes a
                       name in the style of yours; you check the list (Enter: all,
                       r: one by one, n: no). --yes: no questions. --model M: another model.
-  logo-inbox status   where it looks, and what is waiting there
+  liv inbox status   where it looks, and what is waiting there
 
 Settings in ~/.config/logo-convert.conf (optional):
     inbox = gdrive:logos-inbox          # rclone remote:folder
@@ -48,6 +48,14 @@ SUMS = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "photo
 KEEP = (".jpg", ".jpeg", ".gif")                                # the converter reads these
 TURN = (".png", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff")   # made JPEG
 IMAGES = KEEP + TURN
+
+
+def cost_text(cost):
+    """What naming cost, said so that it is not taken for a bill: with a Claude plan
+    (claude.ai sign-in) it only counts toward the plan's usage; with an API key it is paid."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return f"about ${cost:.2f}, billed to your Anthropic API key"
+    return f"about ${cost:.2f} of usage, included in your Claude plan, nothing to pay"
 
 
 def load_settings():
@@ -160,12 +168,12 @@ def notify(names, skipped=0):
     n = len(names)
     title = f"{n} picture{'s' if n > 1 else ''} from your phone"
     body = (f"Waiting in {DEST.replace(HOME, '~')} to be named: " + ", ".join(names[:4]) + (" ..." if n > 4 else "")
-            + ". Name them with: logo-inbox name"
+            + ". Name them with: liv inbox"
             + (f" ({skipped} you already had: skipped)" if skipped else ""))
-    # Name them: a terminal with logo-inbox name running (you check the names there)
+    # Name them: a terminal with liv inbox running (you check the names there)
     script = ('a=$(notify-send -a Logos -i folder-pictures --action=name="Name them" --action=open="Open the folder" '
               '--wait "$1" "$2"); '
-              'if [ "$a" = name ]; then konsole --hold -e "$HOME/.local/bin/logo-inbox" name; '
+              'if [ "$a" = name ]; then konsole --hold -e "$HOME/.local/bin/liv" inbox; '
               'elif [ "$a" = open ]; then xdg-open "$3"; fi')
     cmd = ["sh", "-c", script, "sh", title, body, DEST]
     if shutil.which("systemd-run"):
@@ -372,7 +380,7 @@ def name_cmd(args):
     os.makedirs(IN_DIR, exist_ok=True)
     moved = [(f, place(f, n)) for f, n in plan]
     ok = [p for _, p in moved if p]
-    print(f"logo-inbox: {len(ok)} moved to {IN_DIR.replace(HOME, '~')}" + (f" (about ${cost:.2f} of Claude)" if cost else "")
+    print(f"logo-inbox: {len(ok)} moved to {IN_DIR.replace(HOME, '~')}" + (f" ({cost_text(cost)})" if cost else "")
           + "; their logos and wallpapers follow, and a notification will show the new ones")
     left = missing + [f for f, p in moved if not p]
     if left:

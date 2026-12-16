@@ -1,76 +1,96 @@
 # Commands
 
-Everything here can also be done in the [sidebar](sidebar.md), with a few keys. In a terminal, `liv ?` lists the short letters, `liv all` every command, `wall help` everything `wall` does.
-
 [← back to the README](../README.md)
 
-## `liv`: everything in a letter or two
+Everything goes through one command, `liv`, built like git: `liv COMMAND [ARGS]`.
+`liv help` lists them, `liv help COMMAND` (or `liv COMMAND --help`) explains one, and Tab
+completes every word with what it does. Everything here can also be done in the
+[sidebar](sidebar.md); its bottom bar shows, after each change, the `liv` command that
+does the same.
 
-`liv` (a fish command) is the short way to type all of it: the desktop, the terminal
-logos and the phone inbox. `liv` alone opens or closes the sidebar, `liv ?` lists the
-letters, and Tab shows them with what they do. **`liv all`** (or `wall commands`) lists
-every command of living-ascii, grouped, with its `liv` letters; in the sidebar, press
-`?` twice. The long commands below still work.
+Five shortcuts for every day: `n` `p` `r` `hw` `sw`.
 
-| | Desktop | | Terminal logos |
-|---|---|---|---|
-| `liv n` / `liv p` | next / previous wallpaper | `liv l` | name of the logo here |
-| `liv s NAME` | show this one | `liv ln` / `liv lp` | next / previous logo |
-| `liv sh` | the terminal's logo on the desktop | `liv b` | browse the logos (`b -s 2h`, `b -l 5`) |
-| `liv w` / `liv st` | name on screen / what is on, and when it changes | `liv bw` | browse the wallpapers |
-| `liv e 10m` | change every 10 minutes | `liv c [NAME]` | logo and wallpaper side by side |
-| `liv z` / `liv g` | stay on this one / go again | **Removing** | |
-| `liv o r` / `liv o n` | random order / by name | `liv d [NAME]` | remove a wallpaper (logo stays) |
-| `liv on` / `liv off` | slideshow on / off | `liv ld [NAME]` | remove a terminal logo (wallpaper stays) |
-| `liv lv on` / `off` | living wallpaper / still pictures |
-| `liv hw` / `liv sw` | hide every window (minimized, not closed): only the picture and the sidebar / show them all again | `liv dd [NAME]` | remove both |
-| **Effects** | | `liv u` | undo the last removal |
-| `liv r` | a new random mix now (`r on`, `r off`, `r calm on`) | `liv rs [NAME]` | bring one back from the Trash |
-| `liv f [NAME [VALUE]]` | living wallpaper settings | **Phone** | |
-| `liv pr` | saved configurations: `pr s NAME` save, `pr c NAME` check (on now), `pr x` uncheck (back), `pr r` random (`pr r all`: anything), `pr d NAME` delete | `liv i` / `liv is` | name what came from the phone / what waits in Drive |
-| `liv t` | test mode (`t on FOLDER`, `t n`, `t p`, `t off`) | | |
+## Every day
 
-`liv -b` works like `liv b`. A word `liv` does not know goes to `wall` as it is
-(`liv preset save Calm` = `wall preset save Calm`).
+| | | |
+|---|---|---|
+| `liv` | | open / close the sidebar (the same as `Meta+Shift+W`) |
+| `liv next` / `liv prev` | `n` / `p` | next / previous picture |
+| `liv mix` | `r` | a new random mix of effects now |
+| `liv mix on` / `off` | | a new mix at every picture / your own settings back |
+| `liv mix calm on` / `off` | | the mix calmer in the evening (19h) and at night (22h-7h) |
+| `liv windows hide` / `show` | `hw` / `sw` | minimize every window (only the picture and the sidebar) / show them all again |
 
-## Terminal: `logo-*`
+## The desktop
 
-| What | How |
+| | |
 |---|---|
-| Name of the logo in this terminal | `logo-name` |
-| Next / previous logo | `logo-next`, `logo-prev` |
-| Look through the logos | `logo-browse [NAME] [--since 2h] [--last 5]` (see [Browsing](terminal-logos.md#browsing)) |
-| Compare one logo's versions, or see its photo | `logo-compare NAME`, `logo-compare NAME --desktop`, `logo-compare NAME --photo` |
+| `liv status` | what is on screen, how it is drawn, when it changes |
+| `liv show NAME` | this picture now (part of the name is enough) |
+| `liv show` | the picture of the logo in this terminal |
+| `liv list` | every picture (`*` = on screen) |
+| `liv browse [NAME]` | look through the wallpapers in the terminal (`--since 2h`, `--last 5`, `--desktop-only`) |
+| `liv browse --logos [NAME]` | look through the terminal logos instead |
+| `liv slideshow on` / `off` | start / stop (off: your old wallpaper back) |
+| `liv slideshow pause` / `resume` | stay on this picture / change again |
+| `liv slideshow every 10m` | how often (m, h or d; at least 1m) |
+| `liv slideshow order random` / `name` | random order (every picture once before any repeats) / alphabetical |
+| `liv live on` / `off` | drawn live as coloured ASCII, with effects / still pictures |
 
-## Desktop: `wall`
+## Effects
 
-The [sidebar](sidebar.md) does all of this with a few keys; the commands are the same
-things, typed. Start the slideshow once (`wall on`, or *slideshow* in the sidebar); it
-then changes picture by itself.
-
-| What | How |
+| | |
 |---|---|
-| Status (picture on screen, next change) | `wall` |
-| Start / stop (`wall off` puts back the wallpaper you had before) | `wall on` or `wall on 10m` / `wall off` |
-| Next / previous picture | `wall next` / `wall prev` |
-| A given picture (part of the name is enough) | `wall set piccolo` |
-| The logo of this terminal | `wall shell` |
-| Name / list (`*` = on screen) | `wall name` / `wall list` |
-| How often | `wall every 30m` (m, h, d; at least 1m) |
-| Keep this one / change again | `wall pause` / `wall resume` |
-| Order | `wall order random` (each picture once before any repeats) / `wall order name` |
-| Look through the wallpapers | `wall browse [NAME] [--desktop-only] [--since 2h] [--last 5]` (see [Browsing](terminal-logos.md#browsing)) |
-| Living wallpaper on / off ([more](living-wallpaper.md)) | `wall live on` / `wall live off` |
-| Its settings, from the terminal | `wall fx` (all, with their values) / `wall fx speed` (one) / `wall fx transition focus` (change one) |
-| A new mix of effects at every picture ([more](living-wallpaper.md#random-mix)) | `wall random on` / `wall random now` / `wall random off` |
-| Saved configurations ([more](living-wallpaper.md#saved-configurations)) | `wall preset` / `wall preset save NAME` / `wall preset use NAME` / `wall preset check NAME` |
-| Test pictures on the desktop, then back ([more](living-wallpaper.md#test-mode)) | `wall test on [FOLDER]` / `wall test next` / `wall test off` |
-| The sidebar ([more](sidebar.md)) | `wall panel` (open / close) / `wall panel key Meta+Shift+W` (its shortcut) |
-| Every command of living-ascii, in one list | `wall commands` (or `liv all`) |
-| Only the picture: every window minimized (not closed) / all back | `wall windows hide` / `wall windows show` (or `liv hw` / `liv sw`) |
-| The sidebar's actions, typed | `wall inbox` (name the phone pictures) / `wall compare [NAME]` / `wall undo` |
-| All the commands | `wall help` |
+| `liv set` | every setting of the living wallpaper, with its value |
+| `liv set NAME [VALUE]` | one of them, or change it: `liv set transition focus`, `liv set shimmer on`, `liv set columns 200` |
+| `liv config` | the saved configurations (`[x]`: on now) |
+| `liv config save NAME` | save the settings as they are now |
+| `liv config on NAME` / `off` | put one on (kept at the next pictures) / your settings from before back |
+| `liv config random` | a random saved one (`random all`: a random mix of everything) |
+| `liv config delete NAME` | |
+| `liv test on [FOLDER]` | test mode: the desktop shows the pictures of FOLDER; `next`, `prev`, `off` |
 
-The pictures are in `~/Pictures/logo-wallpapers`, so they also work with Plasma's own
-slideshow (right-click the desktop, **Desktop and Wallpaper**, **Slideshow**, add the
-folder) if you prefer it to `wall`; don't use both at once.
+See [the living wallpaper](living-wallpaper.md) for every setting and effect.
+
+## Removing
+
+| | |
+|---|---|
+| `liv remove [NAME]` | the logo and its wallpaper (default: the picture on screen) |
+| `liv remove [NAME] --desktop` | the wallpaper only (the terminal logo stays) |
+| `liv remove [NAME] --terminal` | the terminal logo only (default: the one shown last) |
+| `liv undo` | put back what the last removal took |
+| `liv restore NAME` | bring a removed picture back from the Trash (`liv restore`: the list) |
+
+## The terminal logo
+
+| | |
+|---|---|
+| `liv logo next` / `prev` | the next / previous logo, in this terminal and the new ones |
+| `liv logo name` | the logo shown in this terminal |
+| `liv logo compare [NAME]` | the terminal logo and its wallpaper side by side |
+| `liv logo palette NAME` | its 3 main colours (hex) |
+
+## From your phone
+
+| | |
+|---|---|
+| `liv inbox` | fetch from Drive, let Claude name them, move them to `logos-in` (`--yes`, `--model sonnet`) |
+| `liv inbox status` | what waits in Drive |
+
+## The sidebar
+
+| | |
+|---|---|
+| `liv sidebar go` | back into the open sidebar from another window (`Meta+Ctrl+W`) |
+| `liv sidebar key COMBO` | its open / close shortcut, e.g. `Meta+Shift+W` (`none`: no shortcut) |
+| `liv sidebar go-key COMBO` | the "go" shortcut, e.g. `Meta+Ctrl+W` |
+| `liv sidebar shell PATH` | the shell in its terminal (`default`: yours) |
+
+## Behind liv
+
+`liv` runs internal programs kept off the PATH, in `~/.local/lib/living-ascii`: `wall`
+(the slideshow and the living wallpaper), `logo-convert` and `logo-wallpapers` (photos
+to logos to wallpapers, started by themselves when a photo arrives), `logo-inbox`,
+`art-drop`, `logo-undo`, `logo-restore`, `logo-compare`, `logo-palette`. The timers,
+the sidebar and the notifications use them directly; you never need to.

@@ -4,8 +4,7 @@
     restarts the shell: only the case around the same terminal changes.
       classic   plain black with a thin border
       tv        a small flat TV: rounded case, scanlines, glass
-      retro     an old monochrome computer monitor: beige case, green phosphor on
-                curved glass (crt.frag)
+      retro     a green phosphor screen: the terminal on slightly curved glass (crt.frag)
 */
 import QtQuick
 
@@ -17,8 +16,10 @@ Item {
     property string shell: ""
     property string shellName: "shell"
     property string captionText: ""
+    property color dim: "#555555"
     readonly property var styles: ["classic", "tv", "retro"]
     readonly property bool typing: term.status === Loader.Ready && term.item.typing
+    readonly property int shellPid: term.status === Loader.Ready ? term.item.shellPid : 0
     signal leave()
     signal switchStyle(int dir)
     function enter() { if (term.status === Loader.Ready) term.item.forceActiveFocus(); }
@@ -27,12 +28,7 @@ Item {
     // every look takes the same box (a terminal's proportions); the tv and the monitor
     // draw their case inside it, around a smaller screen
     readonly property real boxH: Math.round(width * 0.6)
-    readonly property real crtW: width                          // (the monitor fills the box)
-    readonly property real crtX: 0
-    readonly property real crtCase: boxH
-    readonly property var scr: style === "retro"
-        ? Qt.rect(16, 13, width - 32, boxH - 13 - 32)
-        : style === "tv"
+    readonly property var scr: style === "tv"
         ? Qt.rect(8, 8, width - 16, boxH - 16)
         : Qt.rect(0, 0, width, boxH)
     readonly property real capY: boxH + 6
@@ -49,62 +45,6 @@ Item {
         border.width: 1
         border.color: tv.typing ? tv.accent : "#262626"
     }
-    Item {                                                   // retro: an old monochrome monitor
-        x: tv.crtX; width: tv.crtW; height: tv.crtCase
-        opacity: tv.style === "retro" ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 220 } }
-        Rectangle {                                          // the beige plastic case
-            anchors.fill: parent
-            radius: 14
-            border.width: 1; border.color: "#9c9586"
-            gradient: Gradient {
-                GradientStop { position: 0; color: "#e2ddd0" }
-                GradientStop { position: 1; color: "#c3bcac" }
-            }
-        }
-        Rectangle {                                          // the recessed ring around the glass
-            x: tv.scr.x - tv.crtX - 8; y: tv.scr.y - 8
-            width: tv.scr.width + 16; height: tv.scr.height + 16
-            radius: 18
-            color: "#2a2924"
-            border.width: 2; border.color: "#b2ab9b"
-        }
-        Item {                                               // the strip under the glass
-            x: 18; y: tv.scr.y + tv.scr.height + 8
-            width: tv.crtW - 36; height: 20
-            Text {                                           // the badge
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                text: "LIV"
-                font.family: tv.fontName; font.pixelSize: 12; font.bold: true; font.letterSpacing: 3
-                color: "#6e685b"
-                style: Text.Raised; styleColor: "#f2eee4"
-            }
-            Row {                                            // vent slots
-                anchors.centerIn: parent
-                spacing: 5
-                Repeater {
-                    model: 9
-                    Rectangle { width: 3; height: 14; radius: 1.5; color: "#9e9789" }
-                }
-            }
-            Row {
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                spacing: 10
-                Rectangle {                                  // the power light: green, bright while typing
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 7; height: 7
-                    color: tv.typing ? "#5dff7a" : "#2f7a3c"
-                    border.width: 1; border.color: "#5f5a4f"
-                    Behavior on color { ColorAnimation { duration: 200 } }
-                }
-                Rectangle {                                  // the power button
-                    width: 26; height: 14; radius: 3
-                    color: "#d6d0c2"
-                    border.width: 1; border.color: "#8f897b"
-                }
-            }
-        }
-    }
     Rectangle {                                              // the screen's background (and classic's box)
         x: tv.scr.x; y: tv.scr.y; width: tv.scr.width; height: tv.scr.height
         Behavior on x { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
@@ -113,9 +53,9 @@ Item {
         Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         id: glass
         color: "#000000"
-        radius: tv.style === "retro" ? 12 : tv.style === "tv" ? 7 : 2
-        border.width: tv.style === "classic" ? 1 : 0
-        border.color: tv.typing ? tv.accent : "#3a3a3a"
+        radius: tv.style === "retro" ? 6 : tv.style === "tv" ? 7 : 2
+        border.width: tv.style === "tv" ? 0 : 1
+        border.color: tv.typing ? tv.accent : tv.style === "retro" ? "#16261a" : "#2a2a2a"
         clip: true
 
         Loader {                                             // the terminal itself
@@ -185,24 +125,35 @@ Item {
         }
     }
 
-    // ---- the caption: what the menu ran, the frame dots, the shell and its light ------
+    // ---- the bottom bar: closes the sidebar's frame, like its top bar ------------------
+    //   └─[ $ liv n ]───────────────────────[ ■ □ □ classic ]─┘
     Item {
-        x: 2
+        x: 0
         y: tv.capY
-        width: tv.width - 2 * x
-        height: 16
-        Text {
-            anchors { left: parent.left; right: right.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
-            font.family: tv.fontName; font.pixelSize: 12
+        width: tv.width
+        height: 18
+        Text {                                               // └─[ what the menu ran, or an error ]
+            id: capLeft
+            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+            width: Math.min(implicitWidth, parent.width - right.width - 24)
+            font.family: tv.fontName; font.pixelSize: 14
             textFormat: Text.StyledText
             elide: Text.ElideRight
-            text: tv.captionText
+            color: tv.dim
+            text: "└─[ " + tv.captionText + "<font color=\"" + tv.dim + "\"> ]</font>"
+        }
+        Text {                                               // the line between, to the right part
+            anchors { left: capLeft.right; right: right.left; verticalCenter: parent.verticalCenter }
+            clip: true
+            font.family: tv.fontName; font.pixelSize: 14
+            color: tv.dim
+            text: "─".repeat(120)
         }
         Row {
             id: right
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            spacing: 10
-            Row {                                            // which frame: click a dot
+            Text { font.family: tv.fontName; font.pixelSize: 14; color: tv.dim; text: "[ " }
+            Row {                                            // which look: click a square
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 5
                 Repeater {
@@ -210,7 +161,7 @@ Item {
                     Rectangle {
                         required property var modelData
                         required property int index
-                        width: 7; height: 7                  // squares: the look on now is filled
+                        width: 7; height: 7                  // the look on now is filled
                         anchors.verticalCenter: parent.verticalCenter
                         color: tv.style === modelData ? tv.accent : "transparent"
                         border.width: 1
@@ -223,13 +174,13 @@ Item {
                 }
             }
             Text {                                           // the look's name, in a fixed width:
-                anchors.verticalCenter: parent.verticalCenter  // the squares never move
-                width: nameWidth.advanceWidth
-                font.family: tv.fontName; font.pixelSize: 11
+                width: nameWidth.advanceWidth                // the squares never move
+                font.family: tv.fontName; font.pixelSize: 14
                 color: "#8a8a8a"
-                text: tv.style
-                TextMetrics { id: nameWidth; font.family: tv.fontName; font.pixelSize: 11; text: "classic" }
+                text: " " + tv.style
+                TextMetrics { id: nameWidth; font.family: tv.fontName; font.pixelSize: 14; text: " classic" }
             }
+            Text { font.family: tv.fontName; font.pixelSize: 14; color: tv.dim; text: " ]─┘" }
         }
     }
 }

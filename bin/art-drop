@@ -2,16 +2,16 @@
 """Remove a logo from the terminal, from the desktop wallpapers, or from both.
 Used by the commands (this one is not meant to be typed):
 
-  logo-drop [NAME]     terminal only   (default: the logo shown last in a terminal)
-  wall drop [NAME]     desktop only    (default: the wallpaper on screen)
-  drop-both [NAME]     both            (default: the logo shown last in a terminal)
-  wall restore NAME    bring a wallpaper back
+  liv remove --terminal [NAME]     terminal only   (default: the logo shown last in a terminal)
+  liv remove --desktop [NAME]     desktop only    (default: the wallpaper on screen)
+  liv remove [NAME]     both            (default: the logo shown last in a terminal)
+  liv restore NAME    bring a wallpaper back
 
   art-drop shell|desk|both [NAME]     art-drop unhide NAME
 
 Everything removed goes to the Trash. The photo in ~/Pictures/logos-in/done is kept
 while the terminal or the desktop still uses it, and goes to the Trash when neither
-does. logo-undo reverses the last removal of any kind.
+does. liv undo reverses the last removal of any kind.
 
 The desktop side is remembered in
 ~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json:
@@ -101,7 +101,7 @@ for (const d of desktops()) {
         plugin, _, image = line.partition("\t")
         path = urllib.parse.unquote(image[7:] if image.startswith("file://") else image)
         if plugin != "org.kde.image" or os.path.dirname(path) != PICS:
-            return None, "the desktop is not showing a logo wallpaper (start it with: wall on)"
+            return None, "the desktop is not showing a logo wallpaper (start it with: liv slideshow on)"
         shown.add(name_of(path))
     if len(shown) != 1:
         return None, "your screens show different wallpapers: " + ", ".join(sorted(shown))
@@ -111,7 +111,7 @@ for (const d of desktops()) {
 def choose(question, options):
     """Ask in the terminal; without one, refuse and say how to name it."""
     if not sys.stdin.isatty():
-        sys.exit(question + " Give the name, e.g. drop-both " + options[0])
+        sys.exit(question + " Give the name, e.g. liv remove " + options[0])
     print(question)
     for i, o in enumerate(options, 1):
         print(f"  {i}) {o}")
@@ -125,7 +125,7 @@ def default_name(where):
     shell = shell_current()
     if where == "shell":
         if not shell:
-            sys.exit("No logo shown in this terminal yet: give a name, e.g. logo-drop NAME")
+            sys.exit("No logo shown in this terminal yet: give a name, e.g. liv remove --terminal NAME")
         if not os.path.isfile(os.path.join(LOGOS, shell + ".txt")):
             sys.exit(f"The logo in this terminal ({shell}) is already removed from the terminal. "
                      "Give a name to remove another one.")
@@ -133,7 +133,7 @@ def default_name(where):
     desk, why = desk_current()
     if where == "desk":
         if not desk:
-            sys.exit(f"Cannot tell which wallpaper to remove: {why}. Give a name: wall drop NAME")
+            sys.exit(f"Cannot tell which wallpaper to remove: {why}. Give a name: liv remove --desktop NAME")
         if not os.path.isfile(os.path.join(PICS, desk + ".png")):
             sys.exit(f"The wallpaper on screen ({desk}) is already removed; it changes within a minute.")
         return desk
@@ -142,7 +142,7 @@ def default_name(where):
         return choose(f"This terminal shows {shell} but the desktop shows {desk}.", [shell, desk])
     if shell or desk:
         return shell or desk
-    sys.exit("Nothing shown in this terminal or on the desktop: give a name, e.g. drop-both NAME")
+    sys.exit("Nothing shown in this terminal or on the desktop: give a name, e.g. liv remove NAME")
 
 
 def refresh():
@@ -163,19 +163,19 @@ def drop(where, name):
 
     if where == "shell":
         if not has_logo:
-            sys.exit(f"No terminal logo called {name}." + (" Its wallpaper is still there (wall drop to remove it)." if on_desk else ""))
+            sys.exit(f"No terminal logo called {name}." + (" Its wallpaper is still there (liv remove --desktop to remove it)." if on_desk else ""))
         trashed.append(logo)
         said.append(f"Removed logo {name} from the terminal")
         if on_desk:
             desk["only"][name] = time.time()
-            said.append("its wallpaper stays (wall drop to remove it too)")
+            said.append("its wallpaper stays (liv remove --desktop to remove it too)")
     elif where == "desk":
         if not on_desk:
             sys.exit(f"No wallpaper called {name} (see: wall list).")
         if has_logo:
             desk["hidden"][name] = time.time()
             said.append(f"Removed wallpaper {name} from the desktop")
-            said.append("its terminal logo stays (logo-drop to remove it too)")
+            said.append("its terminal logo stays (liv remove --terminal to remove it too)")
         else:
             said.append(f"Removed wallpaper {name}; it was not in the terminal either")
     else:
@@ -202,7 +202,7 @@ def drop(where, name):
     refresh()
     print("\n".join(said))
     if trashed:
-        print("In the Trash if you change your mind (logo-undo).")
+        print("In the Trash if you change your mind (liv undo).")
 
 
 def unhide(name):
@@ -221,11 +221,11 @@ def unhide(name):
     found = {p: v for p, v in restore.logo_files_in_trash().items()
              if os.path.dirname(p) == DONE and re.fullmatch(re.escape(name) + r"(-\d+)?", restore.stem_of(p))}
     if not found or restore.restore(name, found):
-        sys.exit(f"No wallpaper or photo called {name} to bring back (see: wall list, logo-restore).")
+        sys.exit(f"No wallpaper or photo called {name} to bring back (see: wall list, liv restore).")
     desk["only"][name] = time.time()
     save_desk(desk)
     refresh()
-    print(f"Wallpaper {name} is back (desktop only; logo-restore {name} for the terminal)")
+    print(f"Wallpaper {name} is back (desktop only; liv restore {name} for the terminal)")
 
 
 def main():
@@ -237,7 +237,7 @@ def main():
     name = name_of(" ".join(args[1:])) if args[1:] else None
     if where == "unhide":
         if not name:
-            sys.exit("Which one? wall restore NAME")
+            sys.exit("Which one? liv restore NAME")
         return unhide(name)
     drop(where, name or default_name(where))
 

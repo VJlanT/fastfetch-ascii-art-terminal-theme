@@ -12,7 +12,7 @@ import tempfile
 import time
 
 m = importlib.machinery.SourceFileLoader(
-    "lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+    "lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 fix, square = sys.argv[1], sys.argv[2]
 vis = lambda l: re.sub(r"\x1b\[[0-9;]*m", "", l)
 fails = 0

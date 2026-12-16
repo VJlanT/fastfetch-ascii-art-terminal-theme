@@ -2,25 +2,27 @@
 
 [← back to the README](../README.md)
 
-`wall panel` opens a terminal-like sidebar on the left of the screen, and closes it
+`liv` opens a terminal-like sidebar on the left of the screen, and closes it
 again. To open and close it with a key, choose one once:
 
 ```sh
-wall panel key Meta+Shift+W      # Meta is the Windows key
-wall panel key none              # no shortcut any more
+liv sidebar key Meta+Shift+W      # Meta is the Windows key
+liv sidebar key none              # no shortcut any more
 ```
 
 While it is open you can still work in your other windows: it takes the keyboard when it
-opens or when you click it, and lets it go when another window is used. A second shortcut
+opens or when you click it, and lets it go when another window is used. Its top bar shows
+which: after *wall*, a tiny snake of braille dots goes round (`┌─[ wall ⠏ ]`) while you
+are in it, and stops, grey, while you are elsewhere. A second shortcut
 brings you straight back into it, without closing or reloading anything (and opens it if it
 is closed):
 
 ```sh
-wall panel go-key Meta+Ctrl+W     # wall panel go: the same, typed
+liv sidebar go-key Meta+Ctrl+W     # liv sidebar go: the same, typed
 ```
 
 The shortcut is a normal KDE one: it is listed as **Wall panel** in System Settings,
-**Shortcuts**, where it can be changed too. `wall panel key` refuses a combination
+**Shortcuts**, where it can be changed too. `liv sidebar key` refuses a combination
 another shortcut already uses.
 
 It shows the picture on screen, small and in its colours, with its 3 colours, then the
@@ -40,8 +42,12 @@ under the cursor. The *actions* section does what would otherwise need a termina
 hide every window to see only the picture (and show them all again), name the phone pictures (it says how many wait), compare the logo and the wallpaper,
 browse, remove this wallpaper (it asks first) and undo; the ones that need a terminal
 open in a new Konsole window. The last section, *help*, lists every command of living-ascii by
-group (the same list as `liv all`), each with its `liv` letters; `Enter` on one copies it,
+group (the same list as `liv help`), each with its `liv` letters; `Enter` on one copies it,
 ready to paste in a terminal.
+
+The keys only move around and open things to look at; whatever acts (next picture, new
+mix, remove, windows...) is a line in a section, done with `Enter`, so a stray key press
+launches nothing.
 
 | Key | |
 |---|---|
@@ -49,14 +55,8 @@ ready to paste in a terminal.
 | `h` `l` (or ← →) | change the value; on *picture*: previous / next; on a section: close / open |
 | `Enter` / `Space` | toggle, open or close a section, or type a colour on *my colour 1-3* |
 | `/` | choose a picture by name: type to filter, ↑ ↓, `Enter` |
-| `n` `p` | next / previous picture (in test mode: test picture) |
-| `r` | a new random mix now (when *random mix* is on) |
 | `x` | on a configuration: delete it (`y` to confirm) |
-| `i` | name the phone pictures waiting (`logo-inbox name`, in a new window) |
-| `c` / `b` | the logo and the wallpaper side by side / browse the wallpapers (new window) |
-| `d` / `u` | remove this wallpaper (`y` to confirm) / undo the last removal |
 | `e` | the last error, whole (over the terminal) |
-| `m` / `M` | hide every window (minimized), only the picture and the sidebar / show them all again |
 | `g` `G` | top / bottom |
 | `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of living-ascii |
 | `t` | type in the terminal at the bottom (`Esc`: back to the menu) |
@@ -89,20 +89,19 @@ while the look changes:
 
 - **classic**: plain black, a thin border;
 - **tv**: a small flat TV, rounded, with scanlines and a glass reflection;
-- **retro**: an old monochrome computer monitor: a beige case, a green phosphor
-  screen on slightly curved glass (a shader: scanlines, glow, flicker).
+- **retro**: a green phosphor screen, the terminal on slightly curved glass (a shader:
+  scanlines, glow, flicker).
 
 It runs your own shell (`$SHELL`), or the one you choose:
 
 ```sh
-wall panel shell ~/my-shell/mysh    # any program that reads commands (a shell of your own)
-wall panel shell default            # your own shell again
+liv sidebar shell ~/my-shell/mysh    # any program that reads commands (a shell of your own)
+liv sidebar shell default            # your own shell again
 ```
 
 It needs the terminal component `qmltermwidget` (Arch: `sudo pacman -S qmltermwidget`);
 without it the sidebar works the same, with an empty terminal. A shell other than fish can
 run `liv` too: it is also a program (`bin/liv`), which calls the fish function.
 
-The sidebar uses two commands of its own, which can be handy in scripts:
-`wall json` (everything it shows, as JSON) and `wall preview NAME [COLUMNS] [ROWS]`
-(a picture as coloured characters, as JSON).
+Behind the scenes it asks the internal `wall` program (`wall json`: everything it shows;
+`wall preview NAME`: a picture as coloured characters).

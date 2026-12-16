@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the logo system:
-#   converter + watcher  (~/.local/bin/logo-convert, logo-convert.path)
-#   palette              (~/.local/bin/logo-palette, __logo_apply_palette)
-#   fish commands        (logo-name, logo-next, logo-prev, logo-drop, logo-browse)
+#   converter + watcher  (~/.local/lib/living-ascii/logo-convert, logo-convert.path)
+#   palette              (~/.local/lib/living-ascii/logo-palette, __logo_apply_palette)
+#   fish commands        (__liv_logo_name, __liv_logo_next, __liv_logo_prev, __liv_logo_drop, __liv_logo_browse)
 #   recovery             (logo-undo, logo-restore)
 # Uses only zz-t-* names, removes everything it creates (Trash entries included),
 # and puts back the rotation position and last-drop record afterwards.
@@ -14,6 +14,8 @@ FAILED=$IN/failed
 OUT=~/.config/fastfetch/logos
 TRASH=~/.local/share/Trash
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# the internal programs (off the PATH since liv): reachable by name here, for the tests
+export PATH="$HOME/.local/lib/living-ascii:$PATH"
 CHECK="$HERE/sgrcheck.py"
 FIX=$(mktemp -d)
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=236x236 -frames:v 1 "$FIX/square.jpg"
@@ -25,7 +27,7 @@ BIG=$FIX/big.jpg                   # 1000x1000, used for slow and truncated copi
 COLOURED_LOGO=$OUT/zz-t-fixture.txt
 python3 -I - "$SQUARE" "$COLOURED_LOGO" <<'EOF'
 import importlib.machinery, os, sys
-m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(m.convert(sys.argv[1])) + "\n")
 EOF
 PASS=0; FAIL=0
@@ -92,7 +94,7 @@ ffmpeg -loglevel error -y -f lavfi -i "testsrc2=s=320x240:rate=10" -t 1.2 "$G/an
 head -c 3000 "$G/anim.gif" > "$G/half.gif"
 python3 -I - "$G/anim.gif" "$G/half.gif" <<'EOF' && ok "GIF: a whole one is complete, a half-copied one is not; 12 frames of 0.1 s" || bad "GIF reading" "complete or delays wrong"
 import importlib.machinery, os, sys
-m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 d = m.gif_delays(sys.argv[1])
 sys.exit(0 if m.gif_complete(sys.argv[1]) and not m.gif_complete(sys.argv[2]) and len(d) == 12 and all(abs(x - 0.1) < 1e-6 for x in d) else 1)
 EOF
@@ -156,7 +158,7 @@ else bad "slow copy" "not processed"; fi
 if waitfor "[ -f $DONE/zz-t-veryslow.jpg ]" 30; then
   python3 -I - "$OUT/zz-t-veryslow.txt" "$BIG" <<'EOF' && ok "very slow copy (2.5 s pause) converted from complete file" || bad "very slow copy" "logo made from a half-written file"
 import importlib.machinery, os, sys
-m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 got = open(sys.argv[1], encoding="utf-8").read().rstrip("\n").split("\n")
 sys.exit(0 if got == m.convert(sys.argv[2]) else 1)
 EOF
@@ -172,7 +174,7 @@ rm -f "$tmp" "$tmp.raw" "$tmp.out"
 if [ -f ~/Downloads/MontanaPalmers.txt ] && [ -f "$DONE/MontanaPalmers.jpg" ]; then
 python3 -I - "$DONE/MontanaPalmers.jpg" <<'EOF' && ok "accuracy vs website export (Montana)" || bad "accuracy vs website" "below threshold"
 import importlib.machinery, os, re, sys
-m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/bin/logo-convert")).load_module()
+m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 mine = [re.sub(r"\x1b\[[0-9;]*m", "", l) for l in m.convert(sys.argv[1])]
 site = open(os.path.expanduser("~/Downloads/MontanaPalmers.txt"), encoding="ascii").read().split("\n")[:len(mine)]
 site = [l.ljust(80)[:80] for l in site] + [" " * 80] * (len(mine) - len(site))
@@ -200,7 +202,7 @@ WP=~/Pictures/logo-wallpapers
 if python3 -c 'import cairo' 2>/dev/null; then
   python3 -I - "$COLOURED_LOGO" "$FIX/wall.png" <<'EOF' && ok "wallpaper: 1920x1080, black background, art centred in the logo's own colours" || bad "wallpaper picture" "see above"
 import importlib.machinery, os, re, struct, subprocess, sys
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 m.render(open(sys.argv[1]).read().rstrip("\n").split("\n"), sys.argv[2])
 raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", sys.argv[2], "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
 w, h = 1920, 1080
@@ -225,7 +227,7 @@ EOF
   # 150-column wallpaper; a new photo with the same name replaces both
   same150(){ python3 -I - "$1" <<'EOF'
 import importlib.machinery, os, sys, tempfile
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 name = sys.argv[1]
 logo = os.path.expanduser(f"~/.config/fastfetch/logos/{name}.txt")
 ref = tempfile.mktemp(suffix=".png")
@@ -248,7 +250,7 @@ EOF
   # the living wallpaper gets the same picture: the photo cropped as the PNG, and its description
   python3 -I - <<'EOF' && ok "living wallpaper data: cropped photo and description, matching the PNG" || bad "living wallpaper data" "see above"
 import importlib.machinery, json, os
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 m.load_settings()
 d = json.load(open(os.path.join(m.LIVE_DIR, "zz-t-pipe.json")))
 assert d["v"] == m.LIVE_VERSION and len(d["pal"]) == 3 and d["cols"] == m.format_of(d["ratio"])[1], d
@@ -267,7 +269,7 @@ EOF
   cp "$SQUARE" "$DONE/zz-t-wide.jpg"; printf 'x\n' > "$OUT/zz-t-wide.txt"
   python3 -I - "$DONE" <<'EOF' && ok "wallpaper drawn from the photo with the columns of its format; logo without photo uses the logo" || bad "wallpaper columns" "see above"
 import importlib.machinery, os, re, sys
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 vis = lambda l: len(re.sub(r"\x1b\[[0-9;]*m", "", l))
 used = {}
 lines = m.art("zz-t-wide", os.path.expanduser("~/.config/fastfetch/logos/zz-t-wide.txt"), used)
@@ -280,7 +282,7 @@ EOF
   # spread palette: the 3 colours farthest apart, rare ones ignored
   python3 -I - <<'EOF' && ok "logo-palette --spread: the 3 colours farthest apart, a few stray characters ignored" || bad "spread palette" "see above"
 import importlib.machinery, os
-m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/bin/logo-palette")).load_module()
+m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/lib/living-ascii/logo-palette")).load_module()
 cell = lambda r, g, b, n: f"\x1b[38;2;{r};{g};{b}m#" * n
 text = cell(200, 40, 40, 500) + cell(170, 30, 30, 400) + cell(40, 60, 210, 120) + cell(40, 200, 60, 80) + cell(250, 250, 0, 1)
 got = m.spread(text)
@@ -290,7 +292,7 @@ EOF
   # formats: wide 300, landscape 250, square 200, portrait 150; settings can change them
   python3 -I - <<'EOF' && ok "formats: wide 300, landscape 250, square 200, portrait and taller 150 columns; settings override" || bad "formats" "see above"
 import importlib.machinery, os, tempfile
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 got = [m.format_of(r) for r in (9 / 16, 0.64, 0.66, 3 / 4, 0.89, 0.91, 1.0, 1.11, 1.13, 4 / 3, 2.2)]
 assert got == [("wide", 300)] * 2 + [("landscape", 250)] * 3 + [("square", 200)] * 3 + [("portrait", 150)] * 3, got
 conf = tempfile.mktemp()
@@ -310,7 +312,7 @@ EOF
   # plus wallpapers kept after their logo was dropped (as logo-wallpapers decides)
   python3 -I - <<'EOF' && ok "one wallpaper per logo (plus the kept, minus the dropped)" || bad "wallpaper count" "see above"
 import importlib.machinery, os
-m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/bin/logo-wallpapers")).load_module()
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
 want = {n for n in m.snapshot() if not n.startswith("zz-t-")}
 have = {f[:-4] for f in os.listdir(m.OUT_DIR) if f.endswith(".png") and not f.startswith("zz-t-")}
 assert want == have, f"missing {sorted(want - have)[:5]}, extra {sorted(have - want)[:5]}"
@@ -321,61 +323,67 @@ fi
 
 echo "== desktop slideshow (wall), without touching the desktop"
 while read -r line; do
-  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
-done < <(python3 -I "$HERE/wall.py" 2>&1)
+  case "$line" in
+    PASS*) ok "${line#PASS  }";;
+    FAIL*) bad "${line#FAIL  }" "see above";;
+    "EXIT  0"|"EXIT  1") ;;                        # 1: some failed (reported above)
+    EXIT*) bad "wall tests" "the test script stopped (${line}): see the error above";;
+    *) echo "      $line";;
+  esac
+done < <(python3 -I "$HERE/wall.py" 2>&1; echo "EXIT  $?")
 systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "wall.timer" "not active"
 
-echo "== liv (short commands), against stand-ins that only say what they would run"
+echo "== liv (one command), against stand-ins that only say what they would run"
+L=$(mktemp -d)
+cp "$HERE/../bin/liv" "$L/liv"
+for p in wall art-drop logo-undo logo-restore logo-compare logo-palette logo-inbox; do
+  printf '#!/bin/sh\n[ "%s $*" = "wall name" ] && { echo Cur; exit 0; }\necho "%s $*"\n' "$p" "$p" > "$L/$p"; chmod +x "$L/$p"
+done
+got=$(cd "$L" && for c in "" "n" "p" "r" "mix on" "mix calm off" "hw" "sw" "status" "show Gho" "show" "list" "browse" \
+  "slideshow pause" "slideshow every 10m" "slideshow order random" "live on" "set speed 2" "config" "config on Calm" "config off" \
+  "config random all" "test next" "remove" "remove X --desktop" "remove --terminal" "undo" "restore X" "logo palette X" \
+  "logo compare X" "inbox" "inbox status" "sidebar go"; do ./liv $c 2>&1; done | tr '\n' '|')
+want="wall panel|wall next|wall prev|wall random now|wall random on|wall random calm off|wall windows hide|wall windows show|wall status|wall set Gho|wall shell|wall list|wall browse|wall pause|wall every 10m|wall order random|wall live on|wall fx speed 2|wall preset list|wall preset check Calm|wall preset uncheck|wall preset random all|wall test next|art-drop both Cur|art-drop desk X|art-drop shell|logo-undo |logo-restore X|logo-palette X|logo-compare X|logo-inbox name|logo-inbox status|wall panel go|"
+[ "$got" = "$want" ] && ok "liv: every command (and n p r hw sw) runs the right program" || bad "liv commands" "got: $got"
+"$L/liv" nope >/dev/null 2>&1 && bad "liv" "an unknown command is accepted" || ok "liv: an unknown command is refused"
+missing=$(for w in $("$L/liv" help | awk '/^  liv /{split(substr($0, 3, 21), u, " "); if (u[2] != "") print u[2]}' | sort -u); do "$L/liv" help "$w" >/dev/null 2>&1 || echo "$w"; done)
+[ -z "$missing" ] && ok "liv help: every command in the list has its help" || bad "liv help" "no help for: $missing"
 if command -v fish >/dev/null; then
-  got=$(fish --no-config -c '
-    for f in wall logo-drop drop-both logo-undo logo-restore logo-next logo-prev logo-browse logo-compare logo-inbox
+  got=$(PATH="$L:$PATH" fish --no-config -c '
+    for f in __liv_logo_next __liv_logo_prev __liv_logo_name __liv_logo_browse
       function $f --inherit-variable f; echo $f $argv; end
     end
-    function logo-name; echo Shown; end
     source '"$HERE"'/../fish/functions/liv.fish
-    liv; liv n; liv s Gho; liv o r; liv z; liv r; liv r calm off; liv pr c Calm; liv lv on; liv d; liv ld X; liv dd
-    liv u; liv rs X; liv ln; liv -b -s 2h; liv bw; liv c; liv i; liv is; liv t n; liv preset save Y; liv f speed 2' 2>&1 | tr '\n' '|')
-  want="wall panel|wall next|wall set Gho|wall order random|wall pause|wall random now|wall random calm off|wall preset check Calm|wall live on|wall drop|logo-drop X|drop-both|logo-undo|logo-restore X|logo-next|logo-browse -s 2h|wall browse|logo-compare Shown|logo-inbox name|logo-inbox status|wall test next|wall preset save Y|wall fx speed 2|"
-  [ "$got" = "$want" ] && ok "liv: every letter runs the right command" || bad "liv" "got: $got"
-  fish --no-config -c 'source '"$HERE"'/../fish/functions/liv.fish; liv ?' | grep -q 'phone' && ok "liv ?: the list" || bad "liv ?" "no list"
+    liv logo next; liv logo prev; liv logo name; liv browse --logos --last 5; liv n' 2>&1 | tr '\n' '|')
+  [ "$got" = "__liv_logo_next|__liv_logo_prev|__liv_logo_name|__liv_logo_browse --last 5|wall next|" ] \
+    && ok "liv (fish): the terminal logo in this shell, the rest to the liv program" || bad "liv fish" "got: $got"
   fish -n "$HERE/../fish/completions/liv.fish" && ok "liv: completions parse" || bad "liv completions" "fish -n failed"
-  out=$(wall commands); for c in liv wall logo-browse logo-inbox logo-undo logo-restore drop-both logo-palette; do
-    printf '%s' "$out" | grep -q "^  $c" || { bad "liv all" "$c missing"; c=x; break; }
-  done; [ "$c" = x ] || ok "liv all / wall commands: every command listed"
-  # every command in the list exists (as a program or a fish function)
-  missing=$(wall commands --json | python3 -c 'import json,sys; print(" ".join(sorted({c["cmd"].split()[0] for c in json.load(sys.stdin)})))' \
-    | xargs -n1 fish -c 'type -q $argv[1]; or echo $argv[1]' 2>/dev/null)
-  [ -z "$missing" ] && ok "wall commands: each one exists" || bad "wall commands" "not found: $missing"
-else
-  echo "      skipped: needs fish"
 fi
+rm -rf "$L"
 
 echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
   # json as the real one, but never in test mode (you may be in the middle of one)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"next\\": False, \\"text\\": \\"fade\\"}]; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/bin/wall" "$HOME/.local/bin/wall" > "$T/wall"
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
   chmod +x "$T/wall"
   # (living mode, slideshow on) open configurations, check T; open transitions, next transition; colour version on; picker: type "a", Enter; next picture
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjjljljjjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
-  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
-    "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|next|") ok "sidebar: keys check a configuration, change settings, pick a picture, go to the next one ($got)";;
+    "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|") ok "sidebar: keys check a configuration, change settings, pick a picture; n does nothing ($got)";;
     *) bad "sidebar keys" "recorded: ${got:-nothing}";;
   esac
   [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"
-  # ? shows the keys (any key back), d asks first (y: removed), then undo, compare, inbox, browse
+  # only the sections act: the letters that used to (n p r d u i c b m M) do nothing by accident
   : > "$T/log"
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=??xdydxucib" --shot="$T/shot2.png" >/dev/null 2>&1
-  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
-  case "$got" in
-    "drop "*"|undo|compare|inbox|browse|") ok "sidebar: ? lists the keys, d asks before removing (any other key: no), u c i b run ($got)";;
-    *) bad "sidebar action keys" "recorded: ${got:-nothing}";;
-  esac
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=??xnprdyuicbmM" --shot="$T/shot2.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
+  [ -z "$got" ] && [ -s "$T/shot2.png" ] && ok "sidebar: stray letters launch nothing (only the sections act)" || bad "sidebar stray keys" "ran: ${got:-no screenshot}"
   # the help section: open it (last line), Enter on a command copies it and runs nothing
   : > "$T/log"
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=G\\njjj\\n" --shot="$T/shot3.png" >/dev/null 2>&1
-  got=$(grep -v '^json\|^preview\|^commands' "$T/log" 2>/dev/null | tr '\n' '|')
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   [ -z "$got" ] && [ -s "$T/shot3.png" ] && ok "sidebar: help section lists the commands, Enter copies without running" || bad "sidebar help" "ran: ${got:-no screenshot}"
   rm -rf "$T"
 else
@@ -399,7 +407,7 @@ printf 'plain\n' > "$OUT/zz-t-plain.txt"
 # colour families (logo-palette --hues): a pink in many shades beats a big grey and cream
 python3 -I - <<'EOF' && ok "palette --hues: colour families for the chosen logos only; settings file kept" || bad "palette hues" "see above"
 import importlib.machinery, os, tempfile, io, contextlib
-m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/bin/logo-palette")).load_module()
+m = importlib.machinery.SourceFileLoader("lp", os.path.expanduser("~/.local/lib/living-ascii/logo-palette")).load_module()
 d = tempfile.mkdtemp()
 m.CONF = os.path.join(d, "conf")
 cell = lambda c: "\x1b[38;2;%d;%d;%dm#" % c
@@ -506,112 +514,115 @@ long=$(echo "$narrow" | awk '{ if (length($0) > 100) n++ } END { print n+0 }')
 rm -f "$OUT/zz-t-plain.txt"
 
 echo "== fish commands"
-res=$(ffish 'fish_greeting >/dev/null; echo (basename (cat ~/.cache/fastfetch-logo-current-name) .txt); logo-name')
-[ "$(echo "$res" | sed -n 1p)" = "$(echo "$res" | sed -n 2p)" ] && ok "logo-name matches the logo shown" || bad "logo-name" "$res"
+res=$(ffish 'fish_greeting >/dev/null; echo (basename (cat ~/.cache/fastfetch-logo-current-name) .txt); __liv_logo_name')
+[ "$(echo "$res" | sed -n 1p)" = "$(echo "$res" | sed -n 2p)" ] && ok "__liv_logo_name matches the logo shown" || bad "__liv_logo_name" "$res"
 
-res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; set b (logo-name); logo-prev >/dev/null; set c (logo-name); logo-prev >/dev/null; logo-next >/dev/null; set d (logo-name); echo $a $b $c $d')
+res=$(ffish 'fish_greeting >/dev/null; set a (__liv_logo_name); __liv_logo_next >/dev/null; set b (__liv_logo_name); __liv_logo_prev >/dev/null; set c (__liv_logo_name); __liv_logo_prev >/dev/null; __liv_logo_next >/dev/null; set d (__liv_logo_name); echo $a $b $c $d')
 set -- $res
-[ "$1" = "$3" ] && [ "$1" = "$4" ] && [ "$1" != "$2" ] && ok "logo-next / logo-prev move one step and back" || bad "next/prev" "$res"
+[ "$1" = "$3" ] && [ "$1" = "$4" ] && [ "$1" != "$2" ] && ok "__liv_logo_next / __liv_logo_prev move one step and back" || bad "next/prev" "$res"
 
 n=$(find "$OUT" -maxdepth 1 -name '*.txt' | wc -l)
 first=$(find "$OUT" -maxdepth 1 -name '*.txt' | sort | head -1 | xargs -d '\n' basename -s .txt)
 last=$(find "$OUT" -maxdepth 1 -name '*.txt' | sort | tail -1 | xargs -d '\n' basename -s .txt)
 echo $(( n - 1 )) > ~/.cache/fastfetch-logo-index
-res=$(ffish 'fish_greeting >/dev/null; set a (logo-name); logo-next >/dev/null; set b (logo-name); logo-prev >/dev/null; set c (logo-name); echo "$a|$b|$c"')
+res=$(ffish 'fish_greeting >/dev/null; set a (__liv_logo_name); __liv_logo_next >/dev/null; set b (__liv_logo_name); __liv_logo_prev >/dev/null; set c (__liv_logo_name); echo "$a|$b|$c"')
 [ "$res" = "$last|$first|$last" ] && ok "next/prev wrap around the ends" || bad "wrap-around" "got $res, expected $last|$first|$last"
 
-out=$(echo q | ffish logo-browse 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
-echo "$out" | grep -q "\[1/$n\]" && ok "logo-browse shows [1/$n] and quits on q" || bad "logo-browse" "no counter in output"
-# logo-browse --since / --last: test logos with known ages
+out=$(echo q | ffish __liv_logo_browse 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
+echo "$out" | grep -q "\[1/$n\]" && ok "__liv_logo_browse shows [1/$n] and quits on q" || bad "__liv_logo_browse" "no counter in output"
+# __liv_logo_browse --since / --last: test logos with known ages
 for a in "10 minutes" "5 hours" "3 days" "20 days"; do
   f="$OUT/zz-t-age-${a// /}.txt"; echo "$a" > "$f"; touch -d "$a ago" "$f"
 done
-shown(){ (yes '' | head -200) | ffish "logo-browse $1" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | sed 's/^\[[0-9]*\/[0-9]*\] //'; }
-want(){ got=$(shown "$1" | grep '^zz-t-age-' | tr '\n' ' '); [ "$got" = "$2" ] && ok "logo-browse $1 -> $3" || bad "logo-browse $1" "got '$got', wanted '$2'"; }
+shown(){ (yes '' | head -200) | ffish "__liv_logo_browse $1" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | sed 's/^\[[0-9]*\/[0-9]*\] //'; }
+want(){ got=$(shown "$1" | grep '^zz-t-age-' | tr '\n' ' '); [ "$got" = "$2" ] && ok "__liv_logo_browse $1 -> $3" || bad "__liv_logo_browse $1" "got '$got', wanted '$2'"; }
 want "--since 30m" "zz-t-age-10minutes " "minutes"
 want "--since 1h"  "zz-t-age-10minutes " "an hour"
 want "--since 6h"  "zz-t-age-10minutes zz-t-age-5hours " "hours, newest first"
 want "--since 4d"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "days"
 want "--since 2w"  "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "weeks"
-t=$(date -d 'today 00:05' +%s); [ "$(date +%s)" -gt $((t + 60)) ] && { touch -d 'today 00:05' "$OUT/zz-t-age-early.txt"; e=$(shown "--since today" | grep -c -x 'zz-t-age-early'); rm -f "$OUT/zz-t-age-early.txt"; [ "$e" = 1 ] && ok "logo-browse --since today starts at midnight" || bad "logo-browse --since today" "logo from 00:05 not shown"; }
+t=$(date -d 'today 00:05' +%s); [ "$(date +%s)" -gt $((t + 60)) ] && { touch -d 'today 00:05' "$OUT/zz-t-age-early.txt"; e=$(shown "--since today" | grep -c -x 'zz-t-age-early'); rm -f "$OUT/zz-t-age-early.txt"; [ "$e" = 1 ] && ok "__liv_logo_browse --since today starts at midnight" || bad "__liv_logo_browse --since today" "logo from 00:05 not shown"; }
 touch -d 'yesterday 00:05' "$OUT/zz-t-age-yday.txt"; e=$(shown "--since yesterday" | grep -c -x 'zz-t-age-yday'); rm -f "$OUT/zz-t-age-yday.txt"
-[ "$e" = 1 ] && ok "logo-browse --since yesterday starts at midnight" || bad "logo-browse --since yesterday" "logo from yesterday 00:05 not shown"
+[ "$e" = 1 ] && ok "__liv_logo_browse --since yesterday starts at midnight" || bad "__liv_logo_browse --since yesterday" "logo from yesterday 00:05 not shown"
 want "--since '4 days ago'" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "date words"
 want "--since $(date -d '10 days ago' +%F)" "zz-t-age-10minutes zz-t-age-5hours zz-t-age-3days " "a calendar date"
 newest=$(ls -t "$OUT"/*.txt | head -3 | xargs -n1 basename | sed 's/\.txt$//' | tr '\n' ' ')
 got=$(shown "--last 3" | tr '\n' ' ')
-[ "$got" = "$newest" ] && ok "logo-browse --last 3 -> the 3 newest logos, newest first" || bad "logo-browse --last 3" "got '$got', wanted '$newest'"
+[ "$got" = "$newest" ] && ok "__liv_logo_browse --last 3 -> the 3 newest logos, newest first" || bad "__liv_logo_browse --last 3" "got '$got', wanted '$newest'"
 got=$(shown "--since 30d --last 3" | tr '\n' ' ')
-[ "$got" = "$newest" ] && ok "logo-browse --since and --last together" || bad "logo-browse --since 30d --last 3" "got '$got'"
+[ "$got" = "$newest" ] && ok "__liv_logo_browse --since and --last together" || bad "__liv_logo_browse --since 30d --last 3" "got '$got'"
 older=$(shown "--since 6h" | grep -c -x 'zz-t-age-20days')
-[ "$older" = 0 ] && ok "logo-browse --since leaves out older logos" || bad "logo-browse --since 6h" "20-day-old logo shown"
-out=$(echo q | ffish "logo-browse --since 1h" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
-echo "$out" | grep -q -E 'added (just now|[0-9]+ min ago)' && ok "logo-browse --since shows when each logo was added" || bad "added time" "no 'added ...' line"
+[ "$older" = 0 ] && ok "__liv_logo_browse --since leaves out older logos" || bad "__liv_logo_browse --since 6h" "20-day-old logo shown"
+out=$(echo q | ffish "__liv_logo_browse --since 1h" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g')
+echo "$out" | grep -q -E 'added (just now|[0-9]+ min ago)' && ok "__liv_logo_browse --since shows when each logo was added" || bad "added time" "no 'added ...' line"
 for badarg in "--since soon-ish" "--last 0" "--last x"; do
-  ffish "logo-browse $badarg" >/dev/null 2>&1 </dev/null; rc=$?
-  [ $rc = 2 ] && ok "logo-browse $badarg is refused with a message" || bad "logo-browse $badarg" "exit $rc"
+  ffish "__liv_logo_browse $badarg" >/dev/null 2>&1 </dev/null; rc=$?
+  [ $rc = 2 ] && ok "__liv_logo_browse $badarg is refused with a message" || bad "__liv_logo_browse $badarg" "exit $rc"
 done
-out=$(ffish "logo-browse --since tomorrow" 2>&1 </dev/null); rc=$?
-[ $rc = 1 ] && echo "$out" | grep -q 'No logos added' && ok "logo-browse with nothing in the time range says so" || bad "empty range" "exit $rc: $out"
-ffish "logo-browse --help" </dev/null | grep -q -- '--since 2h' && ok "logo-browse --help explains the flags" || bad "logo-browse --help" "no usage text"
+out=$(ffish "__liv_logo_browse --since tomorrow" 2>&1 </dev/null); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -q 'No logos added' && ok "__liv_logo_browse with nothing in the time range says so" || bad "empty range" "exit $rc: $out"
+ffish "__liv_logo_browse --help" </dev/null | grep -q -- '--since 2h' && ok "__liv_logo_browse --help explains the flags" || bad "__liv_logo_browse --help" "no usage text"
 rm -f "$OUT"/zz-t-age-*.txt
 
-# keys inside logo-browse: three test logos, newest first with --last 3
+# keys inside __liv_logo_browse: three test logos, newest first with --last 3
 for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-br$i.txt"; cp "$SQUARE" "$DONE/zz-t-br$i.jpg"; touch -d "-$((4 - i)) sec" "$OUT/zz-t-br$i.txt"; done
 logo-wallpapers >/dev/null
-seq3(){ printf "$1" | ffish "logo-browse --last ${2:-3}" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | tr '\n' ' '; }
+seq3(){ printf "$1" | ffish "__liv_logo_browse --last ${2:-3}" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*' | tr '\n' ' '; }
 got=$(seq3 'n\np\nn\nn\nq\n')
 [ "$got" = "[1/3] zz-t-br3 [2/3] zz-t-br2 [1/3] zz-t-br3 [2/3] zz-t-br2 [3/3] zz-t-br1 " ] \
-  && ok "logo-browse: n = next, p = previous" || bad "logo-browse n/p" "got '$got'"
-got=$(seq3 'p\nq\n'); [ "$got" = "[1/3] zz-t-br3 [1/3] zz-t-br3 " ] && ok "logo-browse: p on the first one stays there" || bad "logo-browse p at start" "got '$got'"
-# a fish function named wall comes before ~/.local/bin/wall: the real desktop is never touched
-FAKE=$(mktemp -d)
-printf 'n\nw\nq\n' | COLUMNS=80 fish -c "function wall; echo \$argv >> $FAKE/calls; test \"\$argv[1]\" = name; and echo 'wall: off'; return 0; end; logo-browse --last 3" >/dev/null 2>&1
+  && ok "__liv_logo_browse: n = next, p = previous" || bad "__liv_logo_browse n/p" "got '$got'"
+got=$(seq3 'p\nq\n'); [ "$got" = "[1/3] zz-t-br3 [1/3] zz-t-br3 " ] && ok "__liv_logo_browse: p on the first one stays there" || bad "__liv_logo_browse p at start" "got '$got'"
+# a stand-in folder of programs (__liv_lib) whose wall only records: the real desktop is never touched
+FAKE=$(mktemp -d); mkdir "$FAKE/lib"
+for p in "$HOME"/.local/lib/living-ascii/*; do ln -s "$p" "$FAKE/lib/$(basename "$p")"; done
+rm "$FAKE/lib/wall"
+printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = name ] && echo "wall: off"\nexit 0\n' "$FAKE" > "$FAKE/lib/wall"; chmod +x "$FAKE/lib/wall"
+printf 'n\nw\nq\n' | COLUMNS=80 fish -c "function __liv_lib; echo $FAKE/lib; end; __liv_logo_browse --last 3" >/dev/null 2>&1
 grep -qx 'on' "$FAKE/calls" && grep -qx 'set zz-t-br2' "$FAKE/calls" \
-  && ok "logo-browse: w shows the logo's wallpaper on the desktop (starting the slideshow if off)" || bad "logo-browse w" "calls: $(tr '\n' ';' < "$FAKE/calls")"
+  && ok "__liv_logo_browse: w shows the logo's wallpaper on the desktop (starting the slideshow if off)" || bad "__liv_logo_browse w" "calls: $(tr '\n' ';' < "$FAKE/calls")"
 rm -rf "$FAKE"
-out=$(printf 'c\nn\nc\nq\n' | KONSOLE_VERSION=1 ffish "logo-browse --last 3" 2>&1)
+out=$(printf 'c\nn\nc\nq\n' | KONSOLE_VERSION=1 ffish "__liv_logo_browse --last 3" 2>&1)
 [ "$(printf '%s' "$out" | grep -c $'\e_Ga=T,f=100')" = 2 ] && printf '%s' "$out" | grep -q 'zz-t-br2   terminal: yes   desktop: yes' \
-  && ok "logo-browse: c = compare, stays on for the next logo, c again goes back" || bad "logo-browse c" "no picture or status"
+  && ok "__liv_logo_browse: c = compare, stays on for the next logo, c again goes back" || bad "__liv_logo_browse c" "no picture or status"
 python3 -I - <<'EOF' && ok "logo-compare: terminal logo beside the whole desktop screen, real proportions" || bad "logo-compare picture" "see above"
 import os, subprocess, struct, tempfile
 out = tempfile.mktemp(suffix=".png")
-subprocess.run([os.path.expanduser("~/.local/bin/logo-compare"), "zz-t-br1", "--png", out], check=True)
+subprocess.run([os.path.expanduser("~/.local/lib/living-ascii/logo-compare"), "zz-t-br1", "--png", out], check=True)
 w, h = struct.unpack(">II", open(out, "rb").read()[16:24])
 os.remove(out)
 # the desktop panel is a whole 1920x1080 screen; the logo panel (40 rows x 80 columns) is narrower
 assert 1920 + 300 < w < 1920 * 2 and 1080 < h < 1300, (w, h)
 EOF
-out=$(printf 'o\nn\no\nq\n' | KONSOLE_VERSION=1 ffish "logo-browse --last 3" 2>&1)
+out=$(printf 'o\nn\no\nq\n' | KONSOLE_VERSION=1 ffish "__liv_logo_browse --last 3" 2>&1)
 [ "$(printf '%s' "$out" | grep -c $'\e_Ga=T,f=100')" = 2 ] && printf '%s' "$out" | grep -q 'zz-t-br3   terminal: yes' \
-  && ok "logo-browse: o = original photo, stays on for the next one, o again goes back" || bad "logo-browse o" "no photo shown"
+  && ok "__liv_logo_browse: o = original photo, stays on for the next one, o again goes back" || bad "__liv_logo_browse o" "no photo shown"
 python3 -I - "$SQUARE" <<'EOF' && ok "logo-compare --photo: the photo at its own size, name above" || bad "logo-compare --photo" "see above"
 import os, subprocess, struct, sys, tempfile
 out = tempfile.mktemp(suffix=".png")
-subprocess.run([os.path.expanduser("~/.local/bin/logo-compare"), "zz-t-br3", "--photo", "--png", out], check=True)
+subprocess.run([os.path.expanduser("~/.local/lib/living-ascii/logo-compare"), "zz-t-br3", "--photo", "--png", out], check=True)
 w, h = struct.unpack(">II", open(out, "rb").read()[16:24]); os.remove(out)
 assert (w, h) == (400, 236 + 48), (w, h)      # 236x236 photo, at least 400 wide for its name, + label
 EOF
 printf 'x\n' > "$OUT/zz-t-nophoto.txt"
 logo-compare zz-t-nophoto --photo 2>&1 | grep -q 'No photo for zz-t-nophoto' && ok "logo-compare --photo: says when there is no photo" || bad "no photo" "no message"
 rm -f "$OUT/zz-t-nophoto.txt"
-got=$(printf 'n\np\nq\n' | ffish "logo-browse zz-t-br2" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] zz-t-br[0-9]' | sed 's/^\[[0-9]*\/[0-9]*\] //' | tr '\n' ' ')
-[ "$got" = "zz-t-br2 zz-t-br3 zz-t-br2 " ] && ok "logo-browse NAME: starts at that logo, n/p continue from there" || bad "logo-browse NAME" "got '$got'"
-got=$(printf 'q\n' | ffish "logo-browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*')
-[ "$got" = "[1/3] zz-t-br3" ] && ok "logo-browse NAME: any case, combined with --last" || bad "logo-browse NAME --last" "got '$got'"
-out=$(ffish "logo-browse zz-t-br" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 logos' && ok "logo-browse NAME: several matches are listed" || bad "logo-browse ambiguous" "$out"
-out=$(ffish "logo-browse zz-t-none" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q "no logo called 'zz-t-none'" && ok "logo-browse NAME: unknown name says so" || bad "logo-browse unknown" "$out"
+got=$(printf 'n\np\nq\n' | ffish "__liv_logo_browse zz-t-br2" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] zz-t-br[0-9]' | sed 's/^\[[0-9]*\/[0-9]*\] //' | tr '\n' ' ')
+[ "$got" = "zz-t-br2 zz-t-br3 zz-t-br2 " ] && ok "__liv_logo_browse NAME: starts at that logo, n/p continue from there" || bad "__liv_logo_browse NAME" "got '$got'"
+got=$(printf 'q\n' | ffish "__liv_logo_browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -o '^\[[0-9]*/[0-9]*\] [^ ]*')
+[ "$got" = "[1/3] zz-t-br3" ] && ok "__liv_logo_browse NAME: any case, combined with --last" || bad "__liv_logo_browse NAME --last" "got '$got'"
+out=$(ffish "__liv_logo_browse zz-t-br" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 logos' && ok "__liv_logo_browse NAME: several matches are listed" || bad "__liv_logo_browse ambiguous" "$out"
+out=$(ffish "__liv_logo_browse zz-t-none" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q "no logo called 'zz-t-none'" && ok "__liv_logo_browse NAME: unknown name says so" || bad "__liv_logo_browse unknown" "$out"
 got=$(seq3 'b\nq\n')
 [ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
-  && ok "logo-browse: b removes from both, then shows the next one" || bad "logo-browse b" "got '$got'"
+  && ok "__liv_logo_browse: b removes from both, then shows the next one" || bad "__liv_logo_browse b" "got '$got'"
 got=$(seq3 'd\nq\n' 2)
 [ ! -e "$OUT/zz-t-br2.txt" ] && [ -e ~/Pictures/logo-wallpapers/zz-t-br2.png ] && [ "$got" = "[1/2] zz-t-br2 [1/1] zz-t-br1 " ] \
-  && ok "logo-browse: d removes from the terminal only" || bad "logo-browse d" "got '$got'"
+  && ok "__liv_logo_browse: d removes from the terminal only" || bad "__liv_logo_browse d" "got '$got'"
 ffish "wall drop zz-t-br2" >/dev/null 2>&1
 
 # wall browse: the same, for the wallpapers (including those no longer in the terminal)
 for i in 1 2 3; do cp "$COLOURED_LOGO" "$OUT/zz-t-wb$i.txt"; cp "$SQUARE" "$DONE/zz-t-wb$i.jpg"; sleep 0.1; done
-logo-wallpapers >/dev/null; ffish "logo-drop zz-t-wb1" >/dev/null
+logo-wallpapers >/dev/null; ffish "__liv_logo_drop zz-t-wb1" >/dev/null
 wb(){ printf "$1" | wall browse $2 2>&1 | sed 's/\x1b_G[^\x1b]*\x1b\\//g; s/\x1b\[[?0-9;]*[a-zA-Z]//g' | grep -a -o '^\[[0-9]*/[0-9]*\] [^ ]*   terminal: [a-z]*' | tr '\n' ';'; }
 got=$(wb 'n\np\nq\n' "--last 3")
 [ "$got" = "[1/3] zz-t-wb3   terminal: yes;[2/3] zz-t-wb2   terminal: yes;[1/3] zz-t-wb3   terminal: yes;" ] \
@@ -628,7 +639,7 @@ printf 'd\nq\n' | wall browse --last 3 >/dev/null 2>&1
 [ -e "$OUT/zz-t-wb3.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb3.png ] && ok "wall browse: d removes from the desktop only" || bad "wall browse d" "wrong files"
 printf 'b\nq\n' | wall browse --last 3 >/dev/null 2>&1
 [ ! -e "$OUT/zz-t-wb2.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb2.png ] && [ ! -e "$DONE/zz-t-wb2.jpg" ] && ok "wall browse: b removes from both" || bad "wall browse b" "wrong files"
-ffish "drop-both zz-t-wb1" >/dev/null 2>&1; ffish "drop-both zz-t-wb3" >/dev/null 2>&1
+ffish "__liv_drop_both zz-t-wb1" >/dev/null 2>&1; ffish "__liv_drop_both zz-t-wb3" >/dev/null 2>&1
 rm -f "$OUT"/zz-t-wb*.txt "$DONE"/zz-t-wb*.jpg
 rm -f "$OUT"/zz-t-br*.txt "$DONE"/zz-t-br*.jpg; logo-wallpapers >/dev/null
 
@@ -642,13 +653,13 @@ has(){ for f in "$@"; do [ -e "$f" ] || return 1; done; }
 hasnt(){ for f in "$@"; do [ ! -e "$f" ] || return 1; done; }
 A=("$OUT/zz-t-a.txt"); P=("$DONE/zz-t-a.jpg" "$DONE/zz-t-a-1.jpg"); W=("$PICS/zz-t-a.png")
 
-ffish "logo-drop $OUT/zz-t-a.txt" >/dev/null
+ffish "__liv_logo_drop $OUT/zz-t-a.txt" >/dev/null
 hasnt "${A[@]}" && has "${P[@]}" "${W[@]}" "$DONE/zz-t-ab.jpg" \
-  && ok "logo-drop: terminal logo gone, wallpaper and photo stay" || bad "logo-drop" "wrong files"
+  && ok "__liv_logo_drop: terminal logo gone, wallpaper and photo stay" || bad "__liv_logo_drop" "wrong files"
 logo-wallpapers >/dev/null; has "${W[@]}" && ok "the wallpaper of a dropped logo survives later updates" || bad "desktop-only" "wallpaper removed"
 logo-undo >/dev/null
 has "${A[@]}" "${P[@]}" "${W[@]}" && cmp -s "$OUT/zz-t-a.txt" "$COLOURED_LOGO" && ! grep -q zz-t-a "$DESKJ" \
-  && ok "logo-undo brings the logo back" || bad "undo logo-drop" "not back"
+  && ok "logo-undo brings the logo back" || bad "undo __liv_logo_drop" "not back"
 logo-undo >/dev/null 2>&1; [ $? -ne 0 ] && ok "second logo-undo has nothing to do" || bad "second undo" "returned success"
 
 ffish "wall drop zz-t-a" >/dev/null
@@ -656,22 +667,22 @@ has "${A[@]}" "${P[@]}" && hasnt "${W[@]}" && ok "wall drop: wallpaper gone, ter
 logo-wallpapers --all >/dev/null; hasnt "${W[@]}" && ok "a dropped wallpaper is not drawn again" || bad "wall drop" "redrawn"
 logo-undo >/dev/null; has "${W[@]}" && ok "logo-undo brings the wallpaper back" || bad "undo wall drop" "not back"
 
-ffish "drop-both zz-t-a" >/dev/null
-hasnt "${A[@]}" "${P[@]}" "${W[@]}" && has "$DONE/zz-t-ab.jpg" && ok "drop-both: logo, wallpaper and photos gone, similar names kept" || bad "drop-both" "wrong files"
+ffish "__liv_drop_both zz-t-a" >/dev/null
+hasnt "${A[@]}" "${P[@]}" "${W[@]}" && has "$DONE/zz-t-ab.jpg" && ok "__liv_drop_both: logo, wallpaper and photos gone, similar names kept" || bad "__liv_drop_both" "wrong files"
 [ "$(ls "$TRASH/info" | grep -c '^zz-t-a\(-1\)\?\.\(txt\|jpg\)\.trashinfo$')" = 3 ] && ok "dropped files are in the Trash" || bad "drop to Trash" "not 3 Trash entries"
-logo-undo >/dev/null; has "${A[@]}" "${P[@]}" "${W[@]}" && ok "logo-undo after drop-both brings everything back" || bad "undo drop-both" "not back"
+logo-undo >/dev/null; has "${A[@]}" "${P[@]}" "${W[@]}" && ok "logo-undo after __liv_drop_both brings everything back" || bad "undo __liv_drop_both" "not back"
 
-ffish "logo-drop zz-t-a" >/dev/null; ffish "wall drop zz-t-a" >/dev/null
+ffish "__liv_logo_drop zz-t-a" >/dev/null; ffish "wall drop zz-t-a" >/dev/null
 hasnt "${A[@]}" "${P[@]}" "${W[@]}" && ok "dropped from one side, then the other: the photo goes too" || bad "drop one then other" "photo kept"
 ffish "wall restore zz-t-a" >/dev/null
 has "${P[@]}" "${W[@]}" && hasnt "${A[@]}" && ok "wall restore: wallpaper back, terminal logo not" || bad "wall restore" "wrong files"
 logo-restore zz-t-a >/dev/null
 has "${A[@]}" "${P[@]}" "${W[@]}" && ! grep -q zz-t-a "$DESKJ" && ok "logo-restore: the terminal logo is back too" || bad "logo-restore after wall restore" "wrong files"
-ffish "logo-drop zz-t-nosuch" >/dev/null 2>&1; [ $? -ne 0 ] && ok "dropping an unknown name fails cleanly" || bad "drop unknown" "returned success"
+ffish "__liv_logo_drop zz-t-nosuch" >/dev/null 2>&1; [ $? -ne 0 ] && ok "dropping an unknown name fails cleanly" || bad "drop unknown" "returned success"
 
 while read -r line; do case "$line" in PASS*) ok "${line#PASS  }";; *) bad "${line#FAIL  }" "default target";; esac; done < <(python3 -I - <<'EOF'
 import importlib.machinery, os, sys
-m = importlib.machinery.SourceFileLoader("ad", os.path.expanduser("~/.local/bin/art-drop")).load_module()
+m = importlib.machinery.SourceFileLoader("ad", os.path.expanduser("~/.local/lib/living-ascii/art-drop")).load_module()
 L = m.LOGOS
 def t(where, shell, desk, want, text):
     os.environ["__logo_current"] = f"{L}/{shell}.txt" if shell else ""
@@ -680,18 +691,18 @@ def t(where, shell, desk, want, text):
     except SystemExit as e: got = "ERR:" + str(e)
     ok = got.startswith(want) if want.startswith("ERR") else got == want
     print(("PASS  " if ok else "FAIL  ") + text + ("" if ok else f" (got {got})"))
-t("shell", "zz-t-a", "zz-t-ab", "zz-t-a", "no name: logo-drop takes this terminal's logo")
-t("shell", "zz-t-gone", None, "ERR:The logo in this terminal (zz-t-gone) is already removed", "no name: logo-drop says when this terminal's logo is already gone")
+t("shell", "zz-t-a", "zz-t-ab", "zz-t-a", "no name: __liv_logo_drop takes this terminal's logo")
+t("shell", "zz-t-gone", None, "ERR:The logo in this terminal (zz-t-gone) is already removed", "no name: __liv_logo_drop says when this terminal's logo is already gone")
 t("desk", "zz-t-a", "zz-t-a", "zz-t-a", "no name: wall drop takes what Plasma really shows")
 t("desk", "zz-t-a", None, "ERR:Cannot tell which wallpaper", "no name: wall drop refuses when the desktop is not a logo wallpaper")
-t("both", "zz-t-a", "zz-t-a", "zz-t-a", "no name: drop-both when terminal and desktop agree")
-t("both", "zz-t-a", "zz-t-ab", "ERR:This terminal shows zz-t-a but the desktop shows zz-t-ab", "no name: drop-both refuses to guess when they differ")
-t("both", "zz-t-a", None, "zz-t-a", "no name: drop-both with the slideshow off takes the terminal's logo")
+t("both", "zz-t-a", "zz-t-a", "zz-t-a", "no name: __liv_drop_both when terminal and desktop agree")
+t("both", "zz-t-a", "zz-t-ab", "ERR:This terminal shows zz-t-a but the desktop shows zz-t-ab", "no name: __liv_drop_both refuses to guess when they differ")
+t("both", "zz-t-a", None, "zz-t-a", "no name: __liv_drop_both with the slideshow off takes the terminal's logo")
 EOF
 )
 cp "$COLOURED_LOGO" "$OUT/zz-t-b.txt"; cp "$SQUARE" "$DONE/zz-t-b.jpg"
-ffish "drop-both zz-t-a" >/dev/null
-ffish "drop-both zz-t-b" >/dev/null       # undo would now only bring back b
+ffish "__liv_drop_both zz-t-a" >/dev/null
+ffish "__liv_drop_both zz-t-b" >/dev/null       # undo would now only bring back b
 logo-restore | grep -q '^zz-t-a ' && ok "logo-restore lists dropped logos" || bad "restore list" "zz-t-a not listed"
 logo-restore zz-t-a >/dev/null
 has "${A[@]}" "${P[@]}" "${W[@]}" && hasnt "$OUT/zz-t-b.txt" \

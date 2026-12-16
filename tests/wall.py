@@ -12,7 +12,7 @@ import time
 from contextlib import redirect_stdout
 
 os.environ.pop("__logo_current", None)    # the terminal running the tests has its own logo
-w = importlib.machinery.SourceFileLoader("wall", os.path.expanduser("~/.local/bin/wall")).load_module()
+w = importlib.machinery.SourceFileLoader("wall", os.path.expanduser("~/.local/lib/living-ascii/wall")).load_module()
 d = tempfile.mkdtemp()
 w.PICS, w.STATE_DIR = f"{d}/pics", f"{d}/state"
 w.STATE = f"{d}/state/state.json"
@@ -117,7 +117,7 @@ run("tick")
 check(len(shown) == n, "wall off: the timer leaves the desktop alone")
 
 # living wallpaper: `show` hands the picture to the plugin instead of the image plugin
-real_show = importlib.machinery.SourceFileLoader("wall2", os.path.expanduser("~/.local/bin/wall")).load_module().show
+real_show = importlib.machinery.SourceFileLoader("wall2", os.path.expanduser("~/.local/lib/living-ascii/wall")).load_module().show
 scripts = []
 w.plasma = lambda script: scripts.append(script) or ""
 w.LIVE_DIR = f"{d}/live"
@@ -376,8 +376,8 @@ check(w.inbox_waiting() == 3, "wall json: counts the pictures waiting in To_name
 w.INBOX = f"{d}/nowhere"
 check(w.inbox_waiting() == 0, "wall json: no To_name folder, nothing waiting")
 # the commands list (liv all, the sidebar's help): fits the sidebar, groups in one block each
-groups = [g for g, *_ in w.COMMANDS]
-check(all(len(t) <= 20 for *_, t in w.COMMANDS) and all(len(c) <= 18 for _, c, _, _ in w.COMMANDS),
+groups = [g for g, *_ in w.commands()]
+check(all(len(t) <= 20 for *_, t in w.commands()) and all(len(c) <= 18 for _, c, _, _ in w.commands()),
       "wall commands: every line fits the sidebar")
 check(len(set(groups)) == len([g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g]),
       "wall commands: each group in one block")

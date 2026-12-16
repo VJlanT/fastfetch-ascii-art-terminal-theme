@@ -6,13 +6,13 @@ The pictures redrawn live as coloured ASCII on the desktop: effects, the random 
 
 ## Drawn live
 
-`wall live on` (*drawn: live* in the sidebar) swaps the still pictures for **Living ASCII**, a Plasma wallpaper that
+`liv live on` (*drawn: live* in the sidebar) swaps the still pictures for **Living ASCII**, a Plasma wallpaper that
 draws the same pictures live, character by character, from their photos: the same
 characters, colours and place on the screen as the PNG, but they can move. Every
-`wall` command keeps working; changing picture plays a transition. `wall live off` goes
+`liv` command keeps working; changing picture plays a transition. `liv live off` goes
 back to the still pictures.
 
-| Family | Settings (`wall fx NAME VALUE`) |
+| Family | Settings (`liv set NAME VALUE`) |
 |---|---|
 | Transitions | `transition` morph, focus, typein, fade, cut · `transition-colour` on/off · `speed` 0.3-3 |
 | Reactions | `columns` (0 = as the PNG, by format; same space, bigger or smaller characters) · the effects below, each `on`/`off` with its own settings · `night-dim` on/off |
@@ -20,11 +20,11 @@ back to the still pictures.
 | Performance | `fps` 5-60 (only while something moves; a still picture costs nothing) · `pause-covered` on/off (stops while a maximized or fullscreen window hides the desktop; on at first) · `battery-fps` 0-60 (at most this many on battery, 10 at first; 0: as on mains) |
 
 ```sh
-wall fx                          # every setting, its value and what it accepts
-wall fx cycle-source             # the value of one
-wall fx cycle-source sunset      # change it (Tab completes names and values)
-wall fx transition fo            # the first letters are enough: focus
-wall fx speed 9                  # out of range: kept at the limit (3)
+liv set                          # every setting, its value and what it accepts
+liv set cycle-source             # the value of one
+liv set cycle-source sunset      # change it (Tab completes names and values)
+liv set transition fo            # the first letters are enough: focus
+liv set speed 9                  # out of range: kept at the limit (3)
 ```
 
 Colours stay smooth: in a transition each picture keeps its own colours (the one
@@ -38,7 +38,7 @@ desktop, **Desktop and Wallpaper**) and in the sidebar.
 
 ### Effects
 
-All off at first; turn them on with `wall fx NAME on`, in the sidebar (under
+All off at first; turn them on with `liv set NAME on`, in the sidebar (under
 *reactions*) or in the desktop's wallpaper settings. They mix freely.
 
 | Effect | What you see | Settings (default) |
@@ -69,7 +69,7 @@ stay).
 
 ## Random mix
 
-`wall random on` (or *random mix* in the sidebar) gives every new picture its own mix.
+`liv mix on` (or *random mix* in the sidebar) gives every new picture its own mix.
 It picks by family, with 3 or 4 effects every time (`MIX_EFFECTS`), and breathing stays
 rare:
 
@@ -82,7 +82,7 @@ rare:
 | Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
 | Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · main or spread palette, colour version of the transition: even |
 
-**Calmer by the hour** (on at first; `wall random calm on|off`, or *calmer at night* in
+**Calmer by the hour** (on at first; `liv mix calm on|off`, or *calmer at night* in
 the sidebar): the mix follows the time of day.
 
 | | From | The mix |
@@ -92,13 +92,13 @@ the sidebar): the mix follows the time of day.
 | Night | 22h | 1 or 2 slow effects (dust, drift, shimmer); fade or morph; mono, duotone or palette colours mostly; dimmed; transitions at 65 % of your speed |
 
 The hours are `CALM_HOURS` in `bin/wall`, the moods `MOODS`. Your speed and dimming come
-back as they were with `wall random off`. Saved configurations you checked still come
+back as they were with `liv mix off`. Saved configurations you checked still come
 as they are, at any hour.
 
 The music pulse and the mouse lens are not in it: they answer to you. Two mixes in a
 row differ in at least 3 settings. The chances are the `MIX_*` lists in `bin/wall`.
-`wall random now` (`r` in the sidebar) picks a new mix without changing the picture;
-`wall random off` puts your own settings back exactly.
+`liv mix` (`r` in the sidebar) picks a new mix without changing the picture;
+`liv mix off` puts your own settings back exactly.
 
 Palette cycling holds each colour, then glides into the next, so a palette with two
 close colours and a far one changes smoothly instead of flashing.
@@ -108,13 +108,13 @@ close colours and a far one changes smoothly instead of flashing.
 When a look is worth keeping, save it, then check it to put it on:
 
 ```sh
-wall preset save "Calm night"   # the living wallpaper's look as it is now
-wall preset                     # the list: [x] on the one that is on now
-wall preset check calm          # [x]: on now, and kept (part of the name is enough)
-wall preset uncheck             # [ ]: your settings from before are back
-wall preset random              # check a random one of the saved ones
-wall preset random all          # or a random mix of everything there is
-wall preset delete calm
+liv config save "Calm night"   # the living wallpaper's look as it is now
+liv config                     # the list: [x] on the one that is on now
+liv config on calm          # [x]: on now, and kept (part of the name is enough)
+liv config off             # [ ]: your settings from before are back
+liv config random              # check a random one of the saved ones
+liv config random all          # or a random mix of everything there is
+liv config delete calm
 ```
 
 A configuration is the look: transitions, effects and colours, not the frames per
@@ -123,7 +123,7 @@ and comes back), and it stays at the next pictures: while one is checked, the ra
 mix leaves your settings alone. One is checked at a time; checking another switches to
 it, and unchecking always goes back to the settings you had before the first. A random
 mix of everything shows in the list as `(random mix)` and unchecks the same way.
-`wall preset use NAME` puts one on without keeping your settings aside.
+`liv config use NAME` puts one on without keeping your settings aside.
 
 In the sidebar it is the **configurations** section: `Enter` (or `Space`, `h`, `l`)
 checks or unchecks one, *a random one of these* and *a random mix of everything* do
@@ -137,16 +137,16 @@ them in a folder, `~/Pictures/wall-NAME-test` (the folder used last is used agai
 first, the first such folder that has something in it), and:
 
 ```sh
-wall test on [FOLDER]     # the timer stops, the desktop shows the first picture
-wall test next            # or prev, or: wall test set 3, wall test set 250
-wall test off             # exactly what was there before, the timer goes on
+liv test on [FOLDER]     # the timer stops, the desktop shows the first picture
+liv test next            # or prev, or: liv test set 3, liv test set 250
+liv test off             # exactly what was there before, the timer goes on
 ```
 
 A test folder can also hold **live samples**: small `.json` files naming a picture and
 the living wallpaper settings to show it with, for example
 `{"picture": "LookSignalis", "settings": {"Drift": true, "DriftAmount": 0.12}}`. A
 sample turns off every effect it does not name, so it shows only its own; test mode
-off puts your own settings back. `wall test folder FOLDER` (or *folder* in the
+off puts your own settings back. `liv test folder FOLDER` (or *folder* in the
 sidebar, when there are several `~/Pictures/wall-*-test` folders) chooses the folder.
 For instance a `~/Pictures/wall-effects-test` with one sample per effect lets you see
 each one on its own, step by step, then go back.

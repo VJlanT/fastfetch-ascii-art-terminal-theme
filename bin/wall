@@ -5,66 +5,71 @@ The pictures are in ~/Pictures/logo-wallpapers (made by logo-wallpapers).
 Shell logos use the logo-* commands; the desktop uses wall + a word:
 
   wall                    what is on screen, and when it changes next
-  wall on [EVERY]         start the slideshow (e.g. wall on 10m); the wallpaper
+  liv slideshow on [EVERY]         start the slideshow (e.g. liv slideshow on 10m); the wallpaper
                           you had before is saved
-  wall off                stop, and put back the wallpaper you had before
-  wall next               next picture
-  wall prev               the picture before
-  wall set NAME           show this picture (part of the name is enough)
-  wall shell              show the picture of the logo in the terminal right now
+  liv slideshow off                stop, and put back the wallpaper you had before
+  liv next               next picture
+  liv prev               the picture before
+  liv show NAME           show this picture (part of the name is enough)
+  liv show              show the picture of the logo in the terminal right now
   wall name               name of the picture on screen
   wall list               every picture (* = on screen)
-  wall every 10m          change picture every 10 minutes (m, h or d; at least 1m)
-  wall pause              keep the picture on screen
-  wall resume             start changing again
-  wall order random       random order, every picture once before any repeats
-  wall order name         alphabetical order
-  wall browse [NAME]      look through the wallpapers in the terminal, starting
-                          at NAME if given (wall browse --help: --desktop-only,
+  liv slideshow every 10m          change picture every 10 minutes (m, h or d; at least 1m)
+  liv slideshow pause              keep the picture on screen
+  liv slideshow resume             start changing again
+  liv slideshow order random       random order, every picture once before any repeats
+  liv slideshow order name         alphabetical order
+  liv browse [NAME]      look through the wallpapers in the terminal, starting
+                          at NAME if given (liv browse --help: --desktop-only,
                           --since, --last, and the keys)
-  wall drop [NAME]        remove a wallpaper (default: the one on screen); the
-                          terminal logo stays (logo-drop: terminal only,
-                          drop-both: both; logo-undo reverses the last one)
-  wall restore NAME       bring a removed wallpaper back
-  wall undo               undo the last removal (logo-undo)
+  liv remove --desktop [NAME]        remove a wallpaper (default: the one on screen); the
+                          terminal logo stays (liv remove --terminal: terminal only,
+                          liv remove: both; liv undo reverses the last one)
+  liv restore NAME       bring a removed wallpaper back
+  wall undo               undo the last removal (liv undo)
   wall compare [NAME]     terminal logo and wallpaper side by side (default: on screen)
+  liv windows hide       minimize every window (not closed): only the picture and the sidebar
+  liv windows show       bring back every minimized window
   wall inbox              name the phone pictures waiting in ~/Downloads/To_name
-                          (logo-inbox name); from the sidebar, in a new window
-  wall live on            living wallpaper: the pictures are drawn live as ASCII,
-                          with transitions and effects (set them with wall fx,
+                          (liv inbox); from the sidebar, in a new window
+  liv live on            living wallpaper: the pictures are drawn live as ASCII,
+                          with transitions and effects (set them with liv set,
                           the sidebar, or the desktop's wallpaper settings)
-  wall live off           back to the still pictures
-  wall fx                 the living wallpaper's settings and their values
-  wall fx NAME            the value of one
-  wall fx NAME VALUE      change one, e.g. wall fx transition focus,
-                          wall fx cycle-source sunset, wall fx columns 200
-  wall random on / off     a new mix of transition, colours and effects at every
+  liv live off           back to the still pictures
+  liv set                 the living wallpaper's settings and their values
+  liv set NAME            the value of one
+  liv set NAME VALUE      change one, e.g. liv set transition focus,
+                          liv set cycle-source sunset, liv set columns 200
+  liv mix on / off     a new mix of transition, colours and effects at every
                           picture (never the same twice in a row); off: your own
-                          settings back. wall random now: a new mix right away
+                          settings back. liv mix: a new mix right away
   wall new NAME...        show these now and next (the new-wallpapers notification does it)
-  wall random calm on|off the mix calmer in the evening (19h) and at night (22h-7h)
-  wall preset             your saved configurations ([x]: the one on now)
-  wall preset save NAME   save the living wallpaper's settings as they are now
-  wall preset check NAME  on now, with a transition, and kept at the next pictures
-                          (one at a time); wall preset uncheck: your settings back
-  wall preset random      check a random one of the saved ones (random all: a random
+  liv mix calm on|off the mix calmer in the evening (19h) and at night (22h-7h)
+  liv config             your saved configurations ([x]: the one on now)
+  liv config save NAME   save the living wallpaper's settings as they are now
+  liv config on NAME  on now, with a transition, and kept at the next pictures
+                          (one at a time); liv config off: your settings back
+  liv config random      check a random one of the saved ones (random all: a random
                           mix of everything)
-  wall preset use NAME    put one on, without keeping your settings aside
-  wall preset delete NAME
-  wall test on [FOLDER]   test mode: everything stops and the desktop shows the
+  liv config use NAME    put one on, without keeping your settings aside
+  liv config delete NAME
+  liv test on [FOLDER]   test mode: everything stops and the desktop shows the
                           pictures of FOLDER (default: the last one used, at first
                           ~/Pictures/wall-size-test). A .json there is a live sample:
                           {"picture": NAME, "settings": {...living wallpaper settings}}
-  wall test next / prev   the next / previous test picture (wall test set 3: the 3rd)
-  wall test off           back to exactly what was on the desktop before
-  wall panel              open or close the sidebar
-  wall panel shell PATH   the shell in the sidebar's terminal (default: yours)
-  wall commands           every command of living-ascii, in one list (liv all)
-  wall panel key COMBO    open/close it with a keyboard shortcut, e.g.
-                          wall panel key Meta+Shift+W  (wall panel key none: remove)
+  liv test next / prev   the next / previous test picture (liv test set 3: the 3rd)
+  liv test off           back to exactly what was on the desktop before
+  liv              open or close the sidebar
+  liv sidebar shell PATH   the shell in the sidebar's terminal (default: yours)
+  liv help           every command of living-ascii, in one list
+  liv sidebar key COMBO    open/close it with a keyboard shortcut, e.g.
+                          liv sidebar key Meta+Shift+W  (liv sidebar key none: remove)
+  liv sidebar go           back into the open sidebar, from another window (opens it if closed)
+  liv sidebar go-key COMBO its shortcut, e.g. liv sidebar go-key Meta+Ctrl+W
 
-Shorter: liv (a fish command) does all of this in a letter or two: liv ? lists them.
+This is an internal program: use liv (liv help lists every command).
 """
+import importlib.machinery
 import json
 import math
 import os
@@ -81,7 +86,7 @@ PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall")
 STATE = os.path.join(STATE_DIR, "state.json")
 SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")
-# settings of the wallpaper plugins that `wall off` puts back
+# settings of the wallpaper plugins that `liv slideshow off` puts back
 SAVED_KEYS = ["Picture", "Image", "SlidePaths", "SlideInterval", "SlideshowMode", "SlideshowFoldersFirst",
               "UncheckedSlides", "FillMode", "Color", "Blur"]
 LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
@@ -174,7 +179,7 @@ for (const d of desktops()) {{
 
 
 def read_wallpaper():
-    """The wallpaper settings of every desktop, to put back with `wall off`."""
+    """The wallpaper settings of every desktop, to put back with `liv slideshow off`."""
     out = plasma(f"""
 const keys = {js(SAVED_KEYS)};
 const all = [];
@@ -257,8 +262,8 @@ FX = [
         ("ColourSweep", "bool", False, None, "colour sweep")]),
     ("Smoothness", [
         ("Fps", "int", 30, (5, 60, 5, ""), "frames per second"),
-        ("PauseCovered", "bool", True, None, "pause if hidden"),
-        ("BatteryFps", "int", 10, (0, 60, 5, " max"), "on battery")]),
+        ("PauseCovered", "bool", True, None, "pause if covered"),
+        ("BatteryFps", "int", 10, (0, 60, 5, " max"), "fps on battery")]),
 ]
 FX_KEYS = {k: (t, d, extra) for _, items in FX for k, t, d, extra, _ in items}
 
@@ -272,7 +277,7 @@ def fx_key(word):
     hits = [k for k in FX_KEYS if k.lower().startswith(low)]
     if len(hits) == 1:
         return hits[0]
-    sys.exit(f"wall: no setting '{word}'. See: wall fx")
+    sys.exit(f"wall: no setting '{word}'. See: liv set")
 
 
 def fx_name(key):
@@ -394,10 +399,10 @@ PANEL_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "wall-pane
 
 
 def panel_exe():
-    """The installed wall (~/.local/bin/wall) when there is one: it keeps working if the
-    repository folder moves; else this file."""
-    installed = os.path.join(HOME, ".local", "bin", "wall")
-    return installed if os.path.exists(installed) else os.path.realpath(__file__)
+    """liv as installed (~/.local/bin/liv) when there is one: it keeps working if the
+    repository folder moves; else the liv next to this file."""
+    installed = os.path.join(HOME, ".local", "bin", "liv")
+    return installed if os.path.exists(installed) else os.path.join(os.path.dirname(os.path.realpath(__file__)), "liv")
 PANEL_ACTION = ["wall-panel.desktop", "_launch", "Wall panel", "Open or close the wallpaper sidebar"]
 QT_MODS = {"meta": 0x10000000, "super": 0x10000000, "win": 0x10000000, "shift": 0x02000000,
            "ctrl": 0x04000000, "control": 0x04000000, "alt": 0x08000000}
@@ -430,25 +435,32 @@ def kglobalaccel(method, signature, *args):
     return r.stdout.strip()
 
 
-def panel_key(combo):
-    os.makedirs(os.path.dirname(PANEL_DESKTOP), exist_ok=True)
-    with open(PANEL_DESKTOP, "w", encoding="utf-8") as f:
-        f.write("[Desktop Entry]\nType=Application\nName=Wall panel\n"
-                "Comment=Open or close the wallpaper sidebar\n"
-                f"Exec={panel_exe()} panel\nIcon=preferences-desktop-wallpaper\nNoDisplay=true\n")
-    action = ["as", 4, *PANEL_ACTION]
+PANEL_GO_DESKTOP = os.path.join(HOME, ".local", "share", "applications", "wall-panel-go.desktop")
+PANEL_GO_ACTION = ["wall-panel-go.desktop", "_launch", "Wall panel: go into it",
+                   "Put the keyboard in the open sidebar (opens it if closed)"]
+
+
+def panel_key(combo, go=False):
+    """The sidebar's shortcuts: open / close it, or (go) put the keyboard back in it."""
+    desktop, action_id = (PANEL_GO_DESKTOP, PANEL_GO_ACTION) if go else (PANEL_DESKTOP, PANEL_ACTION)
+    os.makedirs(os.path.dirname(desktop), exist_ok=True)
+    with open(desktop, "w", encoding="utf-8") as f:
+        f.write(f"[Desktop Entry]\nType=Application\nName={action_id[2]}\nComment={action_id[3]}\n"
+                f"Exec={panel_exe()}{' sidebar go' if go else ''}\nIcon=preferences-desktop-wallpaper\nNoDisplay=true\n")
+    action = ["as", 4, *action_id]
+    what = "puts you back in the sidebar" if go else "opens and closes the sidebar"
     if combo.lower() in ("none", "off", ""):
         kglobalaccel("setShortcut", "asaiu", *action[1:], 0, 2)
-        return "wall: the sidebar has no shortcut any more (wall panel still opens it)"
+        return "wall: no shortcut any more for that (liv" + (" go" if go else "") + " still does it)"
     code = key_code(combo)
-    if kglobalaccel("isGlobalShortcutAvailable", "is", code, PANEL_ACTION[0]) != "b true":
+    if kglobalaccel("isGlobalShortcutAvailable", "is", code, action_id[0]) != "b true":
         sys.exit(f"wall: {combo} is already used by another shortcut (System Settings > Shortcuts)")
     kglobalaccel("doRegister", "as", *action[1:])
     kglobalaccel("setShortcut", "asaiu", *action[1:], 1, code, 2)
-    return f"wall: {combo} opens and closes the sidebar"
+    return f"wall: {combo} {what}"
 
 
-PANEL_CLOSE = os.path.join(STATE_DIR, "panel.close")     # `wall panel` again: "close" in it
+PANEL_CLOSE = os.path.join(STATE_DIR, "panel.close")     # `liv` again: "toggle STAMP" in it
 
 
 def panel_running():
@@ -549,12 +561,12 @@ def preset_cmd(st, rest):
     on = (d["on"] or {}).get("name")
     if sub == "list":
         if not d["presets"]:
-            print("wall preset: none saved yet (wall preset save NAME)")
+            print("wall preset: none saved yet (liv config save NAME)")
         for p in d["presets"]:
             print(f"  [{'x' if p['name'] == on else ' '}] {p['name']:20} {preset_text(p['settings'])}")
         if on == "random":
             print(f"  [x] {'(random mix)':20} {preset_text(d['on']['settings'])}")
-        print("  [x]: on now and kept (wall preset check / uncheck NAME, wall preset random [all])")
+        print("  [x]: on now and kept (liv config on NAME / liv config off, liv config random [all])")
     elif sub == "save":
         if not name:
             sys.exit("wall preset save NAME")
@@ -581,7 +593,7 @@ def preset_cmd(st, rest):
         else:
             pool = [p for p in d["presets"] if p["name"] != on] or d["presets"]
             if not pool:
-                sys.exit("wall preset random: none saved yet (wall preset random all: a mix of everything)")
+                sys.exit("wall preset random: none saved yet (liv config random all: a mix of everything)")
             p = random.choice(pool)
             preset_on(st, d, p["name"], p["settings"])
             print(f"wall preset: {p['name']} checked  ({preset_text(p['settings'])})")
@@ -706,7 +718,7 @@ def pick(options):
     return random.choices([o for o, _ in options], [wt for _, wt in options])[0]
 
 
-# Calmer by the hour: with `calm` on (wall random calm), the mix follows the time of day.
+# Calmer by the hour: with `calm` on (liv mix calm), the mix follows the time of day.
 # Day: the mix above. Evening: fewer effects, softer colours, a little slower. Night:
 # one or two slow effects (dust, drift, shimmer), dark colour modes, dimmed, slower.
 CALM_HOURS = {"morning": 7, "evening": 19, "night": 22}
@@ -808,7 +820,7 @@ def random_cmd(st, rest):
         if r:
             sys.exit("wall random: already on")
         if not st["live"]:
-            sys.exit("wall random: it mixes the living wallpaper's settings: wall live on first")
+            sys.exit("wall random: it mixes the living wallpaper's settings: liv live on first")
         d = presets_load()
         if d["on"]:                              # a checked configuration steps aside
             preset_off(d, veiled=False)
@@ -817,11 +829,11 @@ def random_cmd(st, rest):
         mix = mood_mix(st)
         save(st)
         apply_settings(mix)
-        print("wall random: on, a new mix at every picture (wall random off: your settings back)")
+        print("wall random: on, a new mix at every picture (liv mix off: your settings back)")
         print("   " + random_text(mix))
     elif sub == "now":
         if not r:
-            sys.exit("wall random: not on (wall random on)")
+            sys.exit("wall random: not on (liv mix on)")
         d = presets_load()
         if d["on"]:
             preset_off(d, veiled=False)
@@ -962,7 +974,7 @@ def test_cmd(st, rest):
     t = st["test"]
     if sub == "on":
         if t:
-            sys.exit("wall test: already on (wall test off to go back)")
+            sys.exit("wall test: already on (liv test off to go back)")
         folder = os.path.abspath(os.path.expanduser(rest[1])) if len(rest) > 1 else test_folder(st)
         files = test_files(folder)
         if not files:
@@ -987,7 +999,7 @@ def test_cmd(st, rest):
         print("wall test: off, your desktop is back" + (f" ({st['current']})" if st["on"] else ""))
     elif sub in ("next", "prev", "set"):
         if not t:
-            sys.exit("wall test: start it first: wall test on")
+            sys.exit("wall test: start it first: liv test on")
         n = len(t["files"])
         if sub == "set":
             word = " ".join(rest[1:])
@@ -1015,7 +1027,7 @@ def test_cmd(st, rest):
         print(f"wall test: folder {folder}")
     elif sub == "status":
         if not t:
-            print("wall test: off  (wall test on [FOLDER])")
+            print("wall test: off  (liv test on [FOLDER])")
         else:
             print(f"wall test: on, {t['index'] + 1}/{len(t['files'])} {t['files'][t['index']]}  ({t['folder']})")
     else:
@@ -1088,12 +1100,12 @@ def human(secs):
 # --- commands ------------------------------------------------------------------
 def status(st):
     if not st["on"]:
-        print("wall: off (your normal wallpaper).  Start with: wall on" + ("  (living)" if st["live"] else ""))
+        print("wall: off (your normal wallpaper).  Start with: liv slideshow on" + ("  (living)" if st["live"] else ""))
         return
     print(f"on screen : {st['current'] or '-'}")
-    print(f"drawn     : {'live, as ASCII (wall live off: still pictures)' if st['live'] else 'still pictures (wall live on: drawn live)'}")
+    print(f"drawn     : {'live, as ASCII (liv live off: still pictures)' if st['live'] else 'still pictures (liv live on: drawn live)'}")
     if st["paused"]:
-        print("changes   : paused (wall resume)")
+        print("changes   : paused (liv slideshow resume)")
     else:
         left = max(0, st["every"] - (time.time() - st["changed"]))
         print(f"changes   : every {human(st['every'])}, next in {human(max(60, left)) if left >= 60 else '<1m'}")
@@ -1102,54 +1114,16 @@ def status(st):
 
 def need_on(st):
     if not st["on"]:
-        sys.exit("wall: the slideshow is off. Start it with: wall on")
+        sys.exit("wall: the slideshow is off. Start it with: liv slideshow on")
 
 
 INBOX = os.path.expanduser("~/Downloads/To_name")
 
-# every command of living-ascii: (group, command, its liv letters, what it does)
-# (wall commands lists them; the sidebar shows them with ? ?)
-COMMANDS = [
-    ("short", "liv", "", "everything, in short"),
-    ("short", "liv ?", "", "the letters"),
-    ("short", "liv all", "", "this list"),
-    ("desktop", "wall", "liv st", "what is on screen"),
-    ("desktop", "wall next / prev", "liv n/p", "next / prev picture"),
-    ("desktop", "wall set NAME", "liv s", "show this wallpaper"),
-    ("desktop", "wall live on/off", "liv lv", "live ASCII / still"),
-    ("desktop", "wall fx", "liv f", "effect settings"),
-    ("desktop", "wall random", "liv r", "a new mix of effects"),
-    ("desktop", "wall preset", "liv pr", "saved configurations"),
-    ("desktop", "wall browse", "liv bw", "browse wallpapers"),
-    ("desktop", "wall test", "liv t", "try, then go back"),
-    ("desktop", "wall panel", "liv", "open / close sidebar"),
-    ("desktop", "wall help", "", "everything wall does"),
-    ("terminal", "logo-next / prev", "liv ln/lp", "next / previous logo"),
-    ("terminal", "logo-name", "liv l", "the logo shown here"),
-    ("terminal", "logo-browse", "liv b", "browse the logos"),
-    ("terminal", "logo-compare NAME", "liv c", "logo vs wallpaper"),
-    ("terminal", "logo-palette NAME", "", "a logo's 3 colours"),
-    ("adding", "logo-inbox name", "liv i", "name phone pictures"),
-    ("adding", "logo-inbox status", "liv is", "what waits in Drive"),
-    ("adding", "logo-convert", "", "photo → logo (auto)"),
-    ("adding", "logo-wallpapers", "", "logo → wallpaper"),
-    ("removing", "wall drop", "liv d", "remove a wallpaper"),
-    ("removing", "logo-drop", "liv ld", "remove terminal logo"),
-    ("removing", "drop-both", "liv dd", "remove both"),
-    ("removing", "logo-undo", "liv u", "undo last removal"),
-    ("removing", "logo-restore", "liv rs", "back from the Trash"),
-]
-
-
-def commands_text():
-    out, group = [], None
-    for g, cmd, short, text in COMMANDS:
-        if g != group:
-            out.append(("" if group is None else "\n") + g)
-            group = g
-        out.append(f"  {cmd:<19} {short:<10} {text}")
-    out.append("\nMore on one: wall help, liv ?, or COMMAND --help")
-    return "\n".join(out)
+def commands():
+    """Every command, as liv lists them (bin/liv): (group, command, shortcut, what it does)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    liv = importlib.machinery.SourceFileLoader("liv_cmd", os.path.join(here, "liv")).load_module()
+    return [(g, usage, alias, short) for g, usage, alias, short, _ in liv.COMMANDS]
 
 
 def inbox_waiting():
@@ -1159,6 +1133,46 @@ def inbox_waiting():
                    if os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".gif", ".png", ".webp"))
     except OSError:
         return 0
+
+
+def kwin_script(js):
+    """Run a KWin script once (KWin's scripting, over D-Bus)."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    name = f"living-ascii-{os.getpid()}-{time.time_ns()}"
+    path = os.path.join(STATE_DIR, "kwin-script.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(js)
+    q = lambda *a: subprocess.run(["qdbus6", "org.kde.KWin", *a], capture_output=True, text=True).stdout.strip()
+    sid = q("/Scripting", "org.kde.kwin.Scripting.loadScript", path, name)
+    if not sid.lstrip("-").isdigit() or int(sid) < 0:
+        sys.exit("wall: KWin scripting is not available")
+    q(f"/Scripting/Script{sid}", "org.kde.kwin.Script.run")
+    q("/Scripting", "org.kde.kwin.Scripting.unloadScript", name)
+    return name
+
+
+def windows_set(down):
+    """Minimize every normal window that is not minimized yet (down), or bring back every
+    minimized one; how many it changed."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    count = os.path.join(STATE_DIR, "windows.count")
+    token = f"LIVWIN{time.time_ns()}"
+    kwin_script(f"""
+let n = 0;
+for (const w of workspace.windowList()) {{
+    if (!w.normalWindow || w.skipTaskbar) continue;
+    if ({'true' if down else 'false'} && !w.minimized && w.minimizable) {{ w.minimized = true; n++; }}
+    else if ({'false' if down else 'true'} && w.minimized) {{ w.minimized = false; n++; }}
+}}
+print("{token} " + n);""")
+    for _ in range(20):                       # how many: printed by the script, in the journal
+        out = subprocess.run(["journalctl", "--user", "--since", "-30s", "-o", "cat", "--no-pager", "-g", token],
+                             capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if token in line and line.split(token, 1)[1].strip().isdigit():
+                return int(line.split(token, 1)[1].strip())
+        time.sleep(0.05)
+    return 0
 
 
 def in_terminal(cmd):
@@ -1182,14 +1196,14 @@ def main():
 
     # test mode: what would change the desktop waits (removing files does not)
     if st["test"] and cmd in ("on", "off", "next", "prev", "set", "shell", "live"):
-        sys.exit("wall: test mode is on: wall test off puts your desktop back first")
+        sys.exit("wall: test mode is on: liv test off puts your desktop back first")
     if cmd in ("-h", "--help", "help"):
         print(__doc__.strip())
-    elif cmd == "commands":                 # every command of living-ascii (liv all)
+    elif cmd == "commands":                 # every command of living-ascii (liv help)
         if rest[:1] == ["--json"]:
-            print(json.dumps([{"group": g, "cmd": c, "liv": l, "text": t} for g, c, l, t in COMMANDS]))
+            print(json.dumps([{"group": g, "cmd": c, "liv": l, "text": t} for g, c, l, t in commands()]))
         else:
-            print(commands_text())
+            subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "liv"), "help"])
     elif cmd == "status":
         status(st)
     elif cmd == "on":
@@ -1199,7 +1213,7 @@ def main():
             st["saved"] = read_wallpaper()
             st["on"], st["paused"] = True, False
         go(st, following(st))
-        print(f"wall: on, every {human(st['every'])}, showing {st['current']}  (wall off puts your wallpaper back)")
+        print(f"wall: on, every {human(st['every'])}, showing {st['current']}  (liv slideshow off puts your wallpaper back)")
     elif cmd == "off":
         if st["on"] and st["saved"]:
             write_wallpaper(st["saved"])
@@ -1219,13 +1233,13 @@ def main():
             sys.exit("wall: no earlier picture")
         name = st["history"].pop()
         if st["current"]:
-            st["queue"] = [st["current"]] + st["queue"]   # so `wall next` comes back to it
+            st["queue"] = [st["current"]] + st["queue"]   # so `liv next` comes back to it
         go(st, name, remember=False)
         print(st["current"])
     elif cmd == "set":
         need_on(st)
         if not rest:
-            sys.exit("wall: which one? wall set NAME (see: wall list)")
+            sys.exit("wall: which one? liv show NAME (see: wall list)")
         go(st, find(" ".join(rest)))
         print(st["current"])
     elif cmd == "new":                     # new wallpapers: shown now and next
@@ -1255,7 +1269,7 @@ def main():
             print(("* " if st["on"] and p == st["current"] else "  ") + p)
     elif cmd == "every":
         if not rest:
-            sys.exit("wall: how often? e.g. wall every 10m")
+            sys.exit("wall: how often? e.g. liv slideshow every 10m")
         st["every"] = duration(rest[0])
         save(st)
         print(f"wall: a new picture every {human(st['every'])}")
@@ -1268,7 +1282,7 @@ def main():
         print("wall: paused" if st["paused"] else f"wall: changing again every {human(st['every'])}")
     elif cmd == "order":
         if not rest or rest[0] not in ("random", "name"):
-            sys.exit("wall: wall order random   or   wall order name")
+            sys.exit("wall: liv slideshow order random   or   liv slideshow order name")
         st["order"], st["queue"] = rest[0], []
         save(st)
         print(f"wall: {rest[0]} order")
@@ -1277,10 +1291,19 @@ def main():
         if os.environ.get("WALL_WINDOW"):   # from the sidebar: in a new terminal window
             return in_terminal([os.path.join(here, "wall-browse"), *rest])
         os.execv(os.path.join(here, "wall-browse"), ["wall browse", *rest])
+    elif cmd == "windows":                  # hide every window (minimized, not closed) / show them all
+        if rest[:1] == ["hide"]:
+            n = windows_set(True)
+            print(f"wall windows: {n} hidden, only the picture (liv windows show: back)")
+        elif rest[:1] == ["show"]:
+            n = windows_set(False)
+            print(f"wall windows: {n} shown again")
+        else:
+            sys.exit("wall windows hide | show")
     elif cmd in ("inbox", "compare", "undo"):
-        # inbox: the phone pictures, named and moved to logos-in (logo-inbox name)
+        # inbox: the phone pictures, named and moved to logos-in (liv inbox)
         # compare: the terminal logo and the wallpaper side by side (default: on screen)
-        # undo: the last removal back (logo-undo)
+        # undo: the last removal back (liv undo)
         here = os.path.dirname(os.path.realpath(__file__))
         if cmd == "compare" and not rest:
             if not st["current"]:
@@ -1293,12 +1316,12 @@ def main():
         sys.exit(subprocess.run(run).returncode)
     elif cmd in ("drop", "restore"):
         if cmd == "restore" and not rest:
-            sys.exit("wall: which one? wall restore NAME")
+            sys.exit("wall: which one? liv restore NAME")
         here = os.path.dirname(os.path.realpath(__file__))
         sys.exit(subprocess.run([os.path.join(here, "art-drop"), "desk" if cmd == "drop" else "unhide", *rest]).returncode)
     elif cmd == "live":
         if not rest or rest[0] not in ("on", "off"):
-            print(f"wall: living wallpaper is {'on' if st['live'] else 'off'}  (wall live on / wall live off)")
+            print(f"wall: living wallpaper is {'on' if st['live'] else 'off'}  (liv live on / liv live off)")
             return
         if rest[0] == "on" and not any(os.path.isdir(p) for p in LIVE_PATHS):
             sys.exit("wall: the Living ASCII plugin is not installed (run install.sh)")
@@ -1330,7 +1353,7 @@ def main():
                            f"{extra[0]}-{extra[1]}{extra[3]}" if extra else "#rrggbb")
                     print(f"  {fx_name(k):18} {fx_show(vals[k], kind):10} ({hint})")
             if not st["live"]:
-                print("(they apply in living mode: wall live on)")
+                print("(they apply in living mode: liv live on)")
             return
         key = fx_key(rest[0])
         if len(rest) == 1:
@@ -1379,10 +1402,20 @@ def main():
         max_rows = int(rest[2]) if len(rest) > 2 and rest[2].isdigit() else 0
         name = rest[0] if rest[0] in pictures() else find(rest[0])
         print(json.dumps({"name": name, "pal": live_data(name).get("pal") or [], "rows": preview(name, cols, max_rows)}))
-    elif cmd == "panel" and rest[:1] == ["key"]:
+    elif cmd == "panel" and rest[:1] in (["key"], ["go-key"]):
         if len(rest) < 2:
-            sys.exit("wall: which keys? e.g. wall panel key Meta+Shift+W   (or: wall panel key none)")
-        print(panel_key(rest[1]))
+            sys.exit(f"wall: which keys? e.g. liv {rest[0]} " + ("Meta+Ctrl+W" if rest[0] == "go-key" else "Meta+Shift+W")
+                     + f"   (or: liv {rest[0]} none)")
+        print(panel_key(rest[1], go=rest[0] == "go-key"))
+    elif cmd == "panel" and rest[:1] == ["cursor"]:   # the sidebar's terminal: hide / show its cursor
+        # written to the shell's own output, so the terminal reads it as from the shell
+        if len(rest) < 3 or not rest[1].isdigit() or rest[2] not in ("show", "hide"):
+            sys.exit("wall panel cursor PID show|hide")
+        try:
+            with open(f"/proc/{rest[1]}/fd/1", "w") as f:
+                f.write("\033[?25h" if rest[2] == "show" else "\033[?25l")
+        except OSError as e:
+            sys.exit(f"wall panel cursor: {e}")
     elif cmd == "panel" and rest[:1] == ["shell"]:    # the shell of the sidebar's TV
         if len(rest) < 2:
             print("wall panel shell: " + (st.get("tv_shell") or "your own ($SHELL)"))
@@ -1397,17 +1430,23 @@ def main():
         save(st)
         print("wall panel shell: the terminal runs " + (st["tv_shell"] or "your own shell ($SHELL)") + " (from the next opening)")
     elif cmd == "panel":
+        go_in = rest[:1] == ["go"]              # go: the keyboard back in it, never closes it
+        rest = rest[1:] if go_in else rest
         pid = panel_running()
-        if pid:                                 # open: ask it to slide away, then make sure
+        if pid:                                 # running: it slides away (and quits, or waits
+            stamp = f"{time.time():.3f}"        # hidden), or comes back if it was waiting
             with open(PANEL_CLOSE, "w") as f:
-                f.write("close")
+                f.write(("go " if go_in else "toggle ") + stamp)
             for _ in range(15):
                 time.sleep(0.1)
-                if not panel_running():
+                try:
+                    seen = open(PANEL_CLOSE).read().strip() != ("go " if go_in else "toggle ") + stamp   # it answers by rewriting it
+                except OSError:
+                    seen = False
+                if seen or not panel_running():
                     break
-            else:
+            else:                               # no answer: stuck, it goes
                 os.kill(pid, signal.SIGTERM)
-            os.remove(PANEL_CLOSE)
             return
         qml = next((q for q in ("qml6", "/usr/lib/qt6/bin/qml") if subprocess.run(
             ["sh", "-c", f"command -v {q}"], capture_output=True).returncode == 0), None)
@@ -1421,7 +1460,7 @@ def main():
             os.remove(PANEL_CLOSE)
         extra = ["--tv-shell=" + tv, "--close-file=" + PANEL_CLOSE] + (["--current=" + st["current"]] if st["current"] else [])
         proc = subprocess.Popen([qml, panel_file(), "--", os.path.realpath(__file__), *extra, *rest],
-                                env=dict(os.environ, QML_XHR_ALLOW_FILE_READ="1"),
+                                env=dict(os.environ, QML_XHR_ALLOW_FILE_READ="1", QML_XHR_ALLOW_FILE_WRITE="1"),
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 start_new_session=True)
         open(PANEL_PID, "w").write(str(proc.pid))
@@ -1433,7 +1472,7 @@ def main():
             if pictures():
                 go(st, following(st), remember=not gone)
     else:
-        sys.exit(f"wall: unknown '{cmd}'. See: wall help")
+        sys.exit(f"wall: unknown '{cmd}'. See: liv help")
 
 
 if __name__ == "__main__":

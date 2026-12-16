@@ -24,9 +24,11 @@ Window {
     LayerShell.Window.anchors: LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
     LayerShell.Window.layer: LayerShell.Window.LayerTop
     LayerShell.Window.exclusionZone: 0
-    // tests (--test) must not take the keyboard away from the person at the computer
+    // the keyboard on demand: the sidebar takes it when it opens or is clicked, and alt+tab
+    // still goes to the other windows (it stays on screen beside them). Tests (--test)
+    // never take the keyboard away from the person at the computer.
     LayerShell.Window.keyboardInteractivity: Qt.application.arguments.indexOf("--test") >= 0
-        ? LayerShell.Window.KeyboardInteractivityNone : LayerShell.Window.KeyboardInteractivityExclusive
+        ? LayerShell.Window.KeyboardInteractivityNone : LayerShell.Window.KeyboardInteractivityOnDemand
 
     // ---- look ----------------------------------------------------------------------
     readonly property string fontName: "CaskaydiaMono Nerd Font Mono"
@@ -75,7 +77,10 @@ Window {
             delete win.pending[src];
             win.busy = Math.max(0, win.busy - 1);
             const out = (data.stdout || "").trim();
-            if (data["exit code"] !== 0 && out) win.say(out.split("\n").pop(), true);
+            if (data["exit code"] !== 0 && out) {
+                win.lastError = {cmd: win.lastCmd || "", text: out};
+                win.say(out.split("\n").pop(), true);
+            }
             if (done) done(out, data["exit code"]);
         }
     }
@@ -84,21 +89,29 @@ Window {
     property string message: ""
     property bool messageBad: false
     function say(text, bad) { message = text; messageBad = !!bad; }
+    // the last error, whole: e shows it over the terminal (e or esc: back)
+    property var lastError: null
+    property bool errorOpen: false
     // the same, as the short liv command (fish), so it can be typed in a few letters
     function livOf(args) {
-        const a = args.slice(), w = a[0];
-        const one = {next: "n", prev: "p", set: "s", shell: "sh", name: "w", list: "ls", every: "e", pause: "z",
-                     resume: "g", live: "lv", fx: "f", drop: "d", undo: "u", browse: "bw", inbox: "i", compare: "c"};
-        if (one[w]) a[0] = one[w];
-        else if (w === "order") { a[0] = "o"; a[1] = {random: "r", name: "n"}[a[1]] || a[1]; }
-        else if (w === "random") { a[0] = "r"; if (a[1] === "now") a.splice(1, 1); }
-        else if (w === "preset") { a[0] = "pr"; a[1] = {save: "s", use: "u", check: "c", uncheck: "x", delete: "d", random: "r"}[a[1]] || a[1]; }
-        else if (w === "test") { a[0] = "t"; a[1] = {next: "n", prev: "p"}[a[1]] || a[1]; }
-        return "liv " + a.map(x => /[\s'"&?*]/.test(x) ? quote(x) : x).join(" ");
+        const a = args.slice(), w = a[0], q = x => /[\s'"&?*]/.test(x) ? quote(x) : x;
+        const rest = from => a.slice(from).map(q).join(" ");
+        const out = {
+            next: "liv n", prev: "liv p", shell: "liv show", list: "liv list", name: "liv status",
+            live: "liv live " + rest(1), fx: "liv set " + rest(1), undo: "liv undo", browse: "liv browse",
+            inbox: "liv inbox", compare: "liv logo compare", on: "liv slideshow on", off: "liv slideshow off",
+            pause: "liv slideshow pause", resume: "liv slideshow resume",
+            every: "liv slideshow every " + rest(1), order: "liv slideshow order " + rest(1),
+            set: "liv show " + rest(1), drop: "liv remove --desktop " + rest(1), test: "liv test " + rest(1),
+            random: a[1] === "now" ? "liv r" : "liv mix " + rest(1),
+            preset: "liv config " + ({check: "on", uncheck: "off"}[a[1]] || a[1]) + (a.length > 2 ? " " + rest(2) : ""),
+            windows: a[1] === "show" ? "liv sw" : "liv hw"
+        }[w];
+        return (out || "liv " + a.map(q).join(" ")).trim();
     }
     function act(args, after) {
         lastCmd = livOf(args);
-        message = "";
+        message = ""; lastError = null; errorOpen = false;
         run(args, (out, code) => {
             if (code === 0 && out) say(out.split("\n").pop(), false);
             refresh();
@@ -127,25 +140,62 @@ Window {
         refresh(); loadCommands();
         if (arg("current")) loadPreview(arg("current"));   // the picture at the same time as the rest
     }
-    // the sidebar slides in once it is drawn: its lines and its picture (700 ms at most),
+    // the sidebar slides in once it is drawn: its lines and its picture (1.2 s at most),
     // so nothing moves after it appears
     property bool shown: false
-    function showNow() { if (!shown) { shown = true; slide.start(); } }
-    readonly property bool ready: rows.length > 0 && (!info.current || preview.name === info.current || !!(info.test && info.test.on))
+    function showNow() { if (!shown) { shown = true; slide.start(); requestActivate(); } }
+    readonly property bool ready: info.on !== undefined          // its data, and its picture if it has one
+        && (!info.current || preview.name === info.current || !!(info.test && info.test.on))
     onReadyChanged: if (ready) showNow()
-    Timer { interval: 700; running: true; onTriggered: win.showNow() }
-    // closing: back out to the left, then quit (q, esc, or `wall panel` again)
-    function close() { if (!slideOut.running) slideOut.start(); }
-    NumberAnimation { id: slideOut; target: panel; property: "x"; to: -win.width; duration: 160; easing.type: Easing.InCubic; onFinished: Qt.quit() }
-    // `wall panel` asks by leaving a file (read with XMLHttpRequest, allowed by wall)
+    Timer { id: openTimer; interval: 1200; running: true; onTriggered: win.showNow() }
+    // closing: back out to the left, then quit, or (performance: in background) hide
+    // and wait for the next opening, which then needs no start
+    property bool hidden: false
+    function close() { if (!slideOut.running && !hidden) slideOut.start(); }
+    NumberAnimation {
+        id: slideOut; target: panel; property: "x"; to: -win.width; duration: 160; easing.type: Easing.InCubic
+        onFinished: {
+            if (!prefs.background || testing) { Qt.quit(); return; }
+            win.hidden = true; win.visible = false;
+            win.picking = false; win.helping = 0; win.ask = null;
+            keys.forceActiveFocus();
+        }
+    }
+    // KDE gives the keyboard to a window when it appears, not when it asks for it later:
+    // the sidebar disappears and comes back in the same instant (nothing reloads)
+    function refocus() {
+        visible = false;
+        Qt.callLater(() => { visible = true; requestActivate(); keys.forceActiveFocus(); });
+    }
+    function reopen() {
+        if (!hidden) return;
+        hidden = false; shown = false;
+        panel.x = -win.width;
+        info = ({}); message = ""; lastCmd = "";
+        visible = true;
+        keys.forceActiveFocus();
+        refresh(); openTimer.restart();               // slides in once drawn, as at the start
+    }
+    // `wall panel` asks by a request file: "toggle STAMP" or "go STAMP" (read and answered with
+    // XMLHttpRequest, allowed by wall); rewriting it tells wall the request was seen
     readonly property string closeFile: arg("close-file")
+    property string lastAsk: ""
     Timer {
-        interval: 120; repeat: true; running: win.closeFile !== ""
+        interval: win.hidden ? 60 : 120; repeat: true; running: win.closeFile !== ""
         onTriggered: {
             const x = new XMLHttpRequest();
             x.open("GET", "file://" + win.closeFile, false);
             try { x.send(); } catch (e) { return; }
-            if (x.responseText.trim() === "close") win.close();
+            const t = x.responseText.trim();
+            const go = t.startsWith("go ");
+            if (!(go || t.startsWith("toggle ")) || t === win.lastAsk) return;
+            win.lastAsk = t;
+            const w = new XMLHttpRequest();
+            w.open("PUT", "file://" + win.closeFile, false);
+            try { w.send("done"); } catch (e) {}
+            if (win.hidden) win.reopen();                     // waiting hidden: back on screen
+            else if (go && !win.active) win.refocus();       // go: the keyboard back in it
+            else win.close();                                 // toggle: always closes it
         }
     }
     // for tests: --keys=jjl/bl replays keys, --shot=FILE saves the panel and closes it
@@ -201,11 +251,11 @@ Window {
         {id: "light", title: "light", keys: ["Sweep", "SweepEvery", "ColourSweep", "Sunlight", "LightStrength", "LightFrom", "LightTo", "Crt", "CrtStrength", "NightDim"]},
         {id: "extras", title: "extras", keys: ["Cursor", "Dust", "Pulse", "PulseStrength", "Lens", "LensSize"]},
         {id: "colours", title: "colours", keys: ["ColourMode", "Palette", "ColourByHour", "Cycle", "CycleSource", "CyclePeriod", "Custom1", "Custom2", "Custom3"]},
-        {id: "smoothness", title: "smoothness", keys: ["Fps", "PauseCovered", "BatteryFps"]}
+        {id: "performance", title: "performance", keys: ["Fps", "PauseCovered", "BatteryFps"]}
     ]
     // one section open at a time, remembered between openings (not in tests)
     readonly property bool testing: Qt.application.arguments.indexOf("--test") >= 0
-    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "picture"; property string tv: "classic" }
+    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "picture"; property string tv: "classic"; property bool background: false }
     property string openId: testing ? "picture" : prefs.open
     function toggle(id, how) {           // how: 1 open, -1 close, 0 switch
         openId = how > 0 ? id : how < 0 ? (openId === id ? "" : openId) : (openId === id ? "" : id);
@@ -229,7 +279,7 @@ Window {
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
         case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? " · random mix" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "") : "");
         case "help": return commands.length + " commands, to copy";
-        case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "inbox, compare, remove, undo";
+        case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "windows, inbox, compare, remove, undo";
         case "configurations": {
             const ps = s.presets || [], on = s.preset_random ? "random mix" : (ps.find(p => p.on) || {}).name;
             return (ps.length ? ps.length + " saved" : "none saved") + (on ? " · on: " + on : "");
@@ -237,7 +287,8 @@ Window {
         case "transitions": return val("Transition") + (val("TransitionColour") ? " · colour" : "") + " · " + Number(val("Speed")).toFixed(1) + "x";
         case "motion": return [val("Columns") === 0 ? (s.cols || "auto") + " columns" : val("Columns") + " columns"].concat(onNames(v, ["Breathe", "Drift"])).join(" · ");
         case "colours": return [val("ColourMode"), val("Palette")].concat(val("Cycle") ? ["cycling " + val("CycleSource")] : []).concat(val("ColourByHour") ? ["by hour"] : []).join(" · ");
-        case "smoothness": return val("Fps") + " fps" + (val("BatteryFps") ? " · battery " + val("BatteryFps") : "") + (val("PauseCovered") ? " · pauses" : "");
+        case "performance": return (s.live ? "wallpaper " + val("Fps") + " fps" + (val("PauseCovered") ? ", pauses" : "") + " · " : "")
+                                 + "sidebar " + (prefs.background ? "in background" : "quits");
         }
         const g = groups.find(x => x.id === id);
         const on = g ? onNames(v, g.keys) : [];
@@ -285,6 +336,8 @@ Window {
         }
         if (head(r, "actions", "actions")) {
             const n = s.inbox || 0;
+            r.push({kind: "act", key: "hidewin", label: "windows", text: "hide them all"});
+            r.push({kind: "act", key: "showwin", label: "", text: "show them all again"});
             r.push({kind: "act", key: "inbox", label: "phone inbox", note: n ? n + " to name" : "", text: n ? "name them" : "fetch and name"});
             if (s.current) {
                 r.push({kind: "act", key: "compare", label: "compare", text: "logo and wallpaper"});
@@ -313,6 +366,7 @@ Window {
             gs.find(g => g.id === "extras").keys.push(...rest);
             for (const g of gs) {
                 if (!head(r, g.id, g.title)) continue;
+                if (g.id === "performance") r.push({kind: "sub", text: "wallpaper"});
                 let parent = null;
                 for (const k of g.keys) {
                     const it = items[k];
@@ -321,10 +375,12 @@ Window {
                     if (/^Custom/.test(k) && (items.CycleSource || {}).value !== "custom") continue;
                     r.push(Object.assign({kind: "fx"}, it));
                 }
+                if (g.id === "performance") r.push({kind: "sub", text: ""}, ...sidebarRows());
             }
         } else if (!s.live) {
             r.push({kind: "head", id: "", text: "effects", note: "drawn: live, in picture"});
         }
+        if ((!s.live || t.on) && head(r, "performance", "performance")) r.push(...sidebarRows());
         if (!t.on && head(r, "tests", "tests")) {
             r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: false});
             const base = f => String(f || "").split("/").pop();
@@ -483,7 +539,18 @@ Window {
         } else return;
         set(r, v);
     }
+    // performance: the sidebar stays in the background when closed (opens at once)
+    function sidebarRows() {
+        return [{kind: "sub", text: "sidebar"},
+                {kind: "pref", key: "background", label: "run in background", type: "bool", value: prefs.background}];
+    }
     function set(r, v) {
+        if (r.kind === "pref") {
+            prefs.background = v;
+            buildRows();
+            say(v ? "closed, the sidebar waits hidden: it opens at once" : "closed, the sidebar quits (it starts again each time)", false);
+            return;
+        }
         r.value = v;
         touched = Date.now();
         if (r.kind === "fx") { const it = fxItems()[r.key]; if (it) it.value = v; buildRows(); }
@@ -521,7 +588,7 @@ Window {
         if (r.key === "presetrandom") { act(["preset", "random"]); return; }
         if (r.key === "presetall") { act(["preset", "random", "all"]); return; }
         if (r.kind === "cmd") {
-            const t = r.liv && r.liv.indexOf("/") < 0 ? r.liv : r.cmd.split(" / ")[0];
+            const t = r.liv ? "liv " + r.liv : r.cmd.replace(/ \[.*$/, "").replace(/\|.*$/, "");
             copy(t);
             lastCmd = t; say("copied: paste it in a terminal (ctrl+shift+v)", false);
             return;
@@ -533,6 +600,7 @@ Window {
         if (r.key === "shell") { act(["shell"]); return; }
         if (r.key === "nextin") { act(["next"]); return; }
         if (r.key === "inbox" || r.key === "compare" || r.key === "browse" || r.key === "undo") { act([r.key]); return; }
+        if (r.key === "hidewin" || r.key === "showwin") { act(["windows", r.key === "hidewin" ? "hide" : "show"]); return; }
         if (r.key === "drop") { askDrop(); return; }
         if (r.type === "bool" || r.type === "choice") { step(r, 1); return; }
         if (r.type === "color") { ask = {row: r, text: r.value.replace("#", "")}; return; }
@@ -549,7 +617,7 @@ Window {
     function keyHint() {
         const r = rows[list.currentIndex] || {}, k = (a, b) => span(a, white) + span(" " + b + "   ", dim);
         if (r.kind === "head") return r.id && !r.forced ? k("⏎", r.open ? "close" : "open") : "";
-        if (r.kind === "cmd") return k("⏎", "copy " + (r.liv && r.liv.indexOf("/") < 0 ? r.liv : r.cmd.split(" / ")[0]));
+        if (r.kind === "cmd") return k("⏎", "copy " + (r.liv ? "liv " + r.liv : r.cmd.replace(/ \[.*$/, "").replace(/\|.*$/, "")));
         if (r.kind === "preset") return k("⏎", r.on ? "uncheck: back to before" : "check: put it on") + (r.random ? "" : k("x", "delete"));
         if (r.kind === "act") return k("⏎", "do it") + k("/", "pick");
         if (r.type === "color") return k("⏎", "type it") + k("/", "pick");
@@ -593,10 +661,19 @@ Window {
     onQueryChanged: pickedName = ""
     Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex]) win.loadPreview(win.matches[pickList.currentIndex]) }
 
+    // the top bar's snake goes round while you are in the sidebar (a braille spinner)
+    readonly property string snake: "⠏⠛⠹⢸⣰⣤⣆⡇"
+    property int snakeAt: 0
+    Timer { interval: 200; repeat: true; running: win.active && win.visible; onTriggered: win.snakeAt = (win.snakeAt + 1) % 8 }
+
     // ---- the TV ------------------------------------------------------------------------
     readonly property string tvShell: arg("tv-shell")
     readonly property string tvName: tvShell ? tvShell.split("/").pop() : "shell"
     readonly property bool tvTyping: tv.typing
+    // the terminal's cursor only while you type in it
+    function tvCursor() { if (tv.shellPid > 0) run(["panel", "cursor", String(tv.shellPid), tvTyping ? "show" : "hide"]); }
+    onTvTypingChanged: tvCursor()
+    Connections { target: tv; function onShellPidChanged() { win.tvCursor(); } }
     function enterTv() { tv.enter(); }
     // the TV's frame, remembered: classic, tv, retro (swipe, its dots, or < >)
     property string tvStyle: testing ? "classic" : prefs.tv === "crt" ? "retro" : prefs.tv
@@ -628,15 +705,13 @@ Window {
     // ⏎ on a command: copied, to paste in a terminal (its liv letters when it has some)
     TextEdit { id: clip; visible: false }
     function copy(text) { clip.text = text; clip.selectAll(); clip.copy(); }
+    // only keys that move or show: what does something is in the sections (⏎ on its line)
     readonly property var helpKeys: [
         ["j k  ↓ ↑", "move", ""], ["h l  ← →", "change the value", ""], ["⏎ space", "do it / open, close", ""],
-        ["g G", "top / bottom", ""], ["/", "pick a picture by name", "liv s NAME"],
-        ["n p", "next / previous picture", "liv n · liv p"], ["r", "a new random mix", "liv r"],
-        ["x", "delete a configuration", "liv pr d NAME"], ["i", "phone inbox: name them", "liv i"],
-        ["c", "logo beside its wallpaper", "liv c"], ["b", "browse the wallpapers", "liv bw"],
-        ["d", "remove this wallpaper", "liv d"], ["u", "undo the last removal", "liv u"],
-["t", "type in the terminal (esc: back)", ""], ["v V", "the terminal's look", ""],
-                ["?", "this list (again: every command)", "liv all"], ["q esc", "close", "liv"]
+        ["g G", "top / bottom", ""], ["/", "pick a picture by name", "liv show NAME"],
+        ["x", "delete a configuration (y: sure)", "liv config delete"], ["e", "the last error, whole", ""],
+        ["t", "type in the terminal (esc: back)", ""], ["v V", "the terminal's look", ""],
+        ["?", "this list (again: every command)", "liv help"], ["q esc", "close", "liv"]
     ]
 
     // ---- keys ------------------------------------------------------------------------
@@ -660,6 +735,12 @@ Window {
                     if (n) act(["preset", "save", n]);
                 } else if (k === Qt.Key_Backspace) ask = {row: ask.row, text: ask.text.slice(0, -1), mode: "name"};
                 else if (t && /^[^\x00-\x1f]$/.test(t) && ask.text.length < 24) ask = {row: ask.row, text: ask.text + t, mode: "name"};
+                return true;
+            }
+            if (errorOpen) {                                   // the whole error: j k scroll, e esc q close
+                if (k === Qt.Key_J || k === Qt.Key_Down) errFlick.contentY = Math.min(Math.max(0, errFlick.contentHeight - errFlick.height), errFlick.contentY + lineH * 3);
+                else if (k === Qt.Key_K || k === Qt.Key_Up) errFlick.contentY = Math.max(0, errFlick.contentY - lineH * 3);
+                else if (k === Qt.Key_E || k === Qt.Key_Escape || k === Qt.Key_Q) errorOpen = false;
                 return true;
             }
             if (helping) {                                     // ? again: the commands; any other key: back
@@ -705,21 +786,14 @@ Window {
             else if (k === Qt.Key_Left || k === Qt.Key_H) step(r, -1);
             else if (k === Qt.Key_Right || k === Qt.Key_L) step(r, 1);
             else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) activate(r);
-            else if (k === Qt.Key_R && info.random) act(["random", "now"]);
             else if (k === Qt.Key_X && rows[list.currentIndex] && rows[list.currentIndex].kind === "preset" && !rows[list.currentIndex].random)
                 ask = {row: rows[list.currentIndex], text: "", mode: "delete"};
-            else if (k === Qt.Key_N) act(info.test && info.test.on ? ["test", "next"] : ["next"]);
-            else if (k === Qt.Key_P) act(info.test && info.test.on ? ["test", "prev"] : ["prev"]);
             else if (k === Qt.Key_Slash && !(info.test && info.test.on)) openPicker();
             else if (t === "?") helping = 1;
             else if (k === Qt.Key_T) enterTv();
             else if (t === "<" || t === ">") switchTv(t === ">" ? 1 : -1);
             else if (k === Qt.Key_V) switchTv(mods & Qt.ShiftModifier ? -1 : 1);
-            else if (k === Qt.Key_D && !(info.test && info.test.on)) askDrop();
-            else if (k === Qt.Key_U) act(["undo"]);
-            else if (k === Qt.Key_I) act(["inbox"]);
-            else if (k === Qt.Key_C && info.current) act(["compare"]);
-            else if (k === Qt.Key_B && info.current) act(["browse"]);
+            else if (k === Qt.Key_E && lastError) errorOpen = true;
             else if (k === Qt.Key_G && !(mods & Qt.ShiftModifier)) { list.currentIndex = -1; move(1); }
             else if (k === Qt.Key_G) { list.currentIndex = rows.length; move(-1); }
             else return false;
@@ -746,16 +820,19 @@ Window {
 
             // title bar
             Line {
-                readonly property string spin: "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".charAt(Math.floor(spinT.t) % 10)
                 text: {
-                    const left = "┌─[ wall ]";
+                    // are you in it: a braille snake after "wall", going round while the sidebar
+                    // has the keyboard, stopped (grey) while another window has it
+                    const left = "┌─[ wall ⠏ ]";
+                    const inIt = win.active;
+                    const cursor = win.span(win.snake.charAt(win.snakeAt), inIt ? win.accent : win.dim);
                     const st = win.info.test && win.info.test.on ? "test " + (win.info.test.index + 1) + "/" + win.info.test.count
                              : win.info.on ? (win.info.live ? "live" : "still") + (win.info.paused ? " · paused" : " · " + win.human(win.info.every || 300)) : "off";
                     const right = "[ " + st + " ]─┐";
-                    return win.span(left, win.dim) + win.span("─".repeat(Math.max(1, win.cols - left.length - right.length - 2)), win.dim)
-                         + (win.busy ? win.span(spin + " ", win.accent) : win.span("  ", win.dim)) + win.span(right, win.dim);
+                    return win.span("┌─[ ", inIt ? win.accent : win.dim) + win.span("wall ", inIt ? win.white : win.dim) + cursor + win.span(" ]", inIt ? win.accent : win.dim)
+                         + win.span("─".repeat(Math.max(1, win.cols - left.length - right.length - 2)), win.dim)
+                         + win.span("  ", win.dim) + win.span(right, win.dim);
                 }
-                Timer { id: spinT; property real t: 0; interval: 80; repeat: true; running: win.busy > 0; onTriggered: t++ }
             }
             Line {
                 text: win.span("│ ", win.dim) + (win.info.test && win.info.test.on && !win.picking
@@ -823,7 +900,7 @@ Window {
             visible: win.helping === 2
             anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }
             clip: true
-            Line { text: win.span("commands", win.white) + win.span("   (in a terminal: liv all)", win.dim) }
+            Line { text: win.span("commands", win.white) + win.span("   (in a terminal: liv help)", win.dim) }
             Repeater {
                 model: win.commands.length
                 Line {
@@ -948,11 +1025,47 @@ Window {
                 fontName: win.fontName
                 shell: win.tvShell
                 shellName: win.tvName
+                dim: win.dim
                 captionText: win.ask ? win.askText()
+                    : win.lastError && win.messageBad ? win.span("✗ " + win.fit(win.message, win.cols - 34), win.accent) + win.span(" · ", win.dim) + win.span("e", win.white)
                     : win.message ? win.span(win.message, win.messageBad ? win.accent : win.grey)
                     : win.span("$ ", win.accent) + win.span(win.lastCmd || "liv", win.grey)
                 onLeave: keys.forceActiveFocus()
                 onSwitchStyle: (d) => win.switchTv(d)
+
+                Rectangle {                                  // e: the whole error, over the terminal
+                    visible: win.errorOpen && !!win.lastError
+                    width: parent.width; height: tv.boxH
+                    color: "#060606"
+                    border.width: 1; border.color: win.accent
+                    radius: 2
+                    Column {
+                        anchors { fill: parent; margins: 10 }
+                        spacing: 6
+                        Line {
+                            text: win.span("✗ error", win.accent) + win.span("   $ " + (win.lastError ? win.lastError.cmd : ""), win.grey)
+                        }
+                        Flickable {
+                            id: errFlick
+                            width: parent.width; height: parent.height - 2 * win.lineH - 12
+                            contentHeight: errText.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            Text {
+                                id: errText
+                                width: errFlick.width
+                                font.family: win.fontName; font.pixelSize: 12
+                                color: win.white
+                                wrapMode: Text.WrapAnywhere
+                                text: win.lastError ? win.lastError.text : ""
+                            }
+                        }
+                        Line {
+                            text: win.span("j/k", win.white) + win.span(" scroll   ", win.dim) + win.span("e", win.white) + win.span(" or ", win.dim)
+                                + win.span("esc", win.white) + win.span(" back", win.dim)
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,11 +1,12 @@
-function logo-browse --description 'Look through the logos: next, previous, show on the desktop, remove'
-    # logo-browse                  every logo, by name
-    # logo-browse NAME             start at that logo (part of the name is enough)
-    # logo-browse --since 2h       logos added in the last 2 hours, newest first
+function __liv_logo_browse --description 'Look through the logos: next, previous, show on the desktop, remove'
+    set -l lib (__liv_lib)
+    # __liv_logo_browse                  every logo, by name
+    # __liv_logo_browse NAME             start at that logo (part of the name is enough)
+    # __liv_logo_browse --since 2h       logos added in the last 2 hours, newest first
     #             --since 30m / 3d / 2w     minutes, hours, days, weeks
     #             --since today / yesterday / monday / "3 days ago"
     #             --since 2026-12-01 / "2026-12-13 14:00"
-    # logo-browse --last 5         the 5 most recently added logos, newest first
+    # __liv_logo_browse --last 5         the 5 most recently added logos, newest first
     # The two can be combined. "Added" = when the photo was converted to a logo.
     # Keys: Enter or n = next, p = previous, c = compare the terminal and desktop
     # versions side by side, o = the original photo (press c or o again to go back),
@@ -14,7 +15,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
     argparse h/help 's/since=' 'l/last=' -- $argv
     or return 2
     if set -q _flag_help
-        functions logo-browse | string match -r '^\s+# .*' | string replace -r '^\s+# ' ''
+        functions __liv_logo_browse | string match -r '^\s+# .*' | string replace -r '^\s+# ' ''
         return 0
     end
 
@@ -52,7 +53,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
             end
             set from (date -d "$when" +%s 2>/dev/null)
             if test -z "$from"
-                echo "logo-browse: don't understand --since '$_flag_since' (try 2h, 3d, yesterday, 2026-12-01)" >&2
+                echo "__liv_logo_browse: don't understand --since '$_flag_since' (try 2h, 3d, yesterday, 2026-12-01)" >&2
                 return 2
             end
         end
@@ -65,7 +66,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
 
     if set -q _flag_last
         if not string match -qr '^[1-9]\d*$' -- $_flag_last
-            echo "logo-browse: --last needs a number above 0, not '$_flag_last'" >&2
+            echo "__liv_logo_browse: --last needs a number above 0, not '$_flag_last'" >&2
             return 2
         end
         set files $files[1..(math "min($_flag_last, "(count $files)")")]
@@ -99,10 +100,10 @@ function logo-browse --description 'Look through the logos: next, previous, show
         if not set -q hits[1]
             set -l where ""
             test $timed = 1; and set where " in that selection"
-            echo "logo-browse: no logo called '$argv[1]'$where" >&2
+            echo "__liv_logo_browse: no logo called '$argv[1]'$where" >&2
             return 1
         else if set -q hits[2]
-            echo "logo-browse: '$argv[1]' matches "(count $hits)" logos:" >&2
+            echo "__liv_logo_browse: '$argv[1]' matches "(count $hits)" logos:" >&2
             for i in $hits[1..12]
                 echo "  "(basename $files[$i] .txt) >&2
             end
@@ -115,14 +116,14 @@ function logo-browse --description 'Look through the logos: next, previous, show
         set -l f $files[$k]
         set -l name (basename $f .txt)
         set n (count $files)
-        test $view != text; and logo-compare --clear
+        test $view != text; and $lib/logo-compare --clear
         clear
         set -l info "[$k/$n] $name"
         switch $view
             case compare
-                logo-compare $f
+                $lib/logo-compare $f
             case photo
-                logo-compare $f --photo
+                $lib/logo-compare $f --photo
         end
         if test $view = text
             cat $f
@@ -150,7 +151,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
             case c o
                 set -l want compare
                 test $ans = o; and set want photo
-                logo-compare --clear
+                $lib/logo-compare --clear
                 if test $view = $want
                     set view text
                 else
@@ -158,20 +159,20 @@ function logo-browse --description 'Look through the logos: next, previous, show
                 end
             case w
                 # the slideshow has to be on to show a picture; starting it saves your wallpaper
-                if test "$(wall name)" = "wall: off"
-                    wall on >/dev/null; or begin; sleep 2; continue; end
+                if test "$($lib/wall name)" = "wall: off"
+                    $lib/wall on >/dev/null; or begin; sleep 2; continue; end
                 end
-                if wall set $name >/dev/null
-                    echo "On the desktop: $name (wall pause keeps it there)"
+                if $lib/wall set $name >/dev/null
+                    echo "On the desktop: $name (liv slideshow pause keeps it there)"
                 end
                 sleep 1.5
             case d
-                if logo-drop $f
+                if __liv_logo_drop $f
                     set -e files[$k]          # the next one moves into this place
                 end
                 sleep 1.5
             case b
-                if drop-both $f </dev/null
+                if __liv_drop_both $f </dev/null
                     set -e files[$k]
                 end
                 sleep 1.5
@@ -182,7 +183,7 @@ function logo-browse --description 'Look through the logos: next, previous, show
                 sleep 1
         end
     end
-    test $view != text; and logo-compare --clear
+    test $view != text; and $lib/logo-compare --clear
 end
 
 # "5 min ago", "3 h ago", "2 days ago", or the date for anything older than a week

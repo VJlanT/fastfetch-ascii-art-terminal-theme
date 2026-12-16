@@ -17,7 +17,7 @@ WallpaperItem {
         covered: root.covered
         onBattery: power.data["AC Adapter"] !== undefined && power.data["AC Adapter"]["Plugged in"] === false
         // music pulse: start `wall audio`, the sound level helper (it stops by itself)
-        onNeedAudio: run.connectSource("sh -c 'setsid -f \"$HOME/.local/bin/wall\" audio >/dev/null 2>&1' #" + Date.now())
+        onNeedAudio: run.connectSource("sh -c 'setsid -f \"$HOME/.local/lib/living-ascii/wall\" audio >/dev/null 2>&1' #" + Date.now())
     }
     // battery or mains (no "AC Adapter" at all: a desktop computer, always mains)
     P5Support.DataSource { id: power; engine: "powermanagement"; connectedSources: ["AC Adapter"] }

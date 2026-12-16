@@ -15,12 +15,17 @@ remove() {  # remove TARGET if it is our link, or an unchanged copy of SOURCE
 }
 
 if systemctl --user show-environment >/dev/null 2>&1; then
-  command -v wall >/dev/null && wall off >/dev/null 2>&1
+  command -v liv >/dev/null && liv slideshow off >/dev/null 2>&1
   systemctl --user disable --now logo-convert.path logo-wallpapers.path wall.timer >/dev/null 2>&1 || true
   for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
   systemctl --user daemon-reload || true
 fi
-for f in "$REPO"/bin/*; do remove "$f" "$HOME/.local/bin/$(basename "$f")"; done
+for f in "$REPO"/bin/*; do
+  [ -f "$f" ] || continue
+  remove "$f" "$HOME/.local/lib/living-ascii/$(basename "$f")"
+  remove "$f" "$HOME/.local/bin/$(basename "$f")"            # liv (and names from before it)
+done
+rmdir "$HOME/.local/lib/living-ascii" 2>/dev/null || true
 for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
 for f in "$REPO"/fish/completions/*.fish; do remove "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 remove "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"
@@ -32,7 +37,8 @@ elif [ -e "$LIVE" ]; then say "kept     $LIVE (changed since install)"; fi
 rm -rf "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"
 if [ -f "$HOME/.local/share/applications/wall-panel.desktop" ]; then
   python3 "$REPO/bin/wall" panel key none >/dev/null 2>&1 || true
-  rm -f "$HOME/.local/share/applications/wall-panel.desktop"; say "removed  sidebar shortcut"
+  python3 "$REPO/bin/wall" panel go-key none >/dev/null 2>&1 || true
+  rm -f "$HOME/.local/share/applications/wall-panel.desktop" "$HOME/.local/share/applications/wall-panel-go.desktop"; say "removed  sidebar shortcuts"
 fi
 
 CONFIG="$HOME/.config/fish/config.fish"

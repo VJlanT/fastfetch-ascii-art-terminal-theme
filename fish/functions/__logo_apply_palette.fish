@@ -1,8 +1,9 @@
 function __logo_apply_palette --description 'Colour the prompt, typed commands and command output with only the colours of a logo'
+    set -l lib (__liv_lib)
     # Rule: only the logo's 3 main colours (and the normal text colour, which is set
     # to the brightest of them) are used. Every colour setting below is overridden,
     # so no tool falls back to its own built-in colours.
-    set -l pal (logo-palette $argv[1] 2>/dev/null)
+    set -l pal ($lib/logo-palette $argv[1] 2>/dev/null)
     set -l dir ~/.cache/logo-palette
     set -l cfg $dir/starship-$fish_pid.toml
     set -l fishvars fish_color_normal fish_color_command fish_color_quote fish_color_redirection \

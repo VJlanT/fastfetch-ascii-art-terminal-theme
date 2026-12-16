@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show a logo's two versions side by side, inside the terminal: on the left the
 terminal logo (80 columns), on the right the desktop wallpaper (150 columns) as the
-whole screen, at its real proportions. Used by logo-browse (key c).
+whole screen, at its real proportions. Used by liv browse --logos (key c).
 
   logo-compare NAME            draw it in this terminal, sized to the window
   logo-compare NAME --desktop  only the desktop wallpaper (also when there is no logo)
@@ -131,7 +131,7 @@ def picture(name, width=None, height=None, desktop_only=False):
         cr.set_source_rgb(*LABEL)
         cr.set_font_size(H * 0.04)
         cr.move_to(x + sw * 0.3, label_h + H / 2)
-        cr.show_text(f"not on the desktop   (wall restore {name})")
+        cr.show_text(f"not on the desktop   (liv restore {name})")
     cr.set_source_rgb(*FRAME)
     cr.set_line_width(max(1.0, 2 / scale))
     cr.rectangle(x, label_h, sw, H)

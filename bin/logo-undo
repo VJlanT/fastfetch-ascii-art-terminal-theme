@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Undo the last logo-drop, wall drop or drop-both: files back from the Trash, and
+"""Undo the last liv remove --terminal, liv remove --desktop or liv remove: files back from the Trash, and
 the desktop wallpapers as they were.
 
-logo-drop records the removed paths in ~/.cache/logo-last-drop. For each one,
+liv remove --terminal records the removed paths in ~/.cache/logo-last-drop. For each one,
 this finds the newest Trash entry whose original path matches, moves it back,
 and removes its .trashinfo record.
 """

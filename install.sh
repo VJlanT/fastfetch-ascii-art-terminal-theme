@@ -70,7 +70,20 @@ place() {  # place SOURCE TARGET [copy]
 }
 
 step "Installing files ($MODE)"
-for f in "$REPO"/bin/*; do chmod +x "$f"; place "$f" "$HOME/.local/bin/$(basename "$f")"; done
+# liv is the one command on the PATH; the programs it runs stay in ~/.local/lib/living-ascii
+LIB="$HOME/.local/lib/living-ascii"
+for f in "$REPO"/bin/*; do
+  [ -f "$f" ] || continue
+  chmod +x "$f"; place "$f" "$LIB/$(basename "$f")"
+  # the names from before liv (wall, logo-drop...): their links on the PATH go
+  old="$HOME/.local/bin/$(basename "$f")"
+  if [ "$(basename "$f")" != liv ] && [ -L "$old" ] && [ "$(readlink "$old")" = "$f" ]; then rm "$old"; say "removed  $old (now: liv)"; fi
+done
+place "$REPO/bin/liv" "$HOME/.local/bin/liv"
+# fish functions and completions of before liv (links into this folder, gone from it)
+for l in "$HOME"/.config/fish/functions/*.fish "$HOME"/.config/fish/completions/*.fish; do
+  if [ -L "$l" ] && [ ! -e "$l" ] && [[ "$(readlink "$l")" == "$REPO"/* ]]; then rm "$l"; say "removed  $l (now: liv)"; fi
+done
 for f in "$REPO"/fish/functions/*.fish; do place "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
 for f in "$REPO"/fish/completions/*.fish; do place "$f" "$HOME/.config/fish/completions/$(basename "$f")"; done
 place "$REPO/fish/photo-logo-theme.fish" "$HOME/.config/fish/photo-logo-theme.fish"

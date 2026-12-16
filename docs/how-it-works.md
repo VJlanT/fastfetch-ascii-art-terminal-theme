@@ -53,7 +53,7 @@
 - **Browsers** (`fish/functions/logo-browse.fish`, `bin/wall-browse`) and **comparison**
   (`bin/logo-compare`): the picture is drawn with pycairo, sized to the terminal window,
   and sent with the kitty image protocol.
-- **Removal** (`bin/art-drop`, behind `logo-drop`, `wall drop` and `drop-both`): which
+- **Removal** (`bin/art-drop`, behind `liv remove --terminal`, `liv remove --desktop` and `liv remove`): which
   wallpapers are kept without a logo, or removed while the logo stays, is written in
   `~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json`.
 - **Greeting** (`fish/photo-logo-theme.fish`): shows the next logo with fastfetch, with the
@@ -74,12 +74,12 @@
 | Photos | `~/Pictures/logos-in/done/` |
 | Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
 | Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` |
-| Living wallpaper settings | Plasma's (`wall fx`, the sidebar, or the desktop's wallpaper settings) |
+| Living wallpaper settings | Plasma's (`liv set`, the sidebar, or the desktop's wallpaper settings) |
 | Saved configurations | `~/.config/logo-wall-presets.json` |
 | The sidebar's open section | `~/.config/wall-panel.conf` |
 | Settings | `~/.config/logo-convert.conf` |
 | Removed logos, wallpapers and photos | the Trash |
-| Pictures from the phone | Drive `logos-inbox` → `~/Downloads/To_name` (`logo-inbox status`) |
+| Pictures from the phone | Drive `logos-inbox` → `~/Downloads/To_name` (`liv inbox status`) |
 
 ## Tests
 

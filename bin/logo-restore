@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Restore a dropped logo (and its photos) from the Trash by name. Its wallpaper
-comes back with it, unless it was dropped with `wall drop` on its own.
+comes back with it, unless it was dropped with `liv remove --desktop` on its own.
 
-  logo-restore NAME    restore logo NAME.txt and its photos NAME.jpg (or .gif) / NAME-1.jpg ...
-  logo-restore         list the logos that can be restored
+  liv restore NAME    restore logo NAME.txt and its photos NAME.jpg (or .gif) / NAME-1.jpg ...
+  liv restore         list the logos that can be restored
 
 Works for any drop, not just the last one. If several Trash copies of the same
 file exist, the most recently dropped one is used. Nothing is overwritten.
@@ -79,7 +79,7 @@ def restore(name, found):
                if re.fullmatch(re.escape(base) + r"(-\d+)?", stem_of(p))]
     if not matches:
         print(f"'{base}' is not in the Trash.")
-        print("Run logo-restore with no name to see what can be restored.")
+        print("Run liv restore with no name to see what can be restored.")
         return 1
     problems = 0
     for path in sorted(matches):

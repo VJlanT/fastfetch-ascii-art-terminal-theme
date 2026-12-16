@@ -16,7 +16,7 @@ the characters show without hiding the image:
     square     0.9 - 1.12                      200
     portrait   1.12 and up  (4:5 up to phone)  150
 
-For the living wallpaper (wall live on), each wallpaper also gets its photo cropped
+For the living wallpaper (liv live on), each wallpaper also gets its photo cropped
 the same way and a small description (palette, sizes) in
 ~/.local/share/fastfetch-ascii-art-terminal-theme/live: the plugin draws the
 characters itself from them. An animated GIF also gets all its frames in one picture
@@ -316,8 +316,8 @@ DESK = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme
 
 def snapshot():
     """Wallpaper name -> (logo path or None, modification time), for what should be on
-    the desktop right now: the logos, minus the wallpapers dropped with `wall drop`,
-    plus the wallpapers kept after their logo was dropped with `logo-drop`."""
+    the desktop right now: the logos, minus the wallpapers dropped with `liv remove --desktop`,
+    plus the wallpapers kept after their logo was dropped with `liv remove --terminal`."""
     out = {}
     if os.path.isdir(LOGO_DIR):
         for f in os.listdir(LOGO_DIR):
@@ -431,7 +431,7 @@ def announce(names):
     title = f"{n} new wallpaper{'s' if n > 1 else ''}"
     body = ", ".join(names[:5]) + (" ..." if n > 5 else "")
     script = ('a=$(notify-send -a Logos -i preferences-desktop-wallpaper --action=show="Show them" --wait "$1" "$2"); '
-              '[ "$a" = show ] && shift 2 && "$HOME/.local/bin/wall" new "$@"')
+              '[ "$a" = show ] && shift 2 && "$HOME/.local/lib/living-ascii/wall" new "$@"')
     cmd = ["sh", "-c", script, "sh", title, body, *names]
     if shutil.which("systemd-run"):
         cmd = ["systemd-run", "--user", "--quiet", "--collect"] + cmd
