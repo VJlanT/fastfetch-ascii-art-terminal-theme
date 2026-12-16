@@ -576,7 +576,7 @@ got=$(seq3 'p\nq\n'); [ "$got" = "[1/3] zz-t-br3 [1/3] zz-t-br3 " ] && ok "__liv
 FAKE=$(mktemp -d); mkdir "$FAKE/lib"
 for p in "$HOME"/.local/lib/living-ascii/*; do ln -s "$p" "$FAKE/lib/$(basename "$p")"; done
 rm "$FAKE/lib/wall"
-printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = name ] && echo "wall: off"\nexit 0\n' "$FAKE" > "$FAKE/lib/wall"; chmod +x "$FAKE/lib/wall"
+printf '#!/bin/sh\necho "$*" >> %s/calls\n[ "$1" = name ] && echo "liv: off"\nexit 0\n' "$FAKE" > "$FAKE/lib/wall"; chmod +x "$FAKE/lib/wall"
 printf 'n\nw\nq\n' | COLUMNS=80 fish -c "function __liv_lib; echo $FAKE/lib; end; __liv_logo_browse --last 3" >/dev/null 2>&1
 grep -qx 'on' "$FAKE/calls" && grep -qx 'set zz-t-br2' "$FAKE/calls" \
   && ok "__liv_logo_browse: w shows the logo's wallpaper on the desktop (starting the slideshow if off)" || bad "__liv_logo_browse w" "calls: $(tr '\n' ';' < "$FAKE/calls")"

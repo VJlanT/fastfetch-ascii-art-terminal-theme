@@ -194,7 +194,7 @@ Window {
             w.open("PUT", "file://" + win.closeFile, false);
             try { w.send("done"); } catch (e) {}
             if (win.hidden) win.reopen();                     // waiting hidden: back on screen
-            else if (go && !win.active) win.refocus();       // go: the keyboard back in it
+            else if (go) { if (!win.active) win.refocus(); } // go: the keyboard back in it, never closes
             else win.close();                                 // toggle: always closes it
         }
     }

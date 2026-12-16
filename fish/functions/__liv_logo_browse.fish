@@ -159,7 +159,7 @@ function __liv_logo_browse --description 'Look through the logos: next, previous
                 end
             case w
                 # the slideshow has to be on to show a picture; starting it saves your wallpaper
-                if test "$($lib/wall name)" = "wall: off"
+                if test "$($lib/wall name)" = "liv: off"
                     $lib/wall on >/dev/null; or begin; sleep 2; continue; end
                 end
                 if $lib/wall set $name >/dev/null

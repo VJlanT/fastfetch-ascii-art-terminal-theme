@@ -40,7 +40,8 @@ On Arch / CachyOS:
 The installer links the files to this folder, so `git pull` updates them
 (`./install.sh --copy` copies them instead). It is safe to run again; any file it
 replaces is moved to `~/.local/share/fastfetch-ascii-art-terminal-theme/backups/<date>/`.
-Open a new terminal after installing.
+It also sets the sidebar's shortcuts, `Meta+Shift+W` and `Meta+Ctrl+W` (`--no-keys`: not).
+Open a new terminal after installing, then start the desktop: `liv slideshow on`, `liv live on`.
 
 ## Every day
 
@@ -76,7 +77,9 @@ In the sidebar, `?` lists its keys; its last section, *help*, lists every comman
 ```
 
 Your previous wallpaper is put back, and the Living ASCII plugin, the sidebar and its
-shortcut are removed. Logos, photos, wallpapers and backups are kept.
+shortcuts are removed. Logos, photos, wallpapers and backups are kept, and so are your
+settings (saved configurations, sidebar settings); `./uninstall.sh --purge` removes those
+too, never your images.
 
 ## License
 

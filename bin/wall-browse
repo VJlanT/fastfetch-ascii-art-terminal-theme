@@ -56,7 +56,7 @@ def since(text):
     when = {"today": "today 00:00", "yesterday": "yesterday 00:00"}.get(text.strip().lower(), text)
     r = subprocess.run(["date", "-d", when, "+%s"], capture_output=True, text=True)
     if r.returncode:
-        sys.exit(f"wall browse: don't understand --since '{text}' (try 2h, 3d, yesterday, 2026-12-01)")
+        sys.exit(f"liv browse: don't understand --since '{text}' (try 2h, 3d, yesterday, 2026-12-01)")
     return int(r.stdout)
 
 
@@ -93,7 +93,7 @@ def main():
         elif not a.startswith("-") and opts["name"] is None:
             opts["name"] = a
         else:
-            sys.exit(f"wall browse: unknown option '{a}' (see: liv browse --help)")
+            sys.exit(f"liv browse: unknown option '{a}' (see: liv browse --help)")
         i += 1
 
     names = wallpapers()
@@ -107,7 +107,7 @@ def main():
         names = [n for n in names if added(n) >= start]
     if opts["last"]:
         if not re.fullmatch(r"[1-9]\d*", opts["last"]):
-            sys.exit(f"wall browse: --last needs a number above 0, not '{opts['last']}'")
+            sys.exit(f"liv browse: --last needs a number above 0, not '{opts['last']}'")
         names = names[:int(opts["last"])]
     if not names:
         print("No wallpapers" + (" added in that time." if timed else " to show."))
@@ -122,9 +122,9 @@ def main():
             if hits:
                 break
         if not hits:
-            sys.exit(f"wall browse: no wallpaper called '{opts['name']}'" + (" in that selection" if timed or opts["only"] else ""))
+            sys.exit(f"liv browse: no wallpaper called '{opts['name']}'" + (" in that selection" if timed or opts["only"] else ""))
         if len(hits) > 1:
-            sys.exit(f"wall browse: '{opts['name']}' matches {len(hits)} wallpapers:\n"
+            sys.exit(f"liv browse: '{opts['name']}' matches {len(hits)} wallpapers:\n"
                      + "\n".join("  " + names[i] for i in hits[:12]))
         k = hits[0]
     view = "desktop"          # desktop, compare (c) or photo (o)
@@ -160,7 +160,7 @@ def main():
                     print(f"{name} is not in the terminal: nothing to compare with (r puts it back)."); time.sleep(1.5)
             elif ans == "w":
                 st = subprocess.run([os.path.join(BIN, "wall"), "name"], capture_output=True, text=True).stdout.strip()
-                if st == "wall: off":
+                if st == "liv: off":
                     run("wall", "on")
                 if run("wall", "set", name):
                     print(f"On the desktop: {name} (liv slideshow pause keeps it there)")

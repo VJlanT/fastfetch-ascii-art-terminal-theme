@@ -225,12 +225,12 @@ def main():
     args = [a for a in args if a not in ("--desktop", "--photo")]
     if not os.path.isfile(os.path.join(LOGOS, name + ".txt")) \
             and not os.path.isfile(os.path.join(lw.OUT_DIR, name + ".png")):
-        print(f"logo-compare: no logo or wallpaper called {name}", file=sys.stderr)
+        print(f"liv logo compare: no logo or wallpaper called {name}", file=sys.stderr)
         return 1
     if len(args) >= 3 and args[1] == "--png":
         surface = picture_photo(name) if photo else picture(name, desktop_only=desktop_only)
         if surface is None:
-            print(f"logo-compare: no photo for {name}", file=sys.stderr)
+            print(f"liv logo compare: no photo for {name}", file=sys.stderr)
             return 1
         surface.write_to_png(args[2])
         return 0

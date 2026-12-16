@@ -190,7 +190,7 @@ def main():
         names = [a for a in rest if not a.startswith("--")]
         if where == "both" and not names:          # default: the picture on screen
             cur = subprocess.run([lib("wall"), "name"], capture_output=True, text=True).stdout.strip()
-            if cur and not cur.startswith("wall:"):
+            if cur and not cur.startswith("liv:"):
                 names = [cur]
         return run(lib("art-drop"), where, *names)
     if cmd == "undo":

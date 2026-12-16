@@ -169,7 +169,7 @@ def spread(text):
 def toggle(name):
     names = hue_names()
     if not os.path.isfile(os.path.join(LOGOS, name + ".txt")):
-        sys.exit(f"logo-palette: no logo called {name}")
+        sys.exit(f"liv logo palette: no logo called {name}")
     if name in names:
         names.remove(name)
         print(f"{name}: back to the usual colours")

@@ -156,9 +156,9 @@ def drop_duplicate(path, same):
     """A picture you already have: to the Trash (never deleted outright)."""
     name = os.path.splitext(os.path.basename(same))[0]
     if subprocess.run(["gio", "trash", path], capture_output=True).returncode == 0:
-        print(f"logo-inbox: skipped {os.path.basename(path)}: the same picture as {name} (moved to the Trash)")
+        print(f"liv inbox: skipped {os.path.basename(path)}: the same picture as {name} (moved to the Trash)")
         return True
-    print(f"logo-inbox: {os.path.basename(path)} is the same picture as {name} (left where it is)")
+    print(f"liv inbox: {os.path.basename(path)} is the same picture as {name} (left where it is)")
     return False
 
 
@@ -184,7 +184,7 @@ def notify(names, skipped=0):
 def fetch():
     missing = ready()
     if missing:
-        print(f"logo-inbox: {missing}")
+        print(f"liv inbox: {missing}")
         return 0
     os.makedirs(STAGE, exist_ok=True)
     os.makedirs(DEST, exist_ok=True)
@@ -195,7 +195,7 @@ def fetch():
                        capture_output=True, text=True)
     if r.returncode != 0:
         last = (r.stderr.strip().splitlines() or ["no answer"])[-1]
-        print(f"logo-inbox: Drive answered with errors (offline, or too many requests): {last}"
+        print(f"liv inbox: Drive answered with errors (offline, or too many requests): {last}"
               " -- what came in is below; the rest stays in Drive for the next run")
     names, skipped = [], 0
     staged = sorted(f for f in os.listdir(STAGE) if f.lower().endswith(IMAGES))   # also an earlier run's
@@ -210,9 +210,9 @@ def fetch():
         known[sum_] = os.path.join(DEST, got)          # the same twice in one batch: once
         names.append(got)
         if not readable:
-            print(f"logo-inbox: could not read {f}: moved as it is, to look at")
+            print(f"liv inbox: could not read {f}: moved as it is, to look at")
     if names:
-        print(f"logo-inbox: {len(names)} in {DEST}: " + ", ".join(names))
+        print(f"liv inbox: {len(names)} in {DEST}: " + ", ".join(names))
         notify(names, skipped)
     return 0
 
@@ -348,12 +348,12 @@ def name_cmd(args):
             keep.append(f)
         files = keep
     if not files:
-        print(f"logo-inbox: nothing to name in {DEST.replace(HOME, '~')}")
+        print(f"liv inbox: nothing to name in {DEST.replace(HOME, '~')}")
         return 0
     if not shutil.which("claude"):
-        print("logo-inbox name: needs Claude Code (the claude command) to look at the pictures")
+        print("liv inbox: needs Claude Code (the claude command) to look at the pictures")
         return 1
-    print(f"logo-inbox: {len(files)} to name; Claude is looking at them...", flush=True)
+    print(f"liv inbox: {len(files)} to name; Claude is looking at them...", flush=True)
     used, plan, cost = taken(), [], 0.0
     with tempfile.TemporaryDirectory() as tmp:
         shown = previews(files, tmp)
@@ -363,7 +363,7 @@ def name_cmd(args):
             try:
                 got, c = ask_claude(part, model)
             except (RuntimeError, subprocess.TimeoutExpired) as e:
-                print(f"logo-inbox name: Claude could not answer ({e}); these stay in To_name")
+                print(f"liv inbox: Claude could not answer ({e}); these stay in To_name")
                 continue
             cost += c
             for p in part:
@@ -373,14 +373,14 @@ def name_cmd(args):
             print(f"  {min(i + BATCH, len(paths))}/{len(paths)} looked at", flush=True)
     missing = [f for f in files if f not in {a for a, _ in plan}]
     if not plan:
-        print("logo-inbox name: no names came back; nothing moved")
+        print("liv inbox: no names came back; nothing moved")
         return 1
     if not yes and sys.stdin.isatty():
         plan = review(plan)
     os.makedirs(IN_DIR, exist_ok=True)
     moved = [(f, place(f, n)) for f, n in plan]
     ok = [p for _, p in moved if p]
-    print(f"logo-inbox: {len(ok)} moved to {IN_DIR.replace(HOME, '~')}" + (f" ({cost_text(cost)})" if cost else "")
+    print(f"liv inbox: {len(ok)} moved to {IN_DIR.replace(HOME, '~')}" + (f" ({cost_text(cost)})" if cost else "")
           + "; their logos and wallpapers follow, and a notification will show the new ones")
     left = missing + [f for f, p in moved if not p]
     if left:

@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
-# Install fastfetch-ascii-art-terminal-theme for the current user.
+# Install living-ascii for the current user.
 #
 #   ./install.sh              install (files are linked to this folder, so `git pull` updates them)
 #   ./install.sh --copy       copy the files instead of linking them
 #   ./install.sh --konsole    also make Konsole start fish
 #   ./install.sh --no-service do not start the photo watcher
 #   ./install.sh --no-logos   do not copy the logos/ and photos/ folders of this repo
+#   ./install.sh --no-keys    do not set the sidebar's shortcuts (Meta+Shift+W, Meta+Ctrl+W)
 #
 # Safe to run again. Any existing file it replaces is moved to
 # ~/.local/share/fastfetch-ascii-art-terminal-theme/backups/<date>/ (same path as in your home folder).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MODE=link; SERVICE=1; KONSOLE=0; LOGOS=1
+MODE=link; SERVICE=1; KONSOLE=0; LOGOS=1; KEYS=1
 for a in "$@"; do
   case "$a" in
     --copy) MODE=copy ;;
     --no-service) SERVICE=0 ;;
     --konsole) KONSOLE=1 ;;
     --no-logos) LOGOS=0 ;;
-    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-keys) KEYS=0 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a (see --help)"; exit 2 ;;
   esac
 done
@@ -49,10 +51,21 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 say "Required tools found: fish fastfetch python3 ffmpeg"
-for c in starship eza gio; do
+for c in starship eza gio rclone; do
   command -v "$c" >/dev/null 2>&1 && say "Optional: $c found" || say "Optional: $c not found ($( case $c in
-      starship) echo "prompt colours need it";; eza) echo "ls colours need it";; gio) echo "logo-drop needs it to use the Trash";; esac))"
+      starship) echo "prompt colours need it";; eza) echo "ls colours need it";; gio) echo "liv remove needs it to use the Trash";;
+      rclone) echo "the phone inbox needs it: sudo pacman -S rclone";; esac))"
 done
+# the desktop part: wallpapers, the living wallpaper, the sidebar and its terminal
+QT_QML=$(qmake6 -query QT_INSTALL_QML 2>/dev/null || echo /usr/lib/qt6/qml)
+python3 -c 'import cairo' 2>/dev/null && say "Desktop: pycairo found" \
+  || say "Desktop: pycairo not found (the wallpapers need it: sudo pacman -S python-cairo)"
+{ command -v qml6 >/dev/null || [ -x /usr/lib/qt6/bin/qml ]; } && say "Desktop: qml6 found" \
+  || say "Desktop: qml6 not found (the sidebar needs it: sudo pacman -S qt6-declarative)"
+[ -d "$QT_QML/org/kde/layershell" ] && say "Desktop: KDE layer-shell found" \
+  || say "Desktop: KDE layer-shell not found (the sidebar needs it: sudo pacman -S layer-shell-qt)"
+[ -d "$QT_QML/QMLTermWidget" ] && say "Desktop: qmltermwidget found" \
+  || say "Desktop: qmltermwidget not found (the sidebar's terminal needs it: sudo pacman -S qmltermwidget)"
 
 # --- 2. files -------------------------------------------------------------------
 place() {  # place SOURCE TARGET [copy]
@@ -150,19 +163,26 @@ if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user enable --now logo-convert.path >/dev/null 2>&1
   systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
   systemctl --user enable --now logo-inbox.timer >/dev/null 2>&1
-  command -v rclone >/dev/null && say "phone inbox: looking in Drive every 10 min (logo-inbox status)" \
-    || say "phone inbox: needs rclone (sudo pacman -S rclone; see logo-inbox --help)"
+  command -v rclone >/dev/null && say "phone inbox: looking in Drive every 10 min (liv inbox status)" \
+    || say "phone inbox: needs rclone (sudo pacman -S rclone; see docs/phone-inbox.md)"
   systemctl --user enable --now wall.timer >/dev/null 2>&1
-  systemctl --user is-active --quiet wall.timer && say "desktop slideshow ready (start it with: wall on)" || say "WARNING: wall.timer did not start"
+  systemctl --user is-active --quiet wall.timer && say "desktop slideshow ready (start it with: liv slideshow on, then liv live on)" || say "WARNING: wall.timer did not start"
   if python3 -c 'import cairo' 2>/dev/null; then
     systemctl --user enable --now logo-wallpapers.path >/dev/null 2>&1
-    systemctl --user start logo-wallpapers.service >/dev/null 2>&1 || true
+    systemctl --user start --no-block logo-wallpapers.service >/dev/null 2>&1 || true   # in the background
     systemctl --user is-active --quiet logo-wallpapers.path && say "wallpapers kept in ~/Pictures/logo-wallpapers" || say "WARNING: wallpaper watcher did not start"
+    # (counted so that a folder not made yet counts 0, without stopping the installer)
+    n=$( { find "$HOME/Pictures/logo-wallpapers" -maxdepth 1 -name '*.png' 2>/dev/null || true; } | wc -l)
+    live=$( { find "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/live" -maxdepth 1 -name '*.json' 2>/dev/null || true; } | wc -l)
+    if [ "$n" -gt "$live" ]; then
+      say "living wallpaper: preparing $((n - live)) pictures in the background (about $(( (n - live) / 150 + 1 )) min);"
+      say "                  until then they show as still pictures (progress: journalctl --user -u logo-wallpapers -f)"
+    fi
   else
     say "wallpapers skipped: needs pycairo (Arch: sudo pacman -S python-cairo), then run ./install.sh again"
   fi
 else
-  say "skipped (convert photos by hand with: logo-convert photo.jpg)"
+  say "skipped (convert photos by hand with: ~/.local/lib/living-ascii/logo-convert photo.jpg)"
 fi
 
 # --- 5. Konsole -----------------------------------------------------------------
@@ -196,7 +216,18 @@ EOF
   say "Konsole profile '$PROFILE' now starts $FISH (restart Konsole)"
 fi
 
+# --- 6. the sidebar's shortcuts --------------------------------------------------
+if [ "$KEYS" = 1 ] && command -v busctl >/dev/null && busctl --user status org.kde.kglobalaccel >/dev/null 2>&1; then
+  step "Sidebar shortcuts"
+  for k in "key Meta+Shift+W" "go-key Meta+Ctrl+W"; do
+    set -- $k
+    out=$(python3 "$REPO/bin/wall" panel "$1" "$2" 2>&1) && say "set      ${out#*: }" \
+      || say "skipped  $2: ${out#*: } (choose another: liv sidebar $1 COMBO)"
+  done
+fi
+
 step "Done"
 say "Open a new fish terminal to see a logo."
 say "Add photos by dropping .jpg files into ~/Pictures/logos-in"
-say "Commands: logo-name logo-next logo-prev logo-browse logo-compare logo-drop drop-both logo-undo logo-restore logo-convert wall (wall help)"
+say "Start the desktop: liv slideshow on, then liv live on.  Meta+Shift+W: the sidebar."
+say "Every command: liv help"
