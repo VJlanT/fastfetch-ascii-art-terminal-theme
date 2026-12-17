@@ -5,8 +5,9 @@ background on both sides and fading it into the black.
 Done once per picture, before the ASCII conversion: the wallpaper then shows the wider
 photo (setting Extend) and turns it into characters like any other.
 
-  extend-pictures setup        install what it needs (a Python environment with rembg,
-                               and the models: about 600 MB, in ~/.local/share/living-ascii)
+  extend-pictures setup        install what it needs, about 1.1 GB: a Python environment
+                               with rembg and the LaMa model in ~/.local/share/living-ascii,
+                               the cut-out models in ~/.rembg (downloaded on first use)
   extend-pictures              extend every narrow picture not done yet
   extend-pictures NAME...      these pictures (again, if done)
   extend-pictures --list       the narrow pictures, and which are done

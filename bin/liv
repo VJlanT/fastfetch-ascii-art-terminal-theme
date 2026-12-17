@@ -63,8 +63,8 @@ COMMANDS = [
      "liv set NAME          one of them\n"
      "liv set NAME VALUE    change it, e.g. liv set transition focus, liv set shimmer on"),
     ("effects", "liv extend", "", "widen narrow ones",
-     "liv extend setup     install what it needs, once (about 600 MB)\n"
-     "liv extend           extend every narrow picture not done yet (~30 s each)\n"
+     "liv extend setup     install what it needs, once (about 1.1 GB)\n"
+     "liv extend           extend every narrow picture not done yet (~20 s each)\n"
      "liv extend NAME      this picture (again)\n"
      "liv extend list      the narrow pictures, and which are done\n"
      "liv set extend on    show them extended (new pictures get done in the background)"),

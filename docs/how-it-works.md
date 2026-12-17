@@ -74,7 +74,7 @@
 | Photos | `~/Pictures/logos-in/done/` |
 | Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
 | Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` (with the extended pictures, `NAME.ext.*`) |
-| Extending pictures: environment and models | `~/.local/share/living-ascii/` (`liv extend setup`) |
+| Extending pictures: environment and models | `~/.local/share/living-ascii/` and `~/.rembg/models/` (`liv extend setup`, about 1.1 GB) |
 | Living wallpaper settings | Plasma's (`liv set`, the sidebar, or the desktop's wallpaper settings) |
 | Saved configurations | `~/.config/logo-wall-presets.json` |
 | The sidebar's open section | `~/.config/wall-panel.conf` |

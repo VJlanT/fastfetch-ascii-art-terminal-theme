@@ -4,7 +4,8 @@
 # (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept, and so is
 # ~/Pictures/logo-wallpapers.
 #
-#   ./uninstall.sh           remove the programs, the plugin, the sidebar, the services
+#   ./uninstall.sh           remove the programs, the plugin, the sidebar, the services,
+#                            and what extending pictures needs (its Python environment and models)
 #   ./uninstall.sh --purge   also your settings, state and caches (saved configurations,
 #                            sidebar settings, slideshow state...); never your images
 set -euo pipefail
@@ -13,7 +14,7 @@ PURGE=0
 for a in "$@"; do
   case "$a" in
     --purge) PURGE=1 ;;
-    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a (see --help)"; exit 2 ;;
   esac
 done
@@ -27,7 +28,10 @@ remove() {  # remove TARGET if it is our link, or an unchanged copy of SOURCE
 }
 
 if systemctl --user show-environment >/dev/null 2>&1; then
-  command -v liv >/dev/null && liv slideshow off >/dev/null 2>&1
+  if command -v liv >/dev/null; then
+    liv status 2>/dev/null | grep -q '^liv: stopped' && liv start >/dev/null 2>&1   # liv stop: back first,
+    liv slideshow off >/dev/null 2>&1                                             # then your wallpaper
+  fi
   systemctl --user disable --now logo-convert.path logo-wallpapers.path wall.timer logo-inbox.timer >/dev/null 2>&1 || true
   for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
   systemctl --user daemon-reload || true
@@ -37,6 +41,18 @@ for f in "$REPO"/bin/*; do
   remove "$f" "$HOME/.local/lib/living-ascii/$(basename "$f")"
   remove "$f" "$HOME/.local/bin/$(basename "$f")"            # liv (and names from before it)
 done
+# extending pictures: stop it if it works in the background, then its environment and models
+LOCK="${XDG_RUNTIME_DIR:-/tmp}/living-ascii-extend.lock"
+pid=$(cat "$LOCK" 2>/dev/null || true)
+if [[ "$pid" =~ ^[0-9]+$ ]] && grep -q extend-pictures "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
+rm -f "$LOCK"
+if [ -d "$HOME/.local/share/living-ascii" ]; then
+  rm -rf "$HOME/.local/share/living-ascii"; say "removed  $HOME/.local/share/living-ascii (environment and LaMa)"
+fi
+for m in u2net isnet-anime; do                              # the cut-out models rembg downloaded for it
+  if [ -d "$HOME/.rembg/models/$m" ]; then rm -rf "$HOME/.rembg/models/$m"; say "removed  $HOME/.rembg/models/$m"; fi
+done
+rmdir "$HOME/.rembg/models" "$HOME/.rembg" 2>/dev/null || true   # only if nothing else is there
 rm -rf "$HOME/.local/lib/living-ascii/__pycache__"         # made by python while it ran
 rmdir "$HOME/.local/lib/living-ascii" 2>/dev/null || true
 for f in "$REPO"/fish/functions/*.fish; do remove "$f" "$HOME/.config/fish/functions/$(basename "$f")"; done
@@ -66,6 +82,6 @@ if [ "$PURGE" = 1 ]; then
   rm -rf "$HOME/.local/state/logo-wall" "$HOME/.cache/fastfetch-ascii-art-terminal-theme" "$HOME/.cache/logo-palette" \
          "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/live"
   rm -f "$HOME"/.cache/{fastfetch-logo-index,fastfetch-logo-current-name,fastfetch-logo-current.txt,logo-last-drop}
-  say "removed  settings, state and caches (--purge)"
+  say "removed  settings, state, caches and extended pictures (--purge)"
 fi
 say "Done. Logos, photos, wallpapers and backups were kept$( [ "$PURGE" = 1 ] || echo "; so were your settings (--purge removes them)")."

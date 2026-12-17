@@ -53,7 +53,7 @@ Five shortcuts for every day: `n` `p` `r` `hw` `sw`.
 | `liv stop` | a black screen and nothing running in the background (no picture changes, no conversions, nothing from the phone), kept after a restart |
 | `liv start` | everything back as it was before `liv stop`: the same picture, settings and slideshow; what came in meanwhile is done then |
 | `liv test on [FOLDER]` | test mode: the desktop shows the pictures of FOLDER; `next`, `prev`, `off` |
-| `liv extend setup` | install what extending pictures needs, once (about 600 MB) |
+| `liv extend setup` | install what extending pictures needs, once (about 1.1 GB) |
 | `liv extend [NAME...]` | extend the narrow pictures not done yet, or these (about 20 s each); `liv extend list`: which are done |
 
 See [the living wallpaper](living-wallpaper.md) for every setting and effect.

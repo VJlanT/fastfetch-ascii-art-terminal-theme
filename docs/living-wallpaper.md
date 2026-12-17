@@ -82,7 +82,7 @@ extended: its own background continued on both sides, fading into the black, so 
 characters fill the screen. The photo itself stays untouched in the middle.
 
 ```sh
-liv extend setup     # once: a Python environment and the models (about 600 MB)
+liv extend setup     # once: a Python environment and the models (about 1.1 GB)
 liv set extend on    # show them extended; the ones not done yet are made in the background
 liv extend list      # the narrow pictures, and which are done
 liv extend NAME      # one picture now (again, if done)
@@ -103,6 +103,11 @@ processor, nothing leaves the computer), by `extend-pictures`:
 5. **LaMa**, a small inpainting model, next to the picture where the halo would be: it
    carries lines and shapes across the edge.
 6. Pattern, LaMa and halo **blended by row**, over many rows, and **faded** to black.
+
+What it needs takes about 1.1 GB: the Python environment (600 MB) and LaMa (200 MB) in
+`~/.local/share/living-ascii`, the cut-out models (340 MB) in `~/.rembg`. The wider
+photos take about 0.3 MB each. Without the environment and the models, the pictures
+already extended still show extended; only new ones are not made.
 
 The wider photo and its data are kept beside the picture (`live/NAME.ext.jpg`,
 `NAME.ext.json`) and put back after every sync while the picture is the same. The
