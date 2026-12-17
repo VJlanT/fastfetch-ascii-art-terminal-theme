@@ -41,6 +41,7 @@ Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_cols_portrait = 150
 """
 import importlib.machinery
+import heapq
 import json
 import math
 import os
@@ -261,6 +262,171 @@ def write_frames(photo, crop, cols, sheet):
     return {"fw": fw, "fh": fh, "grid": [gc, gr], "dur": dur}
 
 
+EDGE_V = 4                     # raise when the edge map changes: every one is redone
+EDGE_W = 160                   # the edge map's width (its height: the picture's proportions)
+
+
+def edge_map(image, out):
+    """For the living wallpaper's "dark edges": a small grey picture where each point is
+    how bright the darkest way from there out to the picture's border has to get (0-255).
+    A dark frame or background touching the border is low; a dark part inside the
+    subject (a figure on a bright moon) is high, as any way out crosses the bright. The
+    wallpaper hides what is under the level chosen, so changing it costs nothing."""
+    w0, h0 = convert.image_size(image)
+    w = min(EDGE_W, w0)
+    h = max(1, round(w * h0 / w0))
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", image, "-frames:v", "1",
+                          "-vf", f"scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, check=True).stdout
+    if len(raw) < w * h * 3:
+        raise ValueError("could not decode image")
+    lum = [round(.299 * raw[i] + .587 * raw[i + 1] + .114 * raw[i + 2]) for i in range(0, w * h * 3, 3)]
+    # texture stops the way out: a plain dark frame is crossed, dark hair or fur (light
+    # and dark mixed, even if all dark) is a barrier, so a dark head is not taken for frame
+    cost = list(lum)
+    for y in range(h):
+        for x in range(w):
+            i = y * w + x
+            g = 0
+            for X, Y in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1), (x - 1, y - 1), (x + 1, y + 1)):
+                if 0 <= X < w and 0 <= Y < h:
+                    g = max(g, abs(lum[i] - lum[Y * w + X]))
+            # and soft shading (a hood, a face in shadow) too: a frame or a background is
+            # flat. Only soft: beside a bright shape (a moon on a dark frame) the change is
+            # sharp, and the dark there is still frame (no dark ring left around the shape)
+            far = 0
+            for X, Y in ((x - 6, y), (x + 6, y), (x, y - 6), (x, y + 6)):
+                if 0 <= X < w and 0 <= Y < h:
+                    d = abs(lum[i] - lum[Y * w + X])
+                    if d < 40:
+                        far = max(far, d)
+            cost[i] = max(lum[i], min(255, (g - 3) * 6), min(255, (far - 4) * 4))
+    lum = cost
+    best = [256] * (w * h)
+    todo = []
+    for x in range(w):
+        for y in (0, h - 1):
+            i = y * w + x
+            if lum[i] < best[i]:
+                best[i] = lum[i]; todo.append((lum[i], i))
+    for y in range(h):
+        for x in (0, w - 1):
+            i = y * w + x
+            if lum[i] < best[i]:
+                best[i] = lum[i]; todo.append((lum[i], i))
+    heapq.heapify(todo)
+    while todo:                                  # the darkest ways first (a minimax path)
+        v, i = heapq.heappop(todo)
+        if v > best[i]:
+            continue
+        x, y = i % w, i // w
+        for j in ((i - 1) if x > 0 else -1, (i + 1) if x < w - 1 else -1, (i - w) if y > 0 else -1, (i + w) if y < h - 1 else -1):
+            if j >= 0:
+                nv = max(v, lum[j])
+                if nv < best[j]:
+                    best[j] = nv
+                    heapq.heappush(todo, (nv, j))
+    stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB24, w)
+    buf = bytearray(stride * h)
+    for y in range(h):
+        for x in range(w):
+            v = min(255, best[y * w + x])
+            o = y * stride + x * 4
+            buf[o] = buf[o + 1] = buf[o + 2] = v
+    tmp = out + ".tmp.png"
+    cairo.ImageSurface.create_for_data(buf, cairo.FORMAT_RGB24, w, h, stride).write_to_png(tmp)
+    os.replace(tmp, out)
+
+
+def add_edges():
+    """Give every living wallpaper its edge map, once (those made before it existed too)."""
+    if not os.path.isdir(LIVE_DIR):
+        return 0
+    done = 0
+    for f in sorted(os.listdir(LIVE_DIR)):
+        if not f.endswith(".json") or f.endswith(".ext.json"):
+            continue
+        path = os.path.join(LIVE_DIR, f)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        still = urllib.parse.unquote((data.get("still") or data.get("photo") or "")[len("file://"):])
+        out = os.path.join(LIVE_DIR, f[:-5] + ".edge.png")
+        if not still or (data.get("edge_v") == EDGE_V and os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(still)):
+            continue
+        try:
+            edge_map(still, out)
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            continue
+        data["edge"] = "file://" + urllib.parse.quote(out)
+        data["edge_v"] = EDGE_V
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+        done += 1
+    return done
+
+
+def add_extensions():
+    """Put each picture's extension (NAME.ext.json, from extend-pictures) into its live data
+    while it still fits the picture; take it out if it does not (made again later)."""
+    if not os.path.isdir(LIVE_DIR):
+        return
+    for f in sorted(os.listdir(LIVE_DIR)):
+        if not f.endswith(".json") or f.endswith(".ext.json"):
+            continue
+        path = os.path.join(LIVE_DIR, f)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        ext = None
+        try:
+            with open(os.path.join(LIVE_DIR, f[:-5] + ".ext.json"), encoding="utf-8") as fh:
+                side = json.load(fh)
+            key = {"bw": data.get("bw"), "bh": data.get("bh"), "area": [round(v, 2) for v in data.get("area", [])]}
+            if side.get("key") == key and os.path.exists(urllib.parse.unquote(side["ext"]["photo"][len("file://"):])):
+                ext = side["ext"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if data.get("ext") == ext:
+            continue
+        if ext:
+            data["ext"] = ext
+        else:
+            data.pop("ext", None)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+
+
+WALL_STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall", "state.json")
+
+
+def extend_wanted():
+    """Is your setting Extend on? Not a test sample's (test mode keeps yours aside), and
+    never while liv stop is on."""
+    try:
+        with open(WALL_STATE, encoding="utf-8") as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        st = {}
+    if st.get("stopped"):
+        return False
+    if st.get("test") and isinstance(st["test"].get("fx"), dict):
+        return bool(st["test"]["fx"].get("Extend"))
+    try:
+        with open(os.path.join(HOME, ".config", "plasma-org.kde.plasma.desktop-appletsrc"), encoding="utf-8") as fh:
+            return any(line.strip() == "Extend=true" for line in fh)
+    except OSError:
+        return False
+
+
 def write_live(name, logo, lines, used):
     """What the living wallpaper needs to draw this wallpaper itself."""
     os.makedirs(LIVE_DIR, exist_ok=True)
@@ -372,9 +538,19 @@ def sync(redo, new=None):
             removed += 1
     if os.path.isdir(LIVE_DIR):
         for f in os.listdir(LIVE_DIR):
-            stem = f[:-len(".frames.jpg")] if f.endswith(".frames.jpg") else f.rsplit(".", 1)[0]
-            if f.endswith((".json", ".jpg")) and stem not in logos:
+            stem = f
+            for end in (".frames.jpg", ".edge.png", ".ext.jpg", ".ext.json", ".json", ".jpg"):
+                if f.endswith(end):
+                    stem = f[:-len(end)]
+                    break
+            if f.endswith((".json", ".jpg", ".edge.png")) and stem not in logos:
                 os.remove(os.path.join(LIVE_DIR, f))
+    add_edges()                                  # the dark edges map of each (made once)
+    add_extensions()                             # the wider photos (extend-pictures) put back
+    if extend_wanted():                          # and the new narrow pictures extended, slowly
+        here = os.path.dirname(os.path.realpath(__file__))
+        subprocess.Popen([os.path.join(here, "extend-pictures"), "--background"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return logos, made, removed
 
 

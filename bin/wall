@@ -44,7 +44,8 @@ Shell logos use the logo-* commands; the desktop uses wall + a word:
                           picture (never the same twice in a row); off: your own
                           settings back. liv mix: a new mix right away
   wall new NAME...        show these now and next (the new-wallpapers notification does it)
-  liv mix calm on|off the mix calmer in the evening (19h) and at night (22h-7h)
+  liv mix mode MODE    auto (by the hour), vivid, balanced, focus, night
+  liv mix bw on|off    black and white, with any mode
   liv config             your saved configurations ([x]: the one on now)
   liv config save NAME   save the living wallpaper's settings as they are now
   liv config on NAME  on now, with a transition, and kept at the next pictures
@@ -94,8 +95,8 @@ LIVE_PLUGIN = "fastfetch.livingascii"
 LIVE_PATHS = [os.path.join(HOME, ".local", "share", "plasma", "wallpapers", LIVE_PLUGIN),
               os.path.join("/usr", "share", "plasma", "wallpapers", LIVE_PLUGIN)]
 TEST_DIR = os.path.join(HOME, "Pictures", "wall-size-test")
-DEFAULT = {"random": None, "calm": True, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
-           "history": [], "queue": [], "changed": 0, "saved": None}
+DEFAULT = {"random": None, "calm": True, "mode": None, "bw": False, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
+           "history": [], "queue": [], "changed": 0, "saved": None, "stopped": None}
 
 
 # --- state -------------------------------------------------------------------
@@ -248,6 +249,13 @@ FX = [
         ("Lens", "bool", False, None, "mouse lens"),
         ("LensSize", "int", 160, (40, 600, 20, "px"), "  radius"),
         ("Dust", "bool", False, None, "dust"),
+        ("DustThrough", "choice", "off", ["off", "black", "dark"], "  through picture"),
+        ("DarkEdges", "choice", "keep", ["keep", "black", "dark", "deep"], "dark edges"),
+        ("Extend", "bool", False, None, "extend narrow pictures"),
+        ("Fireflies", "bool", False, None, "fireflies"),
+        ("FirefliesCount", "int", 5, (1, 12, 1, ""), "  how many"),
+        ("Trail", "bool", False, None, "pointer trail"),
+        ("TrailLength", "num", 1.2, (0.4, 3, 0.2, "s"), "  lasts"),
         ("NightDim", "bool", False, None, "dim at night")]),
     ("Colours", [
         ("ColourMode", "choice", "original", MODES, "mode"),
@@ -543,7 +551,7 @@ def preset_find(d, word):
 def preset_text(settings):
     """A short description: transition, colours, the effects that are on."""
     on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "Ripple", "Decay",
-                               "Crt", "Sunlight", "Pulse", "Lens", "Dust") if settings.get(k)]
+                               "Crt", "Sunlight", "Pulse", "Lens", "Dust", "Fireflies", "Trail") if settings.get(k)]
     colours = str(settings.get("ColourMode", "original")) + (", cycling" if settings.get("Cycle") else "")
     return f"{settings.get('Transition', 'morph')} · {colours}" + (" · " + ", ".join(on) if on else "")
 
@@ -635,7 +643,7 @@ def preset_cmd(st, rest):
         print("liv config: kept mix, the mix on now for every picture  (" + preset_text(settings) + ")")
     elif sub == "random":                        # a random saved one, or (all) anything
         if rest[1:2] == ["all"]:
-            mix = random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)])
+            mix = black_white(st, random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)]))
             preset_on(st, d, "random", mix)
             print("liv config: random mix, drawn once for every picture  (" + preset_text(mix) + ")")
         else:
@@ -746,7 +754,7 @@ def audio_serve():
 # --- random mix -------------------------------------------------------------------
 RANDOM_KEYS = ["Transition", "TransitionColour", "ColourMode", "Palette", "Cycle", "CycleSource",
                "Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor",
-               "Decay", "Crt", "Sunlight", "Dust", "Speed", "NightDim"]
+               "Decay", "Crt", "Sunlight", "Dust", "Fireflies", "Speed", "NightDim"]
 
 
 # The random mix picks by family, so effects do not pile up: one transition, at most
@@ -758,7 +766,9 @@ MIX_MOTION = [(None, 62), ("Drift", 28), ("Breathe", 10)]
 MIX_CHARACTERS = [(None, 15), ("Shimmer", 28), ("Ripple", 29), ("Decay", 28)]
 MIX_LIGHT = [(None, 25), ("Sweep", 24), ("Sunlight", 22), ("Crt", 17), ("ColourSweep", 12)]
 MIX_EFFECTS = (3, 4)          # how many effects a mix has (motion, characters, light, cursor, dust)
-MIX_KEYS = ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep", "Cursor", "Dust")
+MIX_KEYS = ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep", "Cursor", "Dust", "Fireflies")
+# how often a mix has fireflies (not counted as an effect), by mood
+MIX_EXTRA = {"vivid": 0.4, "day": 0.2, "evening": 0.3, "night": 0.45, "focus": 0.05}
 MIX_COLOURS = [("original", 35), ("palette", 20), ("duo", 18), ("mono", 15), ("boosted", 12)]
 
 
@@ -798,11 +808,57 @@ def mood_of(hour):
     return "night"
 
 
+# The mix's mode: auto follows the hour (balanced by day, evening, night); the others
+# stay as they are. vivid: many effects and big changes, to look at; focus: one or two
+# quiet effects, small visible changes, for working; night: slow, dark, dimmed.
+MODES = ["auto", "vivid", "balanced", "focus", "night"]
+MOODS["vivid"] = {"transitions": [("morph", 28), ("typein", 24), ("focus", 28), ("fade", 20)],
+                  "motion": [(None, 30), ("Drift", 45), ("Breathe", 25)],
+                  "characters": [(None, 5), ("Shimmer", 30), ("Ripple", 35), ("Decay", 30)], "two": 0.6,
+                  "light": [(None, 10), ("Sweep", 25), ("Sunlight", 25), ("Crt", 20), ("ColourSweep", 20)],
+                  "colours": [("original", 25), ("palette", 20), ("duo", 20), ("boosted", 25), ("mono", 10)],
+                  "effects": (4, 5), "cursor": 0.4, "dust": 0.6, "cycle": 0.6, "speed": 1.15, "dim": False}
+MOODS["focus"] = {"transitions": [("fade", 60), ("morph", 40)],
+                  "motion": [(None, 85), ("Drift", 15)],
+                  "characters": [(None, 50), ("Shimmer", 50)], "two": 0.0,
+                  "light": [(None, 60), ("Sunlight", 40)],
+                  "colours": [("original", 60), ("palette", 25), ("duo", 15)],
+                  "effects": (1, 2), "cursor": 0.0, "dust": 0.4, "cycle": 0.15, "speed": 0.6, "dim": False}
+
+
+for _name, _m in MOODS.items():
+    _m["name"] = _name
+
+
+def mode_of(st):
+    """The mode chosen (older settings: calm on is auto, calm off balanced)."""
+    m = st.get("mode")
+    return m if m in MODES else ("auto" if st.get("calm", True) else "balanced")
+
+
 def mood_now(st):
-    if not st.get("calm", True):
+    """The mix used now: day (shown as balanced), evening, night, vivid or focus."""
+    m = mode_of(st)
+    if m == "balanced":
         return "day"
+    if m != "auto":
+        return m
     t = time.localtime()
     return mood_of(t.tm_hour + t.tm_min / 60)
+
+
+def mood_label(name):
+    return "balanced" if name == "day" else name
+
+
+def black_white(st, mix):
+    """Black and white, with any mode: white characters, no colour effects (a colour
+    sweep becomes a light sweep), the mode's movement and light stay."""
+    if st.get("bw"):
+        mix.update({"ColourMode": "white", "Cycle": False, "TransitionColour": False})
+        if mix.get("ColourSweep"):
+            mix["ColourSweep"], mix["Sweep"] = False, True
+    return mix
 
 
 def random_mix(last=None, mood=None):
@@ -833,6 +889,7 @@ def random_mix(last=None, mood=None):
             "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
             "Cursor": random.random() < m["cursor"],
             "Dust": random.random() < m["dust"],
+            "Fireflies": random.random() < MIX_EXTRA.get(m.get("name", ""), 0.2),
         })
         if not m["effects"][0] <= sum(mix[k] for k in MIX_KEYS) <= m["effects"][1]:
             continue
@@ -857,6 +914,7 @@ def mood_mix(st):
     mix = random_mix(last if last and last.get("_mood") == name else None, mood)
     mix["Speed"] = round(max(0.3, float(saved.get("Speed", 1.0)) * mood["speed"]), 2)
     mix["NightDim"] = True if mood["dim"] else bool(saved.get("NightDim", False))
+    black_white(st, mix)
     r["last"] = dict(mix, _mood=name)
     return mix
 
@@ -887,7 +945,7 @@ def random_cmd(st, rest):
         mix = mood_mix(st)
         save(st)
         apply_veiled({**before, **mix})          # one fade: the kept look goes, the new mix comes
-        print(f"liv mix ({mood_now(st)}): " + random_text(mix))
+        print(f"liv mix ({mood_label(mood_now(st))}{', black & white' if st.get('bw') else ''}): " + random_text(mix))
     elif sub == "off":
         if not r:
             sys.exit("liv mix: not on")
@@ -895,30 +953,40 @@ def random_cmd(st, rest):
         st["random"] = None
         save(st)
         print("liv mix: off, your own settings are back")
-    elif sub == "calm":
-        if len(rest) < 2 or rest[1] not in ("on", "off"):
-            print(f"liv mix calm: {'on' if st['calm'] else 'off'} (the mix calms down in the evening "
-                  f"from {CALM_HOURS['evening']}h and at night from {CALM_HOURS['night']}h to {CALM_HOURS['morning']}h)")
+    elif sub in ("mode", "calm", "bw"):
+        if sub == "calm" and rest[1:2] in (["on"], ["off"]):     # the older switch
+            rest = ["mode", "auto" if rest[1] == "on" else "balanced"]
+        if sub == "bw" and rest[1:2] in (["on"], ["off"]):
+            st["bw"] = rest[1] == "on"
+            print(f"liv mix bw: {rest[1]}" + (", white characters with any mode" if st["bw"] else ", colours back"))
+        elif rest[:1] == ["mode"] and len(rest) > 1 and rest[1] in MODES:
+            st["mode"] = rest[1]
+            st["calm"] = rest[1] == "auto"
+            print(f"liv mix mode: {rest[1]}" + (f", now: {mood_label(mood_now(st))}" if rest[1] == "auto" else ""))
+        else:
+            print(f"liv mix mode: {mode_of(st)}" + (f" (now: {mood_label(mood_now(st))})" if mode_of(st) == "auto" else "")
+                  + f" · black & white: {'on' if st.get('bw') else 'off'}\n"
+                  f"   auto: balanced by day, evening from {CALM_HOURS['evening']}h, night from {CALM_HOURS['night']}h to {CALM_HOURS['morning']}h\n"
+                  "   vivid: many effects, big changes · focus: one or two quiet ones, for working\n"
+                  "   liv mix mode auto|vivid|balanced|focus|night · liv mix bw on|off")
             return
-        st["calm"] = rest[1] == "on"
-        print(f"liv mix calm: {rest[1]}" + (f", now: {mood_now(st)}" if st["calm"] else ", the day mix at every hour"))
-        if r:                                    # the new mood at once
+        if r:                                    # the new mode at once
             mix = mood_mix(st)
             apply_veiled(mix)
             print("   " + random_text(mix))
         save(st)
     elif sub == "status":
-        mood = f" ({mood_now(st)})" if r and st["calm"] else ""
+        mood = f" ({mood_label(mood_now(st))}{', black & white' if st.get('bw') else ''})" if r else ""
         print("liv mix: " + (("on" + mood + ", now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
         if r and presets_load()["on"]:
             print("   paused: a configuration is kept (liv config off, or liv mix: a new mix now)")
     else:
-        sys.exit("liv mix: on | now | off | calm on|off")
+        sys.exit("liv mix: on | now | off | mode auto|vivid|balanced|focus|night | bw on|off")
 
 
 def random_text(mix):
-    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor", "Decay", "Crt", "Sunlight", "Dust") if mix.get(k)]
-    colours = mix["ColourMode"] + (f", {mix['Palette']} palette" if mix["ColourMode"] != "original" or mix["Cycle"] else "")
+    on = [fx_name(k) for k in ("Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Ripple", "Cursor", "Decay", "Crt", "Sunlight", "Dust", "Fireflies") if mix.get(k)]
+    colours = mix["ColourMode"] + (f", {mix['Palette']} palette" if mix["ColourMode"] not in ("original", "white") or mix["Cycle"] else "")
     if mix["Cycle"]:
         colours += f", cycling {mix['CycleSource']}"
     return f"{mix['Transition']} · {colours}" + (" · " + ", ".join(on) if on else "")
@@ -958,7 +1026,7 @@ def test_folder(st):
 
 # the effects a live sample turns off unless it names them (so it shows only its own)
 SAMPLE_OFF = ["Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "Ripple", "Decay", "Crt",
-              "Sunlight", "Pulse", "Lens", "Dust"]
+              "Sunlight", "Pulse", "Lens", "Dust", "Fireflies", "Trail", "Extend"]
 
 
 TEST_LIVE = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "test-live")
@@ -995,6 +1063,7 @@ def test_show(st):
         except (OSError, ValueError) as e:
             sys.exit(f"liv test: {os.path.basename(path)} is not a sample ({e})")
         settings = {k: False for k in SAMPLE_OFF}
+        settings.update(DarkEdges="keep", DustThrough="off")   # the levels, back to none
         settings.update(sample.get("settings", {}))
         plasma(f"""
 const settings = {js(settings)};
@@ -1002,7 +1071,7 @@ for (const d of desktops()) {{
     if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
     for (const k in settings) d.writeConfig(k, settings[k]);
-    d.writeConfig("Picture", {js(json.dumps(live_data(sample.get("picture", ""))))});
+    d.writeConfig("Picture", {js(json.dumps(sample.get("data") or live_data(sample.get("picture", ""))))});
 }}""")
     elif path.lower().endswith(".gif"):              # an animated GIF: played live
         picture = test_live(path)
@@ -1148,6 +1217,9 @@ def human(secs):
 
 # --- commands ------------------------------------------------------------------
 def status(st):
+    if st["stopped"]:
+        print("liv: stopped (a black screen, nothing running).  Start with: liv start")
+        return
     if not st["on"]:
         print("liv: off (your normal wallpaper).  Start with: liv slideshow on" + ("  (living)" if st["live"] else ""))
         return
@@ -1159,6 +1231,80 @@ def status(st):
         left = max(0, st["every"] - (time.time() - st["changed"]))
         print(f"changes   : every {human(st['every'])}, next in {human(max(60, left)) if left >= 60 else '<1m'}")
     print(f"order     : {st['order']}   pictures: {len(pictures())}")
+
+
+# --- stop and start everything -----------------------------------------------------
+# what runs on its own: the picture changes, new photos converted, wallpapers drawn,
+# pictures from the phone fetched
+UNITS = ["wall.timer", "logo-convert.path", "logo-wallpapers.path", "logo-inbox.timer"]
+WORKERS = ["wall.service", "logo-convert.service", "logo-wallpapers.service", "logo-inbox.service"]
+EXTEND_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-extend.lock")
+
+
+def systemctl(*args):
+    return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
+
+
+def stop_extending():
+    """Stop extend-pictures if it is working in the background (its lock holds its pid)."""
+    import fcntl
+    import signal
+    try:
+        with open(EXTEND_LOCK, "r+") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return                                   # nobody holds it: not running
+            except OSError:
+                pid = int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return
+    if pid > 1:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def stop(st):
+    if st["stopped"]:
+        sys.exit("liv: already stopped (liv start brings everything back)")
+    if st["test"]:                                       # test mode: the desktop of before first
+        if st["test"].get("fx"):
+            apply_settings(st["test"]["fx"])
+        if st["test"]["saved"]:
+            write_wallpaper(st["test"]["saved"])
+        st["test"] = None
+    enabled = [u for u in UNITS if systemctl("is-enabled", u).stdout.strip() == "enabled"]
+    st["stopped"] = {"wallpaper": read_wallpaper(), "on": st["on"], "units": enabled}
+    st["on"] = False
+    save(st)                                             # (kept first: liv start can always undo)
+    if enabled:
+        systemctl("disable", "--now", *enabled)
+    systemctl("stop", *WORKERS)
+    stop_extending()
+    plasma("""
+for (const d of desktops()) {
+    d.wallpaperPlugin = "org.kde.color";
+    d.currentConfigGroup = ["Wallpaper", "org.kde.color", "General"];
+    d.writeConfig("Color", "#000000");
+}""")
+    print("liv: stopped: a black screen, nothing running in the background (liv start: everything back)")
+
+
+def start(st):
+    s = st["stopped"]
+    if not s:
+        sys.exit("liv: not stopped (liv stop: a black screen and nothing running)")
+    if s["wallpaper"]:
+        write_wallpaper(s["wallpaper"])
+    if s["units"]:
+        systemctl("enable", "--now", *s["units"])
+    # what came in meanwhile (new photos, new logos): done now, in the background
+    systemctl("start", "--no-block", "logo-convert.service", "logo-wallpapers.service")
+    st["on"], st["stopped"] = s["on"], None
+    st["changed"] = time.time()                          # a whole interval on this picture first
+    save(st)
+    print("liv: started: everything is back" + (f" ({st['current']})" if st["on"] and st["current"] else ""))
 
 
 def need_on(st):
@@ -1243,6 +1389,9 @@ def main():
     rest = args[1:]
     st = load()
 
+    # stopped: everything waits for liv start
+    if st["stopped"] and cmd in ("on", "off", "next", "prev", "set", "shell", "live", "test", "new", "random", "preset"):
+        sys.exit("liv: stopped: liv start first")
     # test mode: what would change the desktop waits (removing files does not)
     if st["test"] and cmd in ("on", "off", "next", "prev", "set", "shell", "live"):
         sys.exit("liv: test mode is on: liv test off puts your desktop back first")
@@ -1255,6 +1404,10 @@ def main():
             subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "liv"), "help"])
     elif cmd == "status":
         status(st)
+    elif cmd == "stop":
+        stop(st)
+    elif cmd == "start":
+        start(st)
     elif cmd == "on":
         if rest:
             st["every"] = duration(rest[0])
@@ -1415,6 +1568,11 @@ def main():
                      "on or off" if kind == "bool" else "#rrggbb" if kind == "color" else f"a number from {extra[0]} to {extra[1]}"))
         fx_write(key, value)
         print(f"liv: {fx_name(key)} {fx_show(value, FX_KEYS[key][0])}")
+        if key == "Extend" and value:                 # the pictures not extended yet: in the background
+            here = os.path.dirname(os.path.realpath(__file__))
+            subprocess.Popen([os.path.join(here, "extend-pictures"), "--background"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            print("liv: narrow pictures show extended once done (in the background; liv extend list)")
     elif cmd == "json":                     # everything the sidebar shows, in one go
         live = live_data(st["current"]) if st["current"] else {}
         pal = live.get("pal")
@@ -1423,7 +1581,7 @@ def main():
         print(json.dumps({
             "on": st["on"], "live": st["live"], "paused": st["paused"], "every": st["every"],
             "random": bool(st["random"]),
-            "calm": st["calm"], "mood": mood_now(st),
+            "calm": st["calm"], "mood": mood_label(mood_now(st)), "mode": mode_of(st), "bw": bool(st.get("bw")),
             # when the next picture comes: the first whole minute (wall.timer) once the
             # interval is over (tick takes it 5 s early)
             "next_at": (math.ceil((st["changed"] + st["every"] - 5) / 60) * 60

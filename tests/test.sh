@@ -30,6 +30,11 @@ import importlib.machinery, os, sys
 m = importlib.machinery.SourceFileLoader("lc", os.path.expanduser("~/.local/lib/living-ascii/logo-convert")).load_module()
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(m.convert(sys.argv[1])) + "\n")
 EOF
+# liv stop turns off the watchers these tests rely on (a new photo converted by itself...)
+if python3 -c 'import json,os,sys; sys.exit(0 if json.load(open(os.path.expanduser("~/.local/state/logo-wall/state.json"))).get("stopped") else 1)' 2>/dev/null; then
+  echo "living-ascii is stopped (liv stop): the tests need it running. liv start, then run them again."
+  exit 1
+fi
 PASS=0; FAIL=0
 ok()   { echo "PASS  $1"; PASS=$((PASS+1)); }
 bad()  { echo "FAIL  $1  -- $2"; FAIL=$((FAIL+1)); }
@@ -317,6 +322,86 @@ want = {n for n in m.snapshot() if not n.startswith("zz-t-")}
 have = {f[:-4] for f in os.listdir(m.OUT_DIR) if f.endswith(".png") and not f.startswith("zz-t-")}
 assert want == have, f"missing {sorted(want - have)[:5]}, extra {sorted(have - want)[:5]}"
 EOF
+  # extended pictures (extend-pictures): which ones, kept after a sync while they fit, cleaned up
+  python3 -I - <<'EOF' && ok "extend: only narrow pictures (under half the screen); wide ones and animations left as they are" || bad "extend: which pictures" "see above"
+import importlib.machinery, os
+m = importlib.machinery.SourceFileLoader("ep", os.path.expanduser("~/.local/lib/living-ascii/extend-pictures")).load_module()
+pic = lambda aw, **k: dict({"photo": "file:///x.jpg", "size": [1920, 1080], "area": [0, 84, aw, 912], "cols": 150}, **k)
+assert m.side_cols(pic(450)) > 0 and m.side_cols(pic(900)) > 0, "narrow ones"
+assert m.side_cols(pic(1000)) == 0 and m.side_cols(pic(1700)) == 0, "wide ones"
+assert m.side_cols(pic(450, frames={"grid": [2, 2]})) == 0, "animations"
+assert m.side_cols({"area": [0, 0, 450, 900], "size": [1920, 1080]}) == 0, "no photo"
+EOF
+  python3 -I - <<'EOF' && ok "extend: put back after a sync while it fits; taken out when the picture changed or its file is gone" || bad "extend: after a sync" "see above"
+import importlib.machinery, json, os, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); m.LIVE_DIR = d
+jpg = os.path.join(d, "zz-t-e.ext.jpg"); open(jpg, "wb").write(b"x")
+ext = {"photo": "file://" + jpg, "bw": 2000, "bh": 900, "grow": 3.0, "area": [0, 84, 1350, 912], "cols": 450}
+pic = {"name": "zz-t-e", "bw": 640, "bh": 900, "area": [735, 84, 450, 912]}
+put = lambda f, v: json.dump(v, open(os.path.join(d, f), "w"))
+get = lambda: json.load(open(os.path.join(d, "zz-t-e.json")))
+put("zz-t-e.json", pic); put("zz-t-e.ext.json", {"v": 1, "key": {"bw": 640, "bh": 900, "area": [735, 84, 450, 912]}, "ext": ext})
+m.add_extensions(); assert get().get("ext") == ext, "not put back"
+put("zz-t-e.json", dict(pic, area=[700, 84, 520, 912])); m.add_extensions()
+assert "ext" not in get(), "kept for a picture that changed"
+put("zz-t-e.json", dict(pic, ext=ext)); os.remove(jpg); m.add_extensions()
+assert "ext" not in get(), "kept without its photo"
+EOF
+  python3 -I - <<'EOF' && ok "extend: the background work follows your own setting: not a test sample's, never while stopped" || bad "extend: when it runs" "see above"
+import importlib.machinery, json, os, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); m.HOME = d; m.WALL_STATE = os.path.join(d, "state.json")
+os.makedirs(os.path.join(d, ".config"))
+conf = lambda on: open(os.path.join(d, ".config", "plasma-org.kde.plasma.desktop-appletsrc"), "w").write(f"[x]\nExtend={'true' if on else 'false'}\n")
+state = lambda st: json.dump(st, open(m.WALL_STATE, "w"))
+conf(True); state({}); assert m.extend_wanted(), "your setting on"
+conf(False); assert not m.extend_wanted(), "your setting off"
+conf(True); state({"test": {"fx": {"Extend": False}}}); assert not m.extend_wanted(), "a sample turned it on"
+conf(False); state({"test": {"fx": {"Extend": True}}}); assert m.extend_wanted(), "a sample turned it off"
+conf(True); state({"stopped": {"on": True}}); assert not m.extend_wanted(), "while stopped"
+EOF
+  python3 -I - <<'EOF' && ok "extend: the cleanup keeps the extension of a picture, removes that of a picture gone" || bad "extend: cleanup" "see above"
+import importlib.machinery, os, re
+src = open(os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).read()
+# the cleanup's own rule, run on names
+body = re.search(r"\n            stem = f\n(.*?)\n            if f\.endswith\(\(", src, re.S).group(1)
+def stem(f):
+    loc = {"f": f}
+    exec("stem = f\n" + "\n".join(l[12:] for l in body.splitlines()), {}, loc)
+    return loc["stem"]
+for f, s in (("A.json", "A"), ("A.jpg", "A"), ("A.ext.jpg", "A"), ("A.ext.json", "A"), ("A.edge.png", "A"), ("A.frames.jpg", "A"), ("A.b.jpg", "A.b")):
+    assert stem(f) == s, (f, stem(f))
+EOF
+  if [ -x ~/.local/share/living-ascii/rembg-venv/bin/python ] && [ -f ~/.local/share/living-ascii/models/lama_fp32.onnx ]; then
+    ELIVE=$(mktemp -d)
+    python3 -I - "$TALL" "$ELIVE" <<'EOF'
+import json, os, sys
+json.dump({"name": "zz-t-ext", "photo": "file://" + sys.argv[1], "bw": 720, "bh": 890, "size": [1920, 1080],
+           "area": [740, 84, 440, 912], "cols": 150, "rows": 90}, open(os.path.join(sys.argv[2], "zz-t-ext.json"), "w"))
+EOF
+    LIV_LIVE_DIR="$ELIVE" extend-pictures zz-t-ext >/dev/null 2>&1
+    ~/.local/share/living-ascii/rembg-venv/bin/python -I - "$TALL" "$ELIVE" <<'EOF' && ok "extend: a real picture extended: wider, the photo untouched in the middle, fading to black at the ends" || bad "extend: a real picture" "see above"
+import json, os, sys
+import numpy as np
+from PIL import Image
+d = json.load(open(os.path.join(sys.argv[2], "zz-t-ext.json")))
+e = d["ext"]
+big = np.asarray(Image.open(os.path.join(sys.argv[2], "zz-t-ext.ext.jpg")).convert("RGB"), np.float32)
+src = np.asarray(Image.open(sys.argv[1]).convert("RGB"), np.float32)
+assert big.shape[0] == src.shape[0] and big.shape[1] == e["bw"] and e["grow"] > 1.5, (big.shape, e)
+x0 = (big.shape[1] - src.shape[1]) // 2
+assert np.abs(big[:, x0:x0 + src.shape[1]] - src).mean() < 4, "the photo changed"
+assert big[:, :3].mean() < 6 and big[:, -3:].mean() < 6, "the ends are not black"
+assert big[:, x0 - 20:x0].mean() > 10, "nothing next to the picture"
+cx = e["area"][0] + e["area"][2] / 2
+assert abs(cx - (740 + 220)) < 2 and abs(e["area"][2] - 440 * e["grow"]) < 2, "not centred on the picture"
+assert e["cols"] == round(150 * e["grow"]), "columns"
+EOF
+    rm -rf "$ELIVE"
+  else
+    echo "SKIP  extend: a real picture (not set up: liv extend setup)"
+  fi
 else
   echo "SKIP  wallpapers (pycairo not installed)"
 fi
@@ -365,10 +450,10 @@ echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
   # json as the real one, but never in test mode (you may be in the middle of one)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; d[\\"preset_on\\"]=None; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
   chmod +x "$T/wall"
-  # (living mode, slideshow on) open configurations, check T; open transitions, next transition; colour version on; picker: type "a", Enter; next picture
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjjjjljljjjljlj /a\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  # (living mode, slideshow on) open appearance, check T; open effects, next transition, colour version on; find a picture by name, Enter; n does nothing
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjj\njjljjj\njjljl/AdamC\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|") ok "sidebar: keys check a configuration, change settings, pick a picture; n does nothing ($got)";;
@@ -380,6 +465,11 @@ if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=??xnprdyuicbmM" --shot="$T/shot2.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   [ -z "$got" ] && [ -s "$T/shot2.png" ] && ok "sidebar: stray letters launch nothing (only the sections act)" || bad "sidebar stray keys" "ran: ${got:-no screenshot}"
+  # / finds a setting: Enter goes to it (its section and family open) and runs nothing
+  : > "$T/log"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=/shimmer\\n" --shot="$T/shot4.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
+  [ -z "$got" ] && [ -s "$T/shot4.png" ] && ok "sidebar: / finds a setting and goes to it, running nothing" || bad "sidebar find" "ran: ${got:-no screenshot}"
   # the help section: open it (last line), Enter on a command copies it and runs nothing
   : > "$T/log"
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=G\\njjj\\n" --shot="$T/shot3.png" >/dev/null 2>&1
@@ -708,6 +798,18 @@ logo-restore zz-t-a >/dev/null
 has "${A[@]}" "${P[@]}" "${W[@]}" && hasnt "$OUT/zz-t-b.txt" \
   && ok "logo-restore brings back an older drop by name, wallpaper included" || bad "logo-restore" "files not back"
 logo-restore zz-t-nosuch >/dev/null 2>&1; [ $? -ne 0 ] && ok "logo-restore unknown name fails cleanly" || bad "restore unknown" "returned success"
+
+echo "== smoothness of the living wallpaper (on an invisible screen, a few minutes)"
+while read -r line; do
+  case "$line" in
+    PASS*) ok "${line#PASS  }";;
+    FAIL*) bad "${line#FAIL  }" "see above";;
+    SKIP*) echo "      ${line#SKIP  }";;
+    "EXIT  0"|"EXIT  1") ;;
+    EXIT*) bad "smoothness tests" "the test script stopped (${line}): see the error above";;
+    *) echo "      $line";;
+  esac
+done < <(python3 -I "$HERE/smooth.py" 2>&1; echo "EXIT  $?")
 
 echo
 echo "$PASS passed, $FAIL failed"

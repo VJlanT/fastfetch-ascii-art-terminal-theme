@@ -50,8 +50,8 @@ All off at first; turn them on with `liv set NAME on`, in the sidebar (under
 |---|---|---|
 | `breathe` | The number of columns slowly grows and shrinks: the characters get finer and coarser in the same space | `breathe-min` (110), `breathe-max` (190), `breathe-period` (12 s) |
 | `shimmer` | Now and then a character steps a little along the ramp and glints | `shimmer-amount` (0.03) |
-| `sweep` | A band of light crosses the picture | `sweep-every` (8 s) |
-| `colour-sweep` | A band crosses the picture in its original colours (with another colour mode) | `sweep-every` |
+| `sweep` | A band of light crosses the screen, lighting the picture as it passes (and on through a change of picture) | `sweep-every` (8 s) |
+| `colour-sweep` | A band crosses the screen, showing the picture in its original colours as it passes (with another colour mode) | `sweep-every` |
 | `drift` | The photo slides and zooms slowly under the characters while the frame stays put, so the art keeps being made again | `drift-amount` (0.08: up to 8 %), `drift-period` (90 s) |
 | `cursor` | A prompt line `❯ █` under the art, the cursor blinking in the picture's colour; now and then it types the picture's name, holds it and erases it | |
 | `ripple` | Now and then a slow ring spreads from a point of the picture; the characters it passes step along the ramp and settle back | `ripple-every` (45 s) |
@@ -60,7 +60,10 @@ All off at first; turn them on with `liv set NAME on`, in the sidebar (under
 | `sunlight` | A light crosses the picture with the hours: from the left at `light-from`, highest at midday, gone to the right at `light-to`, off at night. Characters get denser and brighter on the lit side, lighter away from it; the colours stay the picture's | `light-strength` (0.5), `light-from` (7), `light-to` (19) |
 | `pulse` | The picture beats with the music playing: denser, brighter characters on loud parts, a slight breathing with the bass | `pulse-strength` (0.6) |
 | `lens` | Characters twice as fine around the mouse pointer, over the empty desktop | `lens-size` (160 px) |
-| `dust` | A few faint characters (`.` `'` `*`) drift up through the black around the art, twinkling in its colours | |
+| `dark-edges` | The dark parts of the picture that reach its border (a dark frame, a dark background) melt into the black around it, so the picture has no visible edge; dark parts inside the subject stay, and so does anything textured or shaded (hair, a hood in shadow): only flat dark melts. Worked out once per picture (an *edge map*, `live/NAME.edge.png`), so changing the level costs nothing | keep, black, dark, deep |
+| `dust` | A few faint characters (`.` `'` `*`) drift up through the black around the art, twinkling in its colours | `dust-through` off, black (also through the picture's near-black parts, so a black frame inside the image is background), dark (its dark parts too) |
+| `fireflies` | A few points of light wander slowly through the black, blinking now and then; the picture's characters light up softly as one passes | `fireflies-count` 1-12 |
+| `trail` | Moving the pointer over the desktop leaves characters that scatter up and apart like stirred dust, then fade (over the picture too) | `trail-length` 0.4-3 s |
 
 The music pulse needs the sound level, which a wallpaper cannot read itself: it starts
 `wall audio`, a small helper that measures how loud the speakers are (nothing else,
@@ -71,6 +74,76 @@ itself, so the icons' layer lying over the wallpaper does not hide it.
 After updating the plugin's own files (not its settings), Plasma loads them again with
 `systemctl --user restart plasma-plasmashell` (the desktop and panels blink; windows
 stay).
+
+## Extended pictures
+
+A narrow picture (one that takes less than half the screen's width) can be shown
+extended: its own background continued on both sides, fading into the black, so the
+characters fill the screen. The photo itself stays untouched in the middle.
+
+```sh
+liv extend setup     # once: a Python environment and the models (about 600 MB)
+liv set extend on    # show them extended; the ones not done yet are made in the background
+liv extend list      # the narrow pictures, and which are done
+liv extend NAME      # one picture now (again, if done)
+```
+
+It is done once per picture, before the ASCII conversion (about 20 seconds each, on the
+processor, nothing leaves the computer), by `extend-pictures`:
+
+1. **The subject**: two cut-out models (U²-Net, and one trained on anime art) say what
+   must never be copied.
+2. **The background band** of each row: from the edge to the subject; a long straight
+   line (a window, a frame) ends it.
+3. **Pattern**: small patches of that band, from about the same height, laid like a
+   quilt, then taken from the full-size photo.
+4. **Halo**, where the subject touches the edge: a mirror of the last columns blurring
+   into the glow of the edge colours, with grain (a smooth gradient becomes contour
+   lines in ASCII).
+5. **LaMa**, a small inpainting model, next to the picture where the halo would be: it
+   carries lines and shapes across the edge.
+6. Pattern, LaMa and halo **blended by row**, over many rows, and **faded** to black.
+
+The wider photo and its data are kept beside the picture (`live/NAME.ext.jpg`,
+`NAME.ext.json`) and put back after every sync while the picture is the same. The
+wallpaper multiplies the columns by how much wider the picture got, so the characters
+stay the size they were. Switching the setting shows from the next picture: nothing
+jumps. While it is on, every sync extends the new narrow pictures in the background, at
+the lowest priority. The first time, for a whole collection, that takes a few hours.
+
+## Smooth, always
+
+Nothing on the wallpaper is meant to pop. Every change follows the same rules, whatever
+brings it (a setting, the random mix, a configuration, a test sample):
+
+1. **Nothing switches at once.** Every effect has a level that eases in and out
+   (1-4 s), and a change of its strength eases too.
+2. **The leaving picture leaves as it was.** What shapes a picture (its colours, its
+   columns, dark edges, dust through it) is its own *look*, taken when it arrives: the
+   settings that come with the next picture do not touch it.
+3. **What comes, comes after; what goes, goes with it.** An effect that comes with a
+   picture starts once that picture is on screen; one that goes fades with the
+   leaving picture, over what is left of its transition.
+4. **What goes on, goes on.** An effect on before and after a change keeps going: dust,
+   fireflies and the trail have their own grid on the screen (not the picture's), the
+   sweeps are bands across the screen, and their colours blend into the next picture's.
+5. **Rhythms run on.** Changing a period (sweep, drift, ripple, decay, colour cycling,
+   breathing) changes the speed, not where the effect is in its cycle.
+6. **A change made alone glides.** Colours, columns, dark edges and dust through changed
+   from the settings glide on the picture on screen.
+
+The transitions themselves are the exception; so are the effects that are abrupt by
+nature: a terminal cursor blinks and types, an old screen flickers, breathing changes
+the columns one at a time.
+
+`tests/smooth.py` checks this (it runs with `tests/test.sh`, or alone:
+`tests/smooth.py dust fireflies`). It plays the wallpaper on an invisible screen (KWin's
+virtual one), with slow transitions, for every effect through five moments (it comes
+with a picture, stays across a change, goes with a picture, is turned on alone, off
+alone), changes the periods of the rhythms while they run, and plays your
+`~/Pictures/wall-effects-test` samples in order. Every frame is compared with the one
+before: a change much bigger than the ones around it is a pop, and the two frames are
+kept in `/tmp/liv-smooth-pops` to look at.
 
 ## Random mix
 
@@ -88,14 +161,29 @@ rare:
 | Characters (often two) | shimmer 44 % · ripple 46 % · decay 44 % |
 | Light (one at most) | sweep 27 % · sunlight 24 % · old screen 19 % · colour sweep 13 % |
 | Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
-| Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · main or spread palette, colour version of the transition: even |
+| Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · fireflies 24 % (vivid and night more, focus almost never; the pointer trail never: it is yours) · main or spread palette, colour version of the transition: even |
 
-**Calmer by the hour** (on at first; `liv mix calm on|off`, or *calmer at night* in
-the sidebar): the mix follows the time of day.
+**Modes** (`liv mix mode MODE`, or *mode* under *mix each picture* in the sidebar):
+how much the mix changes.
+
+| Mode | The mix |
+|---|---|
+| auto (at first) | follows the hour: balanced from 7h, evening from 19h, night from 22h (below) |
+| vivid | to look at, when you are not working: 4 or 5 effects, every transition (zoom-out often), drift and breathing often, two character effects often, a light almost always, boosted colours, cycling often; 115 % of your speed |
+| balanced | the table above: 3 or 4 effects |
+| focus | for working, small visible changes: 1 or 2 quiet effects (shimmer, sunlight, a slow drift, dust); fade or morph; mostly the picture's own colours; no cursor; 60 % of your speed |
+| night | as at night below, at any hour |
+
+**Black and white** (`liv mix bw on|off`, or *black & white* in the sidebar), with any
+mode: white characters on black, the picture only in their shapes. The mode's movement
+and light stay; colour cycling and the colour version of transitions go, and a colour
+sweep becomes a light sweep.
+
+In *auto*, the hours:
 
 | | From | The mix |
 |---|---|---|
-| Day | 7h | as above: 3 or 4 effects, all of them possible |
+| Day | 7h | balanced: 3 or 4 effects, all of them possible |
 | Evening | 19h | 2 or 3 effects; no zoom-out transition, no old screen, no breathing, no boosted colours; transitions at 80 % of your speed |
 | Night | 22h | 1 or 2 slow effects (dust, drift, shimmer); fade or morph; mono, duotone or palette colours mostly; dimmed; transitions at 65 % of your speed |
 
@@ -137,7 +225,7 @@ picture gets its own mix again. The sidebar's bottom line names the configuratio
 each command put on or took off.
 `liv config use NAME` puts one on without keeping your settings aside.
 
-In the sidebar it is the **configurations** section: `Enter` (or `Space`, `h`, `l`)
+In the sidebar they are under *configurations*, in the **appearance** section: `Enter` (or `Space`, `h`, `l`)
 checks or unchecks one, *keep one of these* and *keep this mix* do
 the same as `random` and `keep`, `x` deletes one (after `y`), and *save the current one as…* asks
 for a name. They are kept in `~/.config/logo-wall-presets.json`.

@@ -256,16 +256,28 @@ Window {
     readonly property var groups: [
         {id: "transitions", title: "transitions", keys: ["Transition", "TransitionColour", "Speed"]},
         {id: "motion", title: "motion", keys: ["Columns", "Breathe", "BreatheMin", "BreatheMax", "BreathePeriod", "Drift", "DriftAmount", "DriftPeriod"]},
-        {id: "characters", title: "characters", keys: ["Shimmer", "ShimmerAmount", "Ripple", "RippleEvery", "Decay", "DecayEvery"]},
+        {id: "characters", title: "characters", keys: ["DarkEdges", "Extend", "Shimmer", "ShimmerAmount", "Ripple", "RippleEvery", "Decay", "DecayEvery"]},
         {id: "light", title: "light", keys: ["Sweep", "SweepEvery", "ColourSweep", "Sunlight", "LightStrength", "LightFrom", "LightTo", "Crt", "CrtStrength", "NightDim"]},
-        {id: "extras", title: "extras", keys: ["Cursor", "Dust", "Pulse", "PulseStrength", "Lens", "LensSize"]},
-        {id: "colours", title: "colours", keys: ["ColourMode", "Palette", "ColourByHour", "Cycle", "CycleSource", "CyclePeriod", "Custom1", "Custom2", "Custom3"]},
-        {id: "performance", title: "performance", keys: ["Fps", "PauseCovered", "BatteryFps"]}
+        {id: "extras", title: "extras", keys: ["Cursor", "Dust", "DustThrough", "Fireflies", "FirefliesCount", "Trail", "TrailLength", "Pulse", "PulseStrength", "Lens", "LensSize"]},
+        {id: "colours", title: "colours", keys: ["ColourMode", "Palette", "ColourByHour", "Cycle", "CycleSource", "CyclePeriod", "Custom1", "Custom2", "Custom3"]}
     ]
+    readonly property var perfKeys: ["Fps", "PauseCovered", "BatteryFps"]
     // one section open at a time, remembered between openings (not in tests)
     readonly property bool testing: Qt.application.arguments.indexOf("--test") >= 0
-    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "picture"; property string tv: "classic"; property bool background: false }
-    property string openId: testing ? "picture" : prefs.open
+    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "wallpaper"; property string fam: "transitions"; property string tv: "classic"; property bool background: false }
+    readonly property var oldIds: ({picture: "wallpaper", configurations: "appearance", transitions: "effects", motion: "effects",
+                                    characters: "effects", light: "effects", extras: "effects", colours: "effects",
+                                    performance: "system", tests: "system"})
+    property string openId: testing ? "wallpaper" : (oldIds[prefs.open] || prefs.open)
+    // inside effects: one family open at a time
+    property string famId: testing ? "transitions" : prefs.fam
+    function toggleFam(id, how) {
+        famId = how > 0 ? id : how < 0 ? (famId === id ? "" : famId) : (famId === id ? "" : id);
+        if (!testing) prefs.fam = famId;
+        buildRows();
+        const i = rows.findIndex(x => x.kind === "fam" && x.id === id);
+        if (i >= 0) list.currentIndex = i;
+    }
     function toggle(id, how) {           // how: 1 open, -1 close, 0 switch
         openId = how > 0 ? id : how < 0 ? (openId === id ? "" : openId) : (openId === id ? "" : id);
         if (!testing) prefs.open = openId;
@@ -286,18 +298,23 @@ Window {
         const s = info, t = s.test || {}, v = fxItems(), val = k => v[k] ? v[k].value : undefined;
         switch (id) {
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
-        case "picture": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + (s.random ? (kept() ? " · mix paused" : " · mix each picture" + (s.calm !== false && s.mood !== "day" ? " (" + s.mood + ")" : "")) : "");
+        case "wallpaper": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + " · " + (s.live ? "live" : "still");
+        case "appearance":
+            if (!s.live) return "still pictures (drawn: live for more)";
+            if (s.preset_on) return "kept: " + s.preset_on;
+            return s.random ? "mix: " + (s.mood || "balanced") + (s.bw ? " · black & white" : "") : "your own settings";
+        case "effects": {
+            if (!s.live) return "drawn: live, in wallpaper";
+            const on = [val("Transition")].concat(...groups.filter(g => g.id !== "transitions").map(g => onNames(v, g.keys)));
+            return on.join(" · ");
+        }
+        case "system": return (s.live ? "wallpaper " + val("Fps") + " fps · " : "") + "sidebar " + (prefs.background ? "in background" : "quits")
+                            + " · tests " + (t.on ? "on" : "off");
         case "help": return commands.length + " commands, to copy";
         case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "windows, inbox, compare, remove, undo";
-        case "configurations": {
-            const ps = s.presets || [], on = s.preset_on;
-            return (ps.length ? ps.length + " saved" : "none saved") + (on ? " · on: " + on : "");
-        }
         case "transitions": return val("Transition") + (val("TransitionColour") ? " · colour" : "") + " · " + Number(val("Speed")).toFixed(1) + "x";
         case "motion": return [val("Columns") === 0 ? (s.cols || "auto") + " columns" : val("Columns") + " columns"].concat(onNames(v, ["Breathe", "Drift"])).join(" · ");
         case "colours": return [val("ColourMode"), val("Palette")].concat(val("Cycle") ? ["cycling " + val("CycleSource")] : []).concat(val("ColourByHour") ? ["by hour"] : []).join(" · ");
-        case "performance": return (s.live ? "wallpaper " + val("Fps") + " fps" + (val("PauseCovered") ? ", pauses" : "") + " · " : "")
-                                 + "sidebar " + (prefs.background ? "in background" : "quits");
         }
         const g = groups.find(x => x.id === id);
         const on = g ? onNames(v, g.keys) : [];
@@ -319,14 +336,15 @@ Window {
         return left === 0 ? "now" : h ? h + ":" + two(m) + ":" + two(sec) : m + ":" + two(sec);
     }
     property var rows: []
-    function buildRows() {
+    // all: every section and family open, without showing it (the search reads it)
+    function buildRows(all) {
         const s = info, r = [], t = s.test || {};
         // tests: on top and open while they run, and the slideshow waits
         if (t.on && head(r, "tests", "tests", true)) {
             r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: true});
             r.push({kind: "test", key: "testpic", label: "test picture"});
         }
-        if (head(r, "picture", "picture")) {
+        if (head(r, "wallpaper", "wallpaper", all)) {
             if (t.on) {
                 r.push({kind: "act", key: "paused", label: "slideshow", text: "waiting for the tests"});
             } else if (!s.on) {
@@ -338,13 +356,59 @@ Window {
                 r.push({kind: "wall", key: "every", label: "every", type: "choice", choices: everyChoices, value: human(s.every)});
                 r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
-                if (s.live) r.push({kind: "wall", key: "random", label: "mix each picture", type: "bool", value: !!s.random});
-                if (s.live && s.random) r.push({kind: "act", key: "mixnow", label: "  another mix", text: "a new one now"});
-                if (s.live && s.random) r.push({kind: "wall", key: "calm", label: "  calmer at night", type: "bool", value: s.calm !== false, mood: s.mood});
                 r.push({kind: "act", key: "shell", label: "terminal's logo", text: "the last one opened, on the desktop"});
             }
         }
-        if (head(r, "actions", "actions")) {
+        // how it looks overall: the mix, and the configurations that keep a look
+        if (head(r, "appearance", "appearance", all)) {
+            if (!s.live) r.push({kind: "sub", text: "drawn: live, in wallpaper, for a mix and configurations"});
+            else {
+                r.push({kind: "wall", key: "random", label: "mix each picture", type: "bool", value: !!s.random});
+                if (s.random) {
+                    r.push({kind: "act", key: "mixnow", label: "  another mix", text: "a new one now"});
+                    r.push({kind: "wall", key: "mode", label: "  mode", type: "choice", choices: ["auto", "vivid", "balanced", "focus", "night"], value: s.mode || "auto", mood: s.mood});
+                    r.push({kind: "wall", key: "bw", label: "  black & white", type: "bool", value: !!s.bw});
+                }
+                const ps = s.presets || [];
+                r.push({kind: "group", label: "configurations", text: (ps.length ? ps.length + " saved" : "none saved") + (s.preset_on ? " · on: " + s.preset_on : "")});
+                for (const p of ps)
+                    r.push({kind: "preset", key: "preset:" + p.name, label: "  " + fit(p.name, 15), name: p.name, on: !!p.on, text: p.text});
+                if (s.preset_random)                       // a random mix of everything, checked now
+                    r.push({kind: "preset", key: "preset:random", label: "  " + s.preset_on, name: s.preset_on, random: true, on: true, text: s.preset_random});
+                if (ps.length > 1)
+                    r.push({kind: "act", key: "presetrandom", label: "  keep one of these", text: "by chance, for every picture"});
+                r.push({kind: "act", key: "presetkeep", label: "  keep this mix", text: "the one on now, for every picture"});
+                r.push({kind: "act", key: "presetsave", label: "  save as", text: "the settings on now…"});
+            }
+        }
+        // every setting by hand, by family (one open at a time); fine settings only when
+        // their effect is on, your colours only when cycling through them
+        if (s.live && !t.on && head(r, "effects", "effects", all)) {
+            const items = fxItems(), placed = {};
+            const gs = groups.map(g => ({id: g.id, title: g.title, keys: g.keys.filter(k => items[k])}));
+            for (const g of gs) for (const k of g.keys) placed[k] = true;
+            for (const k of perfKeys) placed[k] = true;
+            const rest = Object.keys(items).filter(k => !placed[k]);
+            gs.find(g => g.id === "extras").keys.push(...rest);
+            if (s.random && !s.preset_on) r.push({kind: "sub", text: "the mix is on: it redraws these at the next picture"});
+            else if (s.preset_on) r.push({kind: "sub", text: s.preset_on + " is kept: changes here last until unchecked"});
+            for (const g of gs) {
+                const open = all || famId === g.id;
+                r.push({kind: "fam", id: g.id, label: g.title, open: open});
+                if (!open) continue;
+                let parent = null;
+                for (const k of g.keys) {
+                    const it = items[k];
+                    if (!it.label.startsWith("  ")) parent = it;
+                    else if (parent && parent.type === "bool" && !parent.value) continue;
+                    if (/^Custom/.test(k) && (items.CycleSource || {}).value !== "custom") continue;
+                    r.push(Object.assign({kind: "fx", fam: g.id}, it, {label: it.label.replace(/ \(.*\)$/, "")}));
+                }
+            }
+        } else if (!s.live && !t.on) {
+            r.push({kind: "head", id: "", text: "effects", note: "drawn: live, in wallpaper"});
+        }
+        if (head(r, "actions", "actions", all)) {
             const n = s.inbox || 0;
             r.push({kind: "act", key: "hidewin", label: "hide windows", text: "only the picture stays"});
             r.push({kind: "act", key: "showwin", label: "show windows", text: "all of them again"});
@@ -356,57 +420,28 @@ Window {
             }
             r.push({kind: "act", key: "undo", label: "undo", text: "the last removal"});
         }
-        if (s.live && head(r, "configurations", "configurations")) {
-            for (const p of s.presets || [])
-                r.push({kind: "preset", key: "preset:" + p.name, label: fit(p.name, 18), name: p.name, on: !!p.on, text: p.text});
-            if (s.preset_random)                       // a random mix of everything, checked now
-                r.push({kind: "preset", key: "preset:random", label: s.preset_on, name: s.preset_on, random: true, on: true, text: s.preset_random});
-            if ((s.presets || []).length > 1)
-                r.push({kind: "act", key: "presetrandom", label: "keep one of these", text: "by chance, for every picture"});
-            r.push({kind: "act", key: "presetkeep", label: "keep this mix", text: "the one on now, for every picture"});
-            r.push({kind: "act", key: "presetsave", label: "save as", text: "the settings on now…"});
-        }
-        // the living wallpaper: only in live mode, by family; fine settings only when
-        // their effect is on, your colours only when cycling through them
-        if (s.live && !t.on) {
-            const items = fxItems(), placed = {};
-            const gs = groups.map(g => ({id: g.id, title: g.title, keys: g.keys.filter(k => items[k])}));
-            for (const g of gs) for (const k of g.keys) placed[k] = true;
-            const rest = Object.keys(items).filter(k => !placed[k]);
-            gs.find(g => g.id === "extras").keys.push(...rest);
-            for (const g of gs) {
-                if (!head(r, g.id, g.title)) continue;
-                if (g.id === "performance") {           // two parents, their settings hanging from them
-                    const fps = Number(items.Fps ? items.Fps.value : 30), pause = items.PauseCovered && items.PauseCovered.value;
-                    r.push({kind: "group", label: "wallpaper", text: fps + " fps" + (pause ? " · pauses when covered" : "")});
-                }
-                let parent = null;
-                for (const k of g.keys) {
-                    const it = items[k];
-                    if (!it.label.startsWith("  ")) parent = it;
-                    else if (parent && parent.type === "bool" && !parent.value) continue;
-                    if (/^Custom/.test(k) && (items.CycleSource || {}).value !== "custom") continue;
-                    r.push(g.id === "performance"         // shorter names, as branches of "wallpaper"
-                        ? Object.assign({kind: "fx"}, it, {label: "  " + ({Fps: "frames/second", PauseCovered: "stop if covered", BatteryFps: "battery fps"}[k] || it.label.trim())})
-                        : Object.assign({kind: "fx"}, it));
-                }
-                if (g.id === "performance") r.push(...sidebarRows());
+        // how it runs: the wallpaper's and the sidebar's performance, the test mode
+        if (head(r, "system", "system", all)) {
+            if (s.live) {
+                const items = fxItems();
+                const fps = Number(items.Fps ? items.Fps.value : 30), pause = items.PauseCovered && items.PauseCovered.value;
+                r.push({kind: "group", label: "wallpaper", text: fps + " fps" + (pause ? " · pauses when covered" : "")});
+                for (const k of perfKeys) if (items[k])
+                    r.push(Object.assign({kind: "fx"}, items[k], {label: "  " + ({Fps: "frames/second", PauseCovered: "stop if covered", BatteryFps: "battery fps"}[k] || items[k].label.trim())}));
             }
-        } else if (!s.live) {
-            r.push({kind: "head", id: "", text: "effects", note: "drawn: live, in picture"});
-        }
-        if ((!s.live || t.on) && head(r, "performance", "performance")) r.push(...sidebarRows());
-        if (!t.on && head(r, "tests", "tests")) {
-            r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: false});
-            const base = f => String(f || "").split("/").pop();
-            const folders = (t.folders || []).map(base);
-            if (folders.length > 1)
-                r.push({kind: "wall", key: "testfolder", label: "folder", type: "choice", choices: folders, value: base(t.folder),
-                        paths: t.folders});
-            r.push({kind: "act", key: "testinfo", label: "pictures", text: fit((t.count || 0) + " in " + String(t.folder || "").replace(/^\/home\/[^/]+/, "~"), cols - 21)});
+            r.push(...sidebarRows());
+            if (!t.on) {
+                r.push({kind: "group", label: "tests", text: (t.count || 0) + " pictures in " + String(t.folder || "").split("/").pop()});
+                r.push({kind: "wall", key: "testmode", label: "  test mode", type: "bool", value: false});
+                const base = f => String(f || "").split("/").pop();
+                const folders = (t.folders || []).map(base);
+                if (folders.length > 1)
+                    r.push({kind: "wall", key: "testfolder", label: "  folder", type: "choice", choices: folders, value: base(t.folder),
+                            paths: t.folders});
+            }
         }
         // every command of living-ascii, by group (⏎ copies one)
-        if (commands.length && head(r, "help", "help")) {
+        if (commands.length && head(r, "help", "help", all)) {
             let g = null;
             for (const c of commands) {
                 if (c.group !== g) {
@@ -429,6 +464,7 @@ Window {
         }
         if (inside) out.push({kind: "end"});
         r.length = 0; r.push(...out);
+        if (all) return r;
         const keep = list.currentIndex;
         rows = r;
         list.currentIndex = Math.min(Math.max(keep, 0), r.length - 1);
@@ -489,10 +525,11 @@ Window {
         const v = r.value;
         switch (r.type) {
         case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim)
-                          + (r.key === "calm" && v && r.mood ? span("  now: " + r.mood, grey) : "")
+                          + (r.key === "bw" && v ? span("  with the " + (info.mood || "") + " mix", grey) : "")
                           + (r.key === "random" && v && kept() ? span("  paused: a configuration is kept", grey) : "");
         case "choice": {
             let t = sel ? span("‹ ", accent) + span(v, white) + span(" ›", accent) : span(v, white);
+            if (r.key === "mode") t += span("  " + ({auto: "now: " + (r.mood || ""), vivid: "lots of change", balanced: "a bit of everything", focus: "quiet, for working", night: "slow and dim"})[v], grey);
             if (r.key === "CycleSource") t += span("  ", dim) + cyclePal(v).map(swatch).join(span(" ", dim)) + (v === "tour" ? span("all of them", dim) : "");
             return t;
         }
@@ -516,6 +553,11 @@ Window {
         const guide = r.inside ? span("│ ", accent) : span("  ", dim);
         if (r.kind === "group")                        // a parent: its settings hang from it
             return span(" ", dim) + guide + span(pad(r.label, 17), white) + "&nbsp;" + span(r.text, grey);
+        if (r.kind === "fam") {                        // a family of effects: opens in place
+            const c = sel ? span("▌", accent) : span(" ", dim);
+            if (r.open) return c + guide + span("▾ ", accent) + span(r.label + " ", white) + span("┄".repeat(Math.max(0, cols - r.label.length - 6)), dim);
+            return c + guide + span("▸ ", sel ? accent : dim) + span(pad(r.label, 15), sel ? white : grey) + "&nbsp;" + span(fit(summary(r.id), cols - 22), dim);
+        }
         if (r.kind === "end")                          // where an open section stops
             return span(" └" + "─".repeat(Math.max(0, cols - 2)), accent);
         if (r.kind === "sub")                          // a group of commands: a thin heading
@@ -526,11 +568,12 @@ Window {
         const cursor = sel ? span("▌", accent) : span(" ", dim);
         // an option of an option (amount of shimmer...): a branch from the one above it
         let label;
+        const ind = r.fam ? span("  ", dim) : "", w = r.fam ? 15 : 17;      // inside an open family: indented
         if (r.label.startsWith("  ")) {
             const i = rows.indexOf(r), next = rows[i + 1];
             const last = !next || !next.label || !next.label.startsWith("  ");
-            label = span(last ? "└ " : "├ ", accent) + span(pad(r.label.trim(), 15), sel ? white : grey);
-        } else label = span(pad(r.label, 17), sel ? white : grey);
+            label = ind + span(last ? "└ " : "├ ", accent) + span(pad(r.label.trim(), w - 2), sel ? white : grey);
+        } else label = ind + span(pad(r.label, w), sel ? white : grey);
         return cursor + guide + label + "&nbsp;" + valueText(r, sel);
     }
 
@@ -538,6 +581,7 @@ Window {
     function step(r, d) {
         if (!r) return;
         if (r.kind === "head") { if (r.id && !r.forced) toggle(r.id, d); return; }
+        if (r.kind === "fam") { toggleFam(r.id, d); return; }
         if (r.kind === "pic") { act([d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "test") { act(["test", d > 0 ? "next" : "prev"]); return; }
         if (r.kind === "preset") { togglePreset(r); return; }
@@ -583,8 +627,12 @@ Window {
         else if (r.key === "testmode") act(["test", v ? "on" : "off"]);
         else if (r.key === "testfolder") act(["test", "folder", r.paths[r.choices.indexOf(v)]]);
         else if (r.key === "random") act(["random", v ? "on" : "off"]);
-        else if (r.key === "calm") act(["random", "calm", v ? "on" : "off"]);
+        else if (r.key === "bw") act(["random", "bw", v ? "on" : "off"]);
+        else if (r.key === "mode") { modePending = v; modeTimer.restart(); }
     }
+    // the mode: sent once you stop on one (each change fades the wallpaper)
+    property string modePending: ""
+    Timer { id: modeTimer; interval: 700; onTriggered: win.act(["random", "mode", win.modePending]) }
     // a key held down changes a value many times: send only the last one
     property var pendingFx: ({})
     Timer {
@@ -600,6 +648,7 @@ Window {
     function activate(r) {
         if (!r) return;
         if (r.kind === "head") { if (r.id && !r.forced) toggle(r.id, 0); return; }
+        if (r.kind === "fam") { toggleFam(r.id, 0); return; }
         if (r.kind === "pic") { openPicker(); return; }
         if (r.kind === "test") { step(r, 1); return; }
         if (r.kind === "preset") { togglePreset(r); return; }
@@ -638,11 +687,12 @@ Window {
     function keyHint() {
         const r = rows[list.currentIndex] || {}, k = (a, b) => span(a, white) + span(" " + b + "   ", dim);
         if (r.kind === "head") return r.id && !r.forced ? k("⏎", r.open ? "close" : "open") : "";
+        if (r.kind === "fam") return k("⏎", r.open ? "close" : "open");
         if (r.kind === "cmd") return k("⏎", "copy " + (r.liv ? "liv " + r.liv : r.cmd.replace(/ \[.*$/, "").replace(/\|.*$/, "")));
         if (r.kind === "preset") return k("⏎", r.on ? "uncheck: back to before" : "check: put it on") + (r.random ? "" : k("x", "delete"));
-        if (r.kind === "act") return k("⏎", "do it") + k("/", "pick");
-        if (r.type === "color") return k("⏎", "type it") + k("/", "pick");
-        return k("h/l", "change") + k("/", "pick");
+        if (r.kind === "act") return k("⏎", "do it") + k("/", "find");
+        if (r.type === "color") return k("⏎", "type it") + k("/", "find");
+        return k("h/l", "change") + k("/", "find");
     }
     function move(d) {
         let i = list.currentIndex;
@@ -657,21 +707,62 @@ Window {
     // ---- choosing a picture by name --------------------------------------------------
     property bool picking: false
     property string query: ""
+    // / searches everything: the settings and actions first (where they are), then the
+    // pictures. A setting found opens its section (and family) with the cursor on it.
+    property var findIndex: []
+    function makeFindIndex() {
+        const out = [], titles = {};
+        let sec = "", fam = "", parent = "";
+        for (const r of buildRows(true)) {
+            if (r.kind === "head") { sec = r.id; titles[sec] = r.text; fam = ""; if (r.id) out.push({name: r.text, where: "section", sec: sec, row: r}); continue; }
+            if (r.kind === "fam") { fam = r.id; out.push({name: r.label, where: titles[sec], sec: sec, fam: fam, row: r}); continue; }
+            if (r.kind === "end" || r.kind === "sub" || r.kind === "cmd" || !r.label) continue;
+            const branch = r.label.startsWith("  ");
+            const name = branch && parent && r.fam ? parent + " " + r.label.trim() : r.label.trim();   // shimmer amount
+            if (!branch) parent = r.label.trim();
+            out.push({name: name, where: titles[sec] + (r.fam ? " › " + r.fam : ""), sec: sec, fam: r.fam || "", row: r});
+        }
+        // the values of a choice too: "night" finds mode: night, "typein" the transition
+        for (const x of out.slice())
+            if (x.row.type === "choice" && x.row.key !== "every" && x.row.key !== "testfolder")
+                for (const c of x.row.choices || []) out.push({name: x.name + ": " + c, where: x.where, sec: x.sec, fam: x.fam, row: x.row, value: c});
+        for (const x of out) x.text = x.name + "  · " + x.where;
+        findIndex = out;
+    }
+    readonly property var findHits: {
+        const q = query.toLowerCase();
+        if (!q) return [];
+        const hit = findIndex.filter(x => x.name.toLowerCase().includes(q) || (!x.value && (x.row.key || "").toLowerCase().includes(q)));
+        return hit.filter(x => x.name.toLowerCase().startsWith(q)).concat(hit.filter(x => !x.name.toLowerCase().startsWith(q)));
+    }
+    function found(n) { return findHits.find(x => x.text === n); }
     readonly property var matches: {
         const q = query.toLowerCase(), all = info.pictures || [];
         if (!q) return all;
         const starts = all.filter(n => n.toLowerCase().startsWith(q));
-        return starts.concat(all.filter(n => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q)));
+        return findHits.map(x => x.text).concat(starts, all.filter(n => !n.toLowerCase().startsWith(q) && n.toLowerCase().includes(q)));
+    }
+    function goTo(x) {
+        picking = false; pickClosed = Date.now(); loadPreview(info.current);
+        openId = x.sec; if (!testing) prefs.open = openId;
+        if (x.fam) { famId = x.fam; if (!testing) prefs.fam = famId; }
+        buildRows();
+        const r = x.row, i = rows.findIndex(y => y.kind === r.kind && (r.kind === "head" ? y.id === r.id : r.kind === "fam" ? y.id === r.id
+                                                 : r.key ? y.key === r.key : y.label === r.label));
+        if (i >= 0) list.currentIndex = i;
     }
     property string pickedName: ""
     function openPicker() {
         pickedName = info.current || "";
+        makeFindIndex();
         picking = true; query = "";
         const i = (info.pictures || []).indexOf(info.current);
         pickList.currentIndex = Math.max(0, i);
     }
     function closePicker() { picking = false; pickClosed = Date.now(); loadPreview(info.current); }
     function choose(n) {
+        const x = found(n);
+        if (x) { goTo(x); return; }
         picking = false;
         pickClosed = Date.now();
         if (n) act(["set", n]);
@@ -680,7 +771,7 @@ Window {
     }
     onMatchesChanged: if (picking) { const i = matches.indexOf(pickedName); pickList.currentIndex = i >= 0 ? i : 0; }
     onQueryChanged: pickedName = ""
-    Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex]) win.loadPreview(win.matches[pickList.currentIndex]) }
+    Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex] && !win.found(win.matches[pickList.currentIndex])) win.loadPreview(win.matches[pickList.currentIndex]) }
 
     // the top bar's snake goes round while you are in the sidebar (a braille spinner)
     readonly property string snake: "⠏⠛⠹⢸⣰⣤⣆⡇"
@@ -729,7 +820,7 @@ Window {
     // only keys that move or show: what does something is in the sections (⏎ on its line)
     readonly property var helpKeys: [
         ["j k  ↓ ↑", "move", ""], ["h l  ← →", "change the value", ""], ["⏎ space", "do it / open, close", ""],
-        ["g G", "top / bottom", ""], ["/", "pick a picture by name", "liv show NAME"],
+        ["g G", "top / bottom", ""], ["/", "find a setting, action or picture", "liv show NAME"],
         ["x", "delete a configuration (y: sure)", "liv config delete"], ["e", "the last error, whole", ""],
         ["t", "type in the terminal (esc: back)", ""], ["v V", "the terminal's look", ""],
         ["?", "this list (again: every command)", "liv help"], ["q esc", "close", "liv"]
@@ -860,7 +951,7 @@ Window {
             Line {
                 text: win.span("│ ", win.dim) + (win.info.test && win.info.test.on && !win.picking
                       ? win.span("test ", win.accent) + win.span(win.info.test.file, win.white)
-                      : win.span(win.picking ? (win.matches[pickList.currentIndex] || "") : (win.info.current || "no picture"), win.white))
+                      : win.span(win.picking && !win.found(win.matches[pickList.currentIndex] || "") ? (win.matches[pickList.currentIndex] || "") : (win.info.current || "no picture"), win.white))
             }
             Item { width: 1; height: 6 }
 
@@ -982,8 +1073,9 @@ Window {
             visible: win.picking
             anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }
             Line {
-                text: win.span("pick> ", win.accent) + win.span(win.query, win.white) + win.span("█", win.white)
-                      + win.span("   " + win.matches.length + "/" + (win.info.pictures || []).length, win.dim)
+                text: win.span("find> ", win.accent) + win.span(win.query, win.white) + win.span("█", win.white)
+                      + win.span("   " + (win.findHits.length ? win.findHits.length + " settings · " : "")
+                                 + (win.matches.length - win.findHits.length) + "/" + (win.info.pictures || []).length + " pictures", win.dim)
             }
             ListView {
                 id: pickList
@@ -1001,8 +1093,10 @@ Window {
                     Line {
                         anchors.fill: parent
                         text: (index === pickList.currentIndex ? win.span("▌ ", win.accent) : win.span("  ", win.dim))
-                              + win.span(win.matches[index] || "", index === pickList.currentIndex ? win.white : win.grey)
-                              + (win.matches[index] === win.info.current ? win.span("  (on screen)", win.dim) : "")
+                              + (win.found(win.matches[index] || "")
+                                 ? win.span(win.pad(win.found(win.matches[index]).name, Math.max(22, win.found(win.matches[index]).name.length + 2)), win.accent) + win.span(win.found(win.matches[index]).where, win.dim)
+                                 : win.span(win.matches[index] || "", index === pickList.currentIndex ? win.white : win.grey)
+                                   + (win.matches[index] === win.info.current ? win.span("  (on screen)", win.dim) : ""))
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -1025,8 +1119,8 @@ Window {
             Line {
                 visible: win.picking                         // only while picking: how to filter, how to go back
                 text: win.picking
-                    ? win.span("type", win.white) + win.span(" filter   ", win.dim) + win.span("↑↓", win.white) + win.span(" move   ", win.dim)
-                      + win.span("⏎", win.white) + win.span(" show it   ", win.dim) + win.span("esc", win.white) + win.span(" back", win.dim)
+                    ? win.span("type", win.white) + win.span(" find   ", win.dim) + win.span("↑↓", win.white) + win.span(" move   ", win.dim)
+                      + win.span("⏎", win.white) + win.span(" go   ", win.dim) + win.span("esc", win.white) + win.span(" back", win.dim)
                     : win.keyHint() + win.span("?", win.white) + win.span(" all keys", win.dim)
             }
             Item { width: 1; height: 4 }

@@ -381,6 +381,33 @@ check(all(len(t) <= 20 for *_, t in w.commands()) and all(len(c) <= 18 for _, c,
       "wall commands: every line fits the sidebar")
 check(len(set(groups)) == len([g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g]),
       "wall commands: each group in one block")
+# liv stop / liv start: a black screen and nothing running, then everything back
+calls, painted = [], []
+w.systemctl = lambda *a: (calls.append(a), type("R", (), {"stdout": "enabled\n" if a[0] == "is-enabled" else ""})())[1]
+w.EXTEND_LOCK = f"{d}/extend.lock"
+plasma_was, w.plasma = w.plasma, lambda script: painted.append(script) or ""
+run("on")
+before = w.load()["current"]
+code, out = run("stop")
+st = w.load()
+check(code == 0 and st["stopped"] and not st["on"] and any("org.kde.color" in x and "#000000" in x for x in painted),
+      "wall stop: a black screen, the slideshow off")
+check(("disable", "--now", *w.UNITS) in calls and ("stop", *w.WORKERS) in calls,
+      "wall stop: the background work stopped, and kept off after a restart")
+check(st["stopped"]["wallpaper"] == desktop["saved"] and st["stopped"]["on"], "wall stop: what was on screen is kept")
+code, out = run("next")
+check(code != 0 and "stopped" in out, "wall stop: other commands wait for liv start")
+code, out = run("stop")
+check(code != 0 and "already" in out, "wall stop: twice does nothing")
+calls.clear(); desktop.pop("restored", None)
+code, out = run("start")
+st = w.load()
+check(code == 0 and ("enable", "--now", *w.UNITS) in calls and desktop.get("restored") == desktop["saved"]
+      and st["on"] and st["stopped"] is None and st["current"] == before,
+      "wall start: everything back: the background work, the wallpaper, the slideshow on the same picture")
+code, out = run("start")
+check(code != 0 and "not stopped" in out, "wall start: when not stopped, says so")
+w.plasma = plasma_was
 run("off")
 shutil.rmtree(d)
 sys.exit(1 if fails else 0)

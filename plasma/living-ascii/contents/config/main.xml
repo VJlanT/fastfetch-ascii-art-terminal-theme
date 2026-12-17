@@ -37,6 +37,13 @@
     <entry name="Lens" type="Bool"><label>Finer characters around the mouse pointer</label><default>false</default></entry>
     <entry name="LensSize" type="Int"><label>Radius of the lens, in pixels</label><default>160</default></entry>
     <entry name="Dust" type="Bool"><label>Faint characters drifting up through the black, like dust in light</label><default>false</default></entry>
+    <entry name="DustThrough" type="String"><label>Dust through the picture: off, black (its near-black parts), dark (its dark parts too)</label><default>off</default></entry>
+    <entry name="DarkEdges" type="String"><label>Dark parts reaching the picture's border melt into the background: keep, black, dark, deep</label><default>keep</default></entry>
+    <entry name="Extend" type="Bool"><label>Narrow pictures are shown extended: their own background continued on both sides, fading into the black (made by liv extend)</label><default>false</default></entry>
+    <entry name="Fireflies" type="Bool"><label>A few points of light wander through the black and light the picture up as they pass</label><default>false</default></entry>
+    <entry name="FirefliesCount" type="Int"><label>How many fireflies</label><default>5</default></entry>
+    <entry name="Trail" type="Bool"><label>Moving the pointer leaves a trail of characters that scatter like dust</label><default>false</default></entry>
+    <entry name="TrailLength" type="Double"><label>Seconds a trail lasts</label><default>1.2</default></entry>
     <entry name="PauseCovered" type="Bool"><label>Stop moving while a maximized or fullscreen window hides the desktop</label><default>true</default></entry>
     <entry name="BatteryFps" type="Int"><label>Frames a second at most on battery (0: as on mains)</label><default>10</default></entry>
     <entry name="NightDim" type="Bool"><label>Dimmer at night</label><default>false</default></entry>

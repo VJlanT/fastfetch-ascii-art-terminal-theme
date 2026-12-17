@@ -18,7 +18,8 @@ Five shortcuts for every day: `n` `p` `r` `hw` `sw`.
 | `liv next` / `liv prev` | `n` / `p` | next / previous picture |
 | `liv mix` | `r` | a new random mix of effects now |
 | `liv mix on` / `off` | | a new mix at every picture / your own settings back |
-| `liv mix calm on` / `off` | | the mix calmer in the evening (19h) and at night (22h-7h) |
+| `liv mix mode MODE` | | auto (by the hour), vivid, balanced, focus (quiet, for working), night |
+| `liv mix bw on` / `off` | | black and white, with any mode |
 | `liv windows hide` / `show` | `hw` / `sw` | minimize every window (only the picture and the sidebar) / show them all again |
 
 ## The desktop
@@ -49,7 +50,11 @@ Five shortcuts for every day: `n` `p` `r` `hw` `sw`.
 | `liv config keep` | keep the mix on now for every picture |
 | `liv config random` | keep a saved one picked by chance (`random all`: a random mix, kept for every picture) |
 | `liv config delete NAME` | |
+| `liv stop` | a black screen and nothing running in the background (no picture changes, no conversions, nothing from the phone), kept after a restart |
+| `liv start` | everything back as it was before `liv stop`: the same picture, settings and slideshow; what came in meanwhile is done then |
 | `liv test on [FOLDER]` | test mode: the desktop shows the pictures of FOLDER; `next`, `prev`, `off` |
+| `liv extend setup` | install what extending pictures needs, once (about 600 MB) |
+| `liv extend [NAME...]` | extend the narrow pictures not done yet, or these (about 20 s each); `liv extend list`: which are done |
 
 See [the living wallpaper](living-wallpaper.md) for every setting and effect.
 

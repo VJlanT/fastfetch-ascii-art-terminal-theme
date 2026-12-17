@@ -8,8 +8,10 @@ phone, and it becomes:
 
 - **a living wallpaper**: the picture redrawn as coloured characters, live, with
   transitions and effects (breathing, drift, ripples, sunlight with the hours, dust,
-  music pulse...), a new random mix at each picture (calmer at night) or one you keep,
-  and GIFs that play as ASCII;
+  fireflies, a trail behind the pointer, music pulse...), dark frames melting into the black, a new random mix at each picture
+  (vivid, balanced, focus for working, night, or by the hour; in colour or black and
+  white) or one you keep, and GIFs that play as ASCII. Nothing pops: every change
+  eases in, checked by an automatic smoothness test;
 - **a sidebar** (`Meta+Shift+W`) to control it all with a few keys, with a real terminal
   at its bottom;
 - **`liv`**: the same from the terminal, in a letter or two;
@@ -51,11 +53,14 @@ a desktop wallpaper. Then:
 
 | | |
 |---|---|
-| `Meta+Shift+W` | open / close the sidebar: the picture, the slideshow, every effect, saved configurations, a terminal |
+| `Meta+Shift+W` | open / close the sidebar: wallpaper, appearance, effects, actions, system, help, and a terminal; `/` finds anything |
 | `Meta+Ctrl+W` | back into the open sidebar from another window |
 | `liv n` / `liv p` | next / previous wallpaper |
 | `liv r` | a new random mix of effects, faded in (one at each picture while `liv mix on`) |
 | `liv config keep` | keep the mix on now for every picture (`liv config off`: a new one each time again) |
+| `liv set fireflies on` | any effect on or off (`trail`, `dust`, `dark-edges dark`...; `liv set` lists them) |
+| `liv set extend on` | narrow pictures shown extended: their background continued, fading into the black (`liv extend setup` first) |
+| `liv stop` / `liv start` | a black screen with nothing running / everything back as it was |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
 | `liv inbox` | name the pictures sent from your phone |
 | `liv browse` | look through the wallpapers (`--logos`: the terminal logos) |
@@ -66,7 +71,7 @@ In the sidebar, `?` lists its keys; its last section, *help*, lists every comman
 ## Documentation
 
 - [The sidebar](docs/sidebar.md): its sections and keys, the terminal and its looks, errors, performance
-- [The living wallpaper](docs/living-wallpaper.md): effects, the random mix and its calm hours, saved configurations, test mode, GIFs
+- [The living wallpaper](docs/living-wallpaper.md): effects, dark edges, extended pictures, the random mix and its modes, how it stays smooth, saved configurations, test mode, GIFs
 - [Photos, logos and wallpapers](docs/terminal-logos.md): adding photos, browsing, removing, settings, wallpaper formats
 - [From your phone](docs/phone-inbox.md): sending pictures through Google Drive, naming them
 - [Commands](docs/commands.md): every `liv` command, in full

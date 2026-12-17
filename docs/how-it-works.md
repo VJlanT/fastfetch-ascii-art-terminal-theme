@@ -73,7 +73,8 @@
 | Logos | `~/.config/fastfetch/logos/*.txt` |
 | Photos | `~/Pictures/logos-in/done/` |
 | Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
-| Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` |
+| Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` (with the extended pictures, `NAME.ext.*`) |
+| Extending pictures: environment and models | `~/.local/share/living-ascii/` (`liv extend setup`) |
 | Living wallpaper settings | Plasma's (`liv set`, the sidebar, or the desktop's wallpaper settings) |
 | Saved configurations | `~/.config/logo-wall-presets.json` |
 | The sidebar's open section | `~/.config/wall-panel.conf` |
@@ -89,4 +90,6 @@
 
 They use generated test images and only `zz-t-*` file names, and clean up after
 themselves. The `wall` tests never touch your desktop; the sidebar test opens the
-sidebar for a few seconds without taking the keyboard, against a stand-in `wall`.
+sidebar for a few seconds without taking the keyboard, against a stand-in `wall`. The
+last part, the smoothness of the living wallpaper (`tests/smooth.py`, a few minutes),
+plays it on an invisible screen: see [Smooth, always](living-wallpaper.md#smooth-always).

@@ -25,11 +25,20 @@ COMMANDS = [
     ("daily", "liv mix", "r", "a new mix of effects",
      "liv mix              a new random mix of effects now\n"
      "liv mix on | off     a new mix at every picture / your own settings back\n"
-     "liv mix calm on|off  the mix calmer in the evening (19h) and at night (22h-7h)"),
+     "liv mix mode MODE    auto (by the hour: balanced, evening 19h, night 22h-7h),\n"
+     "                     vivid (many effects), balanced, focus (quiet, for working), night\n"
+     "liv mix bw on|off    black and white, with any mode"),
     ("daily", "liv windows hide", "hw", "hide every window",
      "Minimize every window (not closed): only the picture and the sidebar."),
     ("daily", "liv windows show", "sw", "show them all again",
      "Bring back every minimized window."),
+    ("desktop", "liv stop", "", "black, all stopped",
+     "A black screen, and nothing running in the background: no picture changes, no new\n"
+     "photos converted, no wallpapers drawn, nothing fetched from the phone. It stays so\n"
+     "after a restart, until liv start."),
+    ("desktop", "liv start", "", "everything back",
+     "Everything back as it was before liv stop: the same picture and settings, the\n"
+     "slideshow, and the background work (what came in meanwhile is done then)."),
     ("desktop", "liv status", "", "what is on screen",
      "What is on the desktop, how it is drawn, and when it changes."),
     ("desktop", "liv show [NAME]", "", "show a picture",
@@ -53,6 +62,12 @@ COMMANDS = [
      "liv set               every setting of the living wallpaper\n"
      "liv set NAME          one of them\n"
      "liv set NAME VALUE    change it, e.g. liv set transition focus, liv set shimmer on"),
+    ("effects", "liv extend", "", "widen narrow ones",
+     "liv extend setup     install what it needs, once (about 600 MB)\n"
+     "liv extend           extend every narrow picture not done yet (~30 s each)\n"
+     "liv extend NAME      this picture (again)\n"
+     "liv extend list      the narrow pictures, and which are done\n"
+     "liv set extend on    show them extended (new pictures get done in the background)"),
     ("effects", "liv config", "", "saved configurations",
      "liv config                 the saved ones ([x]: on now)\n"
      "liv config save NAME       the settings as they are now\n"
@@ -161,7 +176,7 @@ def main():
         else:
             print(overview())
         return 0
-    if cmd in ("next", "prev", "status", "list"):
+    if cmd in ("next", "prev", "status", "list", "stop", "start"):
         return wall(cmd)
     if cmd == "show":
         return wall("set", *rest) if rest else wall("shell")
@@ -186,6 +201,8 @@ def main():
         return wall("preset", sub, *rest[1:])
     if cmd == "test":
         return wall("test", *rest)
+    if cmd == "extend":
+        return run(lib("extend-pictures"), *(["--list"] if rest[:1] == ["list"] else rest))
     if cmd == "windows":
         return wall("windows", *rest)
     if cmd == "remove":

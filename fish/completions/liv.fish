@@ -1,10 +1,10 @@
 # Tab completion for liv (living-ascii in one command)
 complete -c liv -f
-set -l top next prev mix status show list browse slideshow live set config test remove undo restore logo inbox windows sidebar help n p r hw sw
+set -l top next prev mix stop start status show list browse slideshow live set config test extend remove undo restore logo inbox windows sidebar help n p r hw sw
 set -l first "not __fish_seen_subcommand_from $top"
 complete -c liv -n $first -a next -d 'next picture (n)'
 complete -c liv -n $first -a prev -d 'previous picture (p)'
-complete -c liv -n $first -a mix -d 'a new mix of effects (r); on / off / calm'
+complete -c liv -n $first -a mix -d 'a new mix of effects (r); on / off / mode / bw'
 complete -c liv -n $first -a windows -d 'hide every window (hw) / show them all (sw)'
 complete -c liv -n $first -a status -d 'what is on screen'
 complete -c liv -n $first -a show -d 'show a picture (none: the logo of this terminal)'
@@ -15,6 +15,9 @@ complete -c liv -n $first -a live -d 'drawn live as ASCII / still pictures'
 complete -c liv -n $first -a set -d 'the living wallpaper settings'
 complete -c liv -n $first -a config -d 'saved configurations'
 complete -c liv -n $first -a test -d 'test mode: try pictures, then back'
+complete -c liv -n $first -a stop -d 'black screen, everything stopped'
+complete -c liv -n $first -a start -d 'everything back after liv stop'
+complete -c liv -n $first -a extend -d 'widen narrow pictures'
 complete -c liv -n $first -a remove -d 'remove a picture (--desktop, --terminal)'
 complete -c liv -n $first -a undo -d 'undo the last removal'
 complete -c liv -n $first -a restore -d 'bring one back from the Trash'
@@ -32,8 +35,9 @@ complete -c liv -n '__fish_seen_subcommand_from restore' -a "(~/.local/lib/livin
 complete -c liv -n '__fish_seen_subcommand_from browse' -l logos -d 'the terminal logos'
 complete -c liv -n '__fish_seen_subcommand_from browse' -l since -x -a '30m 2h 1d yesterday' -d 'added since'
 complete -c liv -n '__fish_seen_subcommand_from browse' -l last -x -d 'the N newest'
-complete -c liv -n '__fish_seen_subcommand_from mix; and not __fish_seen_subcommand_from on off calm' -a 'on off calm'
-complete -c liv -n '__fish_seen_subcommand_from calm' -a 'on off'
+complete -c liv -n '__fish_seen_subcommand_from mix; and not __fish_seen_subcommand_from on off mode bw' -a 'on off mode bw'
+complete -c liv -n '__fish_seen_subcommand_from mix; and __fish_seen_subcommand_from mode' -a 'auto vivid balanced focus night'
+complete -c liv -n '__fish_seen_subcommand_from mix; and __fish_seen_subcommand_from bw' -a 'on off'
 complete -c liv -n '__fish_seen_subcommand_from live' -a 'on off'
 complete -c liv -n '__fish_seen_subcommand_from windows; and not __fish_seen_subcommand_from hide show' -a 'hide show'
 complete -c liv -n '__fish_seen_subcommand_from slideshow; and not __fish_seen_subcommand_from on off pause resume every order' -a 'on off pause resume every order'
@@ -43,10 +47,11 @@ complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subc
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from on delete use' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from random' -a all -d 'a random mix, kept for every picture'
 complete -c liv -n '__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set folder' -a 'on off next prev'
+complete -c liv -n '__fish_seen_subcommand_from extend; and test (count (commandline -opc)) -eq 2' -a 'setup list'
 complete -c liv -n '__fish_seen_subcommand_from logo; and not __fish_seen_subcommand_from next prev name compare palette' -a 'next prev name compare palette'
 complete -c liv -n '__fish_seen_subcommand_from compare palette' -a "$logos"
 complete -c liv -n '__fish_seen_subcommand_from inbox; and not __fish_seen_subcommand_from status' -a status -d 'what waits in Drive'
 complete -c liv -n '__fish_seen_subcommand_from inbox' -l yes -d 'no questions'
 complete -c liv -n '__fish_seen_subcommand_from sidebar; and not __fish_seen_subcommand_from go key go-key shell' -a 'go key go-key shell'
-complete -c liv -n '__fish_seen_subcommand_from set; and test (count (commandline -opc)) -eq 2' -a 'transition transition-colour speed columns breathe shimmer sweep night-dim colour-mode colour-by-hour cycle cycle-source cycle-period colour-sweep fps'
-complete -c liv -n '__fish_seen_subcommand_from help' -a 'next prev mix windows status show list browse slideshow live set config test remove undo restore logo inbox sidebar'
+complete -c liv -n '__fish_seen_subcommand_from set; and test (count (commandline -opc)) -eq 2' -a 'transition transition-colour speed columns breathe shimmer sweep night-dim colour-mode colour-by-hour cycle cycle-source cycle-period colour-sweep extend fps'
+complete -c liv -n '__fish_seen_subcommand_from help' -a 'next prev mix windows stop start status show list browse slideshow live set config test extend remove undo restore logo inbox sidebar'

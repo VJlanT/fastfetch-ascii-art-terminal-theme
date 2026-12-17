@@ -25,15 +25,27 @@ The shortcut is a normal KDE one: it is listed as **Living ASCII sidebar** (and 
 **Shortcuts**, where it can be changed too. `liv sidebar key` refuses a combination
 another shortcut already uses.
 
-It shows the picture on screen, small and in its colours, with its 3 colours, then the
-settings in sections: picture, actions, configurations, transitions, then the effects by
-family (motion, characters, light, extras), colours, performance, tests and help. One section
-is open at a time; the others fold into one line that says what is on in them
-(`▸ light   sunlight · old screen`), and the sidebar remembers which one was open. An open section is framed in the
+It shows the picture on screen, small and in its colours, with its 3 colours, then six
+sections, by what you are looking for:
+
+| Section | What is in it |
+|---|---|
+| **wallpaper** | the picture, the slideshow (changing, every, order, live or still), the terminal's logo on the desktop |
+| **appearance** | how it looks overall, by itself: *mix each picture* with *another mix*, its *mode* and *black & white*; the *configurations* that keep a look |
+| **effects** | every setting by hand, by family: transitions, motion, characters, light, extras, colours (one family open at a time) |
+| **actions** | windows, phone inbox, compare, browse, remove, undo |
+| **system** | performance (the wallpaper's frames per second, the sidebar in background) and the test mode |
+| **help** | every command, to copy |
+
+One section is open at a time; the others fold into one line that says what is on in them
+(`▸ effects   typein · shimmer · sunlight`), and the sidebar remembers which one was open.
+Inside *effects*, the families fold the same way. When something is hard to find,
+`/` finds it: type part of a name (`shim`, `night`, `typein`, `inbox`, or a picture's
+name), and `Enter` goes to it, its section and family opened, the cursor on it. An open section is framed in the
 picture's colour (a line down its side, a closing line under it); the settings of a
 setting (the amount of shimmer...) hang from it with `├` `└`, and the lines that do
 something start with `›`. The
-picture section counts down to the next picture (*next in*, `Enter` on it: the next
+wallpaper section counts down to the next picture (*next in*, `Enter` on it: the next
 one now). The
 fine settings of an effect (amount, period...) show only while it is on, your own
 colours only when cycling through them. The bottom line shows the `liv` command that
@@ -54,7 +66,7 @@ launches nothing.
 | `j` `k` (or ↓ ↑) | move |
 | `h` `l` (or ← →) | change the value; on *picture*: previous / next; on a section: close / open |
 | `Enter` / `Space` | toggle, open or close a section, or type a colour on *my colour 1-3* |
-| `/` | choose a picture by name: type to filter, ↑ ↓, `Enter` |
+| `/` | find a setting, an action, a value or a picture by name: type to filter, ↑ ↓, `Enter` goes to it |
 | `x` | on a configuration: delete it (`Enter` or `y` to confirm) |
 | `e` | the last error, whole (over the terminal) |
 | `g` `G` | top / bottom |
@@ -65,7 +77,7 @@ launches nothing.
 
 The mouse works too: click a section to open it, a line to select it, click again to
 change it. The sidebar slides in once it is drawn (nothing moves after it appears), and
-slides back out when closed, by a key or by its shortcut. In *performance*, under *wallpaper*:
+slides back out when closed, by a key or by its shortcut. In *system*, under *wallpaper*:
 frames per second, *pause if covered* and *fps on battery*; under *sidebar*, *run in
 background* keeps the sidebar running hidden when closed: the next opening is then immediate (no start, the terminal's shell still
 there); unchecked, it quits each time.

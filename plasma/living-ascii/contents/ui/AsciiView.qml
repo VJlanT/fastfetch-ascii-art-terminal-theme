@@ -51,6 +51,136 @@ Item {
     readonly property bool lens: c("Lens", false)
     readonly property real lensSize: Number(c("LensSize", 160))
     readonly property bool dust: c("Dust", false)
+    readonly property real fireflies: c("Fireflies", false) ? Math.max(1, Math.min(12, Number(c("FirefliesCount", 5)))) : 0
+    readonly property bool extend: c("Extend", false)
+    readonly property real edgeLevel: ({black: 14, dark: 34, deep: 60})[c("DarkEdges", "keep")] || 0
+    readonly property real dustThrough: ({black: 12, dark: 30})[c("DustThrough", "off")] || 0
+    // dust through the picture: off, its black parts (luma under 12), or its dark ones (under 30)
+    // dark edges: what is dark and reaches the picture's border melts into the background
+
+    // --- smoothness: the rules every change follows -------------------------------------
+    // 1. nothing pops: every effect has a level (0-1) that eases in and out
+    // 2. the leaving picture leaves as it was: what shapes a picture (dark edges, dust
+    //    through it, colours, columns) is its own "look", taken when it arrives
+    // 3. what comes with a picture starts once it is on screen; what goes fades with the
+    //    leaving picture, over what is left of its transition
+    // 4. what goes on across pictures goes on (own grid, colours blending)
+    // 5. rhythms are phases that run on, so changing a period never jumps
+    // (bin/wall writes a picture's settings just before the picture, in one go)
+    component Level: Item {
+        visible: false
+        property real want: 0                     // the setting: 0 off, else its strength
+        property real amt: 0                      // the strength shown (kept while fading out)
+        property real level: 0                    // 0-1, eased
+        property real target: 0
+        property int fade: 3000                   // how long it takes to come or go
+        property int ms: fade
+        readonly property real value: amt * level
+        Behavior on level { NumberAnimation { duration: ms; easing.type: Easing.InOutSine } }
+        Behavior on amt { enabled: level > 0; NumberAnimation { duration: fade; easing.type: Easing.InOutSine } }
+        onWantChanged: settle.restart()
+        function go(t, quick) { ms = quick || fade; if (t > 0) amt = want; if (target !== t) { target = t; level = t; } }
+    }
+    Level { id: shimmerL; want: view.shimmer }
+    Level { id: sweepL; want: view.sweep ? 1 : 0 }
+    Level { id: csweepL; want: view.colourSweep ? 1 : 0 }
+    Level { id: rippleL; want: view.ripple ? 1 : 0 }
+    Level { id: decayL; want: view.decay ? 1 : 0 }
+    Level { id: crtL; want: view.crt }
+    Level { id: lightL; want: view.light }
+    Level { id: pulseL; want: view.pulseAmount }
+    Level { id: lensL; want: view.lens ? 1 : 0; fade: 1200 }
+    Level { id: dustL; want: view.dust ? 1 : 0 }
+    Level { id: fliesL; want: view.fireflies }
+    Level { id: trailL; want: view.trail ? 1 : 0; fade: 1200 }
+    Level { id: driftL; want: view.drift; fade: 4000 }
+    Level { id: breatheL; want: view.breathe ? 1 : 0; fade: 4000 }
+    Level { id: dimL; want: 1 - view.dim }                     // how much darker (night dim)
+    Level { id: cursorL; want: view.cursorOn ? 1 : 0; fade: 1200 }
+    readonly property var levels: [shimmerL, sweepL, csweepL, rippleL, decayL, crtL, lightL, pulseL, lensL,
+                                   dustL, fliesL, trailL, driftL, breatheL, dimL, cursorL]
+    readonly property bool anyLevel: levels.some(l => l.level > 0)
+    Timer {
+        id: settle; interval: 400; running: true          // (and once at the start)
+        onTriggered: {
+            if (view.waiting) { interval = 50; restart(); return; }       // a picture is loading
+            interval = 400;
+            if (view.trans) {                     // going: with the leaving picture; coming: after
+                const left = Math.max(300, transAnim.duration * (1 - view.prog));
+                for (const l of view.levels) if (l.want <= 0 && l.target > 0) l.go(0, left);
+                restart();
+                return;
+            }
+            for (const l of view.levels) l.go(l.want > 0 ? 1 : 0);
+        }
+    }
+
+    // what shapes a picture: each keeps the look it came with. A change alone (from the
+    // settings) reaches the one on screen a moment later, its colours and columns gliding
+    function looks() {
+        return {edge: edgeLevel, through: dust ? dustThrough : 0, cols: columns,
+                colours: JSON.parse(JSON.stringify(colourSettings))};
+    }
+    onEdgeLevelChanged: lookApply.restart()
+    onDustThroughChanged: lookApply.restart()
+    onDustChanged: lookApply.restart()
+    onColumnsChanged: lookApply.restart()
+    onColourSettingsChanged: lookApply.restart()
+    Timer {
+        id: lookApply; interval: 400
+        onTriggered: {                     // to the newest picture: loading, coming, or on screen
+            if (view.waiting) { view.waiting.pic.look = view.looks(); return; }
+            const i = view.trans ? 1 - view.front : view.front, p = view.pics[i];
+            if (!p) return;
+            const look = view.looks(), before = p.look || look;
+            if (i === view.front) {
+                if (JSON.stringify(before.colours) !== JSON.stringify(look.colours)) {
+                    view.oldSettings = view.glide < 1 ? view.oldSettings : before.colours;
+                    glideAnim.restart();
+                }
+                if (before.edge !== look.edge || before.through !== look.through) {
+                    view.lookFromEdge = before.edge; view.lookFromThrough = before.through; lookAnim.restart();
+                }
+                if (before.cols !== look.cols) {
+                    view.colsFrom = view.restingCols(p); colsAnim.restart();
+                }
+            }
+            const q = Object.assign({}, p, {look: look});
+            view.pics = i === 0 ? [q, view.pics[1]] : [view.pics[0], q];
+        }
+    }
+    function lookOf(p, k) { return p && p.look ? p.look[k] : 0; }
+    function coloursOf(p) { return p && p.look && p.look.colours ? p.look.colours : colourSettings; }
+    // the mouse lens steps aside while pictures change, gently
+    property real lensCalm: trans > 0 ? 0 : 1
+    Behavior on lensCalm { NumberAnimation { duration: 500; easing.type: Easing.InOutSine } }
+    property real lookFromEdge: 0                // the dark edges / dust through it had
+    property real lookFromThrough: 0
+    property real lookK: 1
+    NumberAnimation { id: lookAnim; target: view; property: "lookK"; from: 0; to: 1; duration: 2000; easing.type: Easing.InOutSine }
+    property real colsFrom: 0
+    property real colsK: 1
+    NumberAnimation { id: colsAnim; target: view; property: "colsK"; from: 0; to: 1; duration: 1500; easing.type: Easing.InOutSine }
+
+    // rhythms: phases (turns) that run on with the clock, at the speed each period sets
+    property real phSweep: 0
+    property real phDrift: 0
+    property real nRipple: 0                     // ripple, decay: which event, how old (s)
+    property real ageRipple: 0
+    property real nDecay: 0
+    property real ageDecay: 0
+    property real phCycle: 0
+    property real phBreathe: 0
+    function advance(now) {
+        let dt = now - t;
+        if (dt < 0) dt = 0;                            // the clock wrapping
+        dt = Math.min(dt, 0.25);                       // after a pause: no jump in the rhythms
+        t = now;
+        phSweep += dt / sweepPeriod; phDrift += dt / driftPeriod;
+        phCycle += dt / cyclePeriod; phBreathe += dt / breathePeriod;
+        ageRipple += dt; if (ageRipple >= rippleEvery) { ageRipple = 0; nRipple++; }
+        ageDecay += dt; if (ageDecay >= decayEvery) { ageDecay = 0; nDecay++; }
+    }
 
     // --- music pulse: the level of the sound, from `wall audio` (127.0.0.1 only) -------
     // When it does not answer, needAudio() asks the Plasma side to start it.
@@ -85,9 +215,29 @@ Item {
     property var hover: null
     readonly property Item hoverRoot: Window.window ? Window.window.contentItem : null
     onHoverRootChanged: if (hoverRoot && !hover) hover = hoverMaker.createObject(hoverRoot)
-    readonly property bool hovering: lens && hover !== null && hover.hovered
+    readonly property bool hovering: (lens || trail) && hover !== null && hover.hovered
     readonly property point lensPoint: hovering ? mapFromItem(null, hover.point.scenePosition.x, hover.point.scenePosition.y) : Qt.point(-1, -1)
-    onLensPointChanged: { lensX = hovering ? lensPoint.x : -1; lensY = hovering ? lensPoint.y : -1; }
+    onLensPointChanged: {
+        lensX = hovering ? lensPoint.x : -1; lensY = hovering ? lensPoint.y : -1;
+        if (trail && hovering) trailPush(lensPoint.x, lensPoint.y);
+    }
+
+    // --- pointer trail: its last 16 places, each scattering into a few characters -----
+    readonly property bool trail: c("Trail", false)
+    readonly property real trailLife: Math.max(0.4, Number(c("TrailLength", 1.2)))
+    property var trailPts: []
+    property bool trailAlive: false
+    function trailPush(x, y) {
+        const last = trailPts[trailPts.length - 1];
+        if (last && Math.hypot(x - last.x, y - last.y) < 14) return;     // every 14 px moved
+        const now = ((Date.now() - t0) / 1000) % 3600;
+        trailPts = trailPts.concat([{x: x, y: y, t: now}]).slice(-16);
+        advance(now); trailAlive = true; trailEnd.restart();
+    }
+    Timer { id: trailEnd; interval: view.trailLife * 1000 + 200; onTriggered: { view.trailAlive = false; view.trailPts = []; } }
+    function tpt(i) { return trailPts[i] || {x: -9999, y: -9999, t: -1000}; }
+    function trailXY(j) { const a = tpt(2 * j), b = tpt(2 * j + 1); return Qt.vector4d(a.x, a.y, b.x, b.y); }
+    function trailT(j) { return Qt.vector4d(tpt(4 * j).t, tpt(4 * j + 1).t, tpt(4 * j + 2).t, tpt(4 * j + 3).t); }
     onHoveringChanged: if (!hovering) { lensX = -1; lensY = -1; }
     // the ramp's places of the dust characters
     readonly property var dustIdx: [Math.max(1, ramp.indexOf(".")), Math.max(1, ramp.indexOf("'")), Math.max(1, ramp.indexOf("*"))]
@@ -103,6 +253,13 @@ Item {
     readonly property real lightUp: dayFrac <= 0 || dayFrac >= 1 ? 0 : Math.sqrt(Math.sin(Math.PI * dayFrac))
     readonly property real lightX: -0.3 + 1.6 * dayFrac
     readonly property real lightY: 0.65 - 0.75 * lightUp
+    // (eased: a change of its hours moves the sun, it does not jump)
+    property real sunX: lightX
+    property real sunY: lightY
+    property real sunUp: lightUp
+    Behavior on sunX { NumberAnimation { duration: 3000; easing.type: Easing.InOutSine } }
+    Behavior on sunY { NumberAnimation { duration: 3000; easing.type: Easing.InOutSine } }
+    Behavior on sunUp { NumberAnimation { duration: 3000; easing.type: Easing.InOutSine } }
     readonly property string colourMode: c("ColourByHour", false) ? hourMode : c("ColourMode", "original")
     readonly property bool cycle: c("Cycle", true)
     readonly property string cycleSource: c("CycleSource", "picture")
@@ -152,12 +309,12 @@ Item {
         return Qt.vector4d(f.grid[0], f.grid[1], lo % f.grid[0], Math.floor(lo / f.grid[0]));
     }
     readonly property bool animated: !!(picA && picA.frames) || (trans > 0 && !!picB && !!picB.frames)
-    readonly property bool moving: animated || cycle || shimmer > 0 || sweep || colourSweep || breathe || drift > 0 || ripple || decay || crt > 0 || pulseAmount > 0 || dust || (lens && lensX >= 0)
-                                   || transAnim.running || glideAnim.running || (cycleSource === "tour" && cycle)
+    readonly property bool moving: animated || coloursOf(picA).cycle || (trans > 0 && coloursOf(picB).cycle) || anyLevel || trailAlive || (lens && lensX >= 0)
+                                   || transAnim.running || glideAnim.running || colsAnim.running || lookAnim.running || (coloursOf(picA).source === "tour" && coloursOf(picA).cycle)
     Timer {
         interval: 1000 / view.frameRate; repeat: true
         running: view.moving && view.visible && !view.paused
-        onTriggered: view.t = ((Date.now() - view.t0) / 1000) % 3600
+        onTriggered: view.advance(((Date.now() - view.t0) / 1000) % 3600)
     }
     Timer {
         interval: 60000; repeat: true; running: true
@@ -185,14 +342,27 @@ Item {
 
     Image { id: img0; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
     Image { id: img1; visible: false; asynchronous: true; cache: false; smooth: false; onStatusChanged: view.loaded() }
+    // their edge maps (dark edges), loaded with them, kept with them when they swap roles
+    Image { id: edge0; visible: false; smooth: true; asynchronous: true; onStatusChanged: view.loaded() }
+    Image { id: edge1; visible: false; smooth: true; asynchronous: true; onStatusChanged: view.loaded() }
+    function edgeOf(i) { return i === 0 ? edge0 : edge1; }
+    function edgeReady(i) { const p = pics[i], e = edgeOf(i); return p && p.edge && e.status === Image.Ready ? 1 : 0; }
 
     onPictureJsonChanged: receive()
-    Component.onCompleted: { shownSettings = JSON.stringify(colourSettings); receive(); Qt.callLater(() => view.veilReady = true); }
+    Component.onCompleted: { receive(); Qt.callLater(() => view.veilReady = true); }
 
     function receive() {
         let p;
         try { p = JSON.parse(pictureJson); } catch (e) { return; }
         if (!p || !p.name) return;
+        // extended (extend-pictures): the wider photo instead, its own size and area; it comes
+        // with the picture, so switching the setting shows from the next picture (nothing jumps)
+        if (extend && p.ext) {
+            for (const k in p.ext) p[k] = p.ext[k];
+            delete p.edge;                                   // the edge map is the narrow photo's
+        }
+        p.look = looks();                                    // the levels it comes with
+        lookApply.stop();
         if (transAnim.running) { transAnim.stop(); finish(); }
         if (picA && picA.name === p.name) {                // same picture, redrawn
             pics = front === 0 ? [p, pics[1]] : [pics[0], p];
@@ -201,6 +371,7 @@ Item {
         const slot = picA ? 1 - front : front;
         waiting = {slot: slot, pic: p};
         const img = imageOf(slot), url = p.photo || "";
+        edgeOf(slot).source = p.edge || "";                  // the edge map comes with it
         if (img.source.toString() === url && (img.status === Image.Ready || url === "")) loaded();
         else img.source = url;
         if (url === "") loaded();
@@ -210,6 +381,8 @@ Item {
         if (!waiting) return;
         const img = imageOf(waiting.slot);
         if (waiting.pic.photo && img.status !== Image.Ready && img.status !== Image.Error) return;
+        const e = edgeOf(waiting.slot);                      // and its edge map: no flash without it
+        if (waiting.pic.edge && e.status !== Image.Ready && e.status !== Image.Error) return;
         const w = waiting; waiting = null;
         const p = w.pic;
         if (p.photo && img.status === Image.Error) p.photo = "";   // show the PNG instead
@@ -232,7 +405,10 @@ Item {
         transAnim.duration = base / speed;
         transAnim.restart();
     }
-    function finish() { front = 1 - front; trans = 0; prog = 0; }
+    function finish() {
+        front = 1 - front; trans = 0; prog = 0;
+    }
+
     NumberAnimation { id: transAnim; target: view; property: "prog"; from: 0; to: 1; onFinished: view.finish() }
 
     // --- where the pictures go, and with how many columns ------------------------------
@@ -251,7 +427,8 @@ Item {
     function dimsOf(p, cols) {
         if (!p || !p.photo) return Qt.vector4d(1, 1, 1, 1);
         const n = Math.max(1, Math.round(cols));
-        const rows = n === p.cols ? p.rows : Math.max(1, Math.round(n * p.ratio / 2));
+        // rows in step with the art's own (one formula: no jump when n reaches its columns)
+        const rows = p.cols && p.rows ? Math.max(1, Math.round(n * p.rows / p.cols)) : Math.max(1, Math.round(n * p.ratio / 2));
         return Qt.vector4d(p.bw, p.bh, n, rows);
     }
     function mixArea(a, b, k) { return Qt.vector4d(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, a.w + (b.w - a.w) * k); }
@@ -260,9 +437,15 @@ Item {
     // columns of the picture on screen when no transition changes them
     function restingCols(p) {
         if (!p) return 150;
-        if (breathe) return breatheMin + (breatheMax - breatheMin) * (0.5 - 0.5 * Math.cos(2 * Math.PI * t / breathePeriod));
-        const base = columns > 0 ? columns : p.cols;
-        return pulseAmount > 0 ? base * (1 - 0.05 * pulseAmount * bass) : base;   // breathes with the bass
+        const own = lookOf(p, "cols");
+        // an extended picture (wider than its photo): the same character size as the photo alone
+        let base = own > 0 ? own * (p.grow || 1) : p.cols;
+        if (p === picA && colsK < 1) base = colsFrom + (base - colsFrom) * ease(colsK);   // columns changed: glide
+        if (breatheL.level > 0) {
+            const b = breatheMin + (breatheMax - breatheMin) * (0.5 - 0.5 * Math.cos(2 * Math.PI * phBreathe));
+            base = base + (b - base) * breatheL.level;
+        }
+        return pulseL.value > 0 ? base * (1 - 0.05 * pulseL.value * bass) : base;   // breathes with the bass
     }
     readonly property real focusCols: prog < 0.5 ? restingCols(picA) + (7 - restingCols(picA)) * ease(prog * 2)
                                                  : 7 + (restingCols(picB) - 7) * ease(prog * 2 - 1)
@@ -274,14 +457,14 @@ Item {
     function mixColour(a, b, f) { return Qt.rgba(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1); }
     // the picture's 3 colours: its main ones, or the 3 farthest apart (Palette: spread)
     function picPal(p, kind) { return p ? (kind === "spread" && p.far && p.far.length === 3 ? p.far : p.pal) : null; }
-    function palOf(p, i, kind) { const q = picPal(p, kind === undefined ? colourSettings.palette : kind); return q ? col(q[i]) : Qt.color("white"); }
+    function palOf(p, i, kind) { const q = picPal(p, kind === undefined ? coloursOf(p).palette : kind); return q ? col(q[i]) : Qt.color("white"); }
     // the 3 colours a picture cycles through: its own, or the same chosen ones for all
     function cyclePalFor(p, s) {
         if (s.source === "custom") return s.custom.map(x => Qt.color(x));
         if (s.source === "tour") {
             // each palette holds, then its colours glide into the next palette's over the
             // last 30 % of its turn (no jump from one palette to the next)
-            const keys = Object.keys(presets), pos = t / (cyclePeriod * 3), i = Math.floor(pos);
+            const keys = Object.keys(presets), pos = phCycle / 3, i = Math.floor(pos);
             const f = ease(Math.max(0, (pos - i - 0.7) / 0.3));
             const a = presets[keys[i % keys.length]], b = presets[keys[(i + 1) % keys.length]];
             return a.map((x, j) => mixColour(col(x), col(b[j]), f));
@@ -295,24 +478,16 @@ Item {
         palette: String(c("Palette", "main")),
         custom: [String(c("Custom1", "#ff2bd6")), String(c("Custom2", "#22d3ee")), String(c("Custom3", "#ffd166"))]
     })
-    readonly property var cycA: cyclePalFor(picA, colourSettings)
-    readonly property var cycB: cyclePalFor(picB, colourSettings)
+    readonly property var cycA: cyclePalFor(picA, coloursOf(picA))
+    readonly property var cycB: cyclePalFor(picB, coloursOf(picB))
 
-    // a change of colours (mode, cycling, palette) glides from the old ones to the new
-    property var shownSettings: null
+    // a change of colours (mode, cycling, palette) alone glides the picture on screen
+    // from its old ones to the new (see lookApply)
     property var oldSettings: colourSettings
     property real glide: 1
-    onColourSettingsChanged: {
-        const now = JSON.stringify(colourSettings);
-        if (shownSettings !== null && shownSettings !== now) {
-            oldSettings = glide < 1 ? oldSettings : JSON.parse(shownSettings);
-            glideAnim.restart();
-        }
-        shownSettings = now;
-    }
-    NumberAnimation { id: glideAnim; target: view; property: "glide"; from: 0; to: 1; duration: 700; easing.type: Easing.InOutQuad }
+    NumberAnimation { id: glideAnim; target: view; property: "glide"; from: 0; to: 1; duration: 1500; easing.type: Easing.InOutSine }
     readonly property var oldA: cyclePalFor(picA, oldSettings)
-    readonly property var oldB: cyclePalFor(picB, oldSettings)
+    readonly property var oldB: cycB
 
     // --- the glyph atlas: every character of the ramp, in the wallpaper's font --------
     Item {
@@ -369,10 +544,12 @@ Item {
         property real trans: view.trans
         property real prog: view.prog
         property real colourVer: view.colourVersion ? 1 : 0
-        property real mode: view.colourSettings.mode
+        property real modeA: view.coloursOf(view.picA).mode
+        property real modeB: view.coloursOf(view.picB).mode
         property real forcePal: view.trans === 3 && view.colourVersion && view.focusCols < 45 ? 1 : 0
-        property real cycleOn: view.cycle ? 1 : 0
-        property real cyclePeriod: view.cyclePeriod
+        property real cycleOnA: view.coloursOf(view.picA).cycle ? 1 : 0
+        property real cycleOnB: view.coloursOf(view.picB).cycle ? 1 : 0
+        property real phCycle: view.phCycle
         property color cycA0: view.cycA[0]
         property color cycA1: view.cycA[1]
         property color cycA2: view.cycA[2]
@@ -394,27 +571,57 @@ Item {
         property color oldPalB0: view.palOf(view.picB, 0, view.oldSettings.palette)
         property color oldPalB1: view.palOf(view.picB, 1, view.oldSettings.palette)
         property color oldPalB2: view.palOf(view.picB, 2, view.oldSettings.palette)
-        property real csweep: view.colourSweep ? 1 : 0
-        property real shimmer: view.shimmer
-        property real sweep: view.sweep ? 1 : 0
-        property real sweepPeriod: view.sweepPeriod
-        property real dim: view.dim
-        property real drift: view.drift
-        property real driftPeriod: view.driftPeriod
-        property real ripple: view.ripple ? 1 : 0
-        property real rippleEvery: view.rippleEvery
-        property real decay: view.decay ? 1 : 0
-        property real decayEvery: view.decayEvery
-        property real crt: view.crt
-        property real light: view.light
-        property real lightX: view.lightX
-        property real lightY: view.lightY
-        property real lightUp: view.lightUp
-        property real pulse: view.pulseAmount * Math.max(view.level, view.bass)
-        property real lens: view.lens && view.lensX >= 0 ? 1 : 0
+        property real csweep: csweepL.value
+        property real shimmer: shimmerL.value
+        property real sweep: sweepL.value
+        property real phSweep: view.phSweep
+        property real dim: 1 - dimL.value
+        property real drift: driftL.value
+        property real phDrift: view.phDrift
+        property real ripple: rippleL.value
+        property real nRipple: view.nRipple
+        property real ageRipple: view.ageRipple
+        property real decay: decayL.value
+        property real nDecay: view.nDecay
+        property real ageDecay: view.ageDecay
+        property real decayLife: Math.min(10, view.decayEvery * 0.9)
+        property real crt: crtL.value
+        property real light: lightL.value
+        property real lightX: view.sunX
+        property real lightY: view.sunY
+        property real lightUp: view.sunUp
+        property real pulse: pulseL.value * Math.max(view.level, view.bass)
+        property real lens: view.lensX >= 0 ? lensL.value * view.lensCalm : 0
         property vector2d lensAt: Qt.vector2d(view.lensX, view.lensY)
         property real lensR: view.lensSize
-        property real dust: view.dust ? 1 : 0
+        property real dust: dustL.value
+        property real throughA: view.lookOf(view.picA, "through")
+        property real throughB: view.lookOf(view.picB, "through")
+        property real fireflies: fliesL.level > 0.001 ? fliesL.amt : 0
+        property real fliesIn: fliesL.level
+        property real edgeLevelA: view.lookOf(view.picA, "edge")
+        property real edgeFromA: view.lookK < 1 ? view.lookFromEdge : view.lookOf(view.picA, "edge")
+        property real throughFromA: view.lookK < 1 ? view.lookFromThrough : view.lookOf(view.picA, "through")
+        property real lookK: view.lookK
+        property real edgeLevelB: view.lookOf(view.picB, "edge")
+        property real hasEdgeA: view.edgeReady(view.front)
+        property real hasEdgeB: view.edgeReady(1 - view.front)
+        property var edgeA: view.front === 0 ? edge0 : edge1
+        property var edgeB: view.front === 0 ? edge1 : edge0
+        property real trailOn: view.trailAlive ? trailL.value : 0
+        property real trailLife: view.trailLife
+        property vector4d trail0: view.trailXY(0)
+        property vector4d trail1: view.trailXY(1)
+        property vector4d trail2: view.trailXY(2)
+        property vector4d trail3: view.trailXY(3)
+        property vector4d trail4: view.trailXY(4)
+        property vector4d trail5: view.trailXY(5)
+        property vector4d trail6: view.trailXY(6)
+        property vector4d trail7: view.trailXY(7)
+        property vector4d trailT0: view.trailT(0)
+        property vector4d trailT1: view.trailT(1)
+        property vector4d trailT2: view.trailT(2)
+        property vector4d trailT3: view.trailT(3)
         property vector4d dustIdx: Qt.vector4d(view.dustIdx[0], view.dustIdx[1], view.dustIdx[2], 0)
         property vector4d frameA: view.frameOf(view.picA)
         property vector4d frameB: view.frameOf(view.picB)
@@ -442,7 +649,7 @@ Item {
     Item {
         id: prompt
         readonly property var area: view.areaOf(view.picA)
-        readonly property var dims: view.dimsOf(view.picA, view.columns > 0 ? view.columns : (view.picA ? view.picA.cols : 150))
+        readonly property var dims: view.dimsOf(view.picA, view.restingCols(view.picA))
         readonly property real cw: area.z / Math.max(1, dims.z)
         readonly property real ch: Math.max(9, area.w / Math.max(1, dims.w))
         property string typed: ""
@@ -451,9 +658,10 @@ Item {
         x: area.x
         y: Math.min(area.y + area.w + ch * 0.4, view.height - ch * 1.2)
         width: area.z; height: ch
-        visible: view.cursorOn && !!view.picA && !!view.picA.photo && !view.paused
-        opacity: view.trans > 0 ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: 400 } }
+        visible: cursorL.level > 0 && !!view.picA && !!view.picA.photo && !view.paused
+        property real shown: view.trans > 0 ? 0 : 1
+        Behavior on shown { NumberAnimation { duration: 400 } }
+        opacity: shown * cursorL.level
         readonly property string name: view.picA ? view.picA.name : ""
         onNameChanged: { typed = ""; phase = 0; wait.interval = 2500; wait.restart(); }
         onVisibleChanged: if (visible) { typed = ""; phase = 0; wait.interval = 2500; wait.restart(); }

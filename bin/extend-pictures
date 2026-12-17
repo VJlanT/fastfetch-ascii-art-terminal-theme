@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""extend-pictures: make narrow living wallpapers wider, by continuing their own
+background on both sides and fading it into the black.
+
+Done once per picture, before the ASCII conversion: the wallpaper then shows the wider
+photo (setting Extend) and turns it into characters like any other.
+
+  extend-pictures setup        install what it needs (a Python environment with rembg,
+                               and the models: about 600 MB, in ~/.local/share/living-ascii)
+  extend-pictures              extend every narrow picture not done yet
+  extend-pictures NAME...      these pictures (again, if done)
+  extend-pictures --list       the narrow pictures, and which are done
+  extend-pictures --background the same as without arguments, quietly, at low priority,
+                               only one at a time (what the sync and liv set extend on use)
+
+For each picture NAME, it writes in the live folder:
+  NAME.ext.jpg    the wider photo: the original untouched in the middle
+  NAME.ext.json   what the wallpaper needs to show it (kept apart, so a redraw of the
+                  picture does not lose it: logo-wallpapers puts it back while it still fits)
+
+The steps (the course: "Extending pictures for ASCII"):
+  1. the subject: two cut-out models (U2-Net, and one trained on anime art), combined;
+  2. each row's background band: from the edge to the subject (a frame line ends it);
+  3. pattern: small patches of that band, chosen at a work size of about one pixel a
+     character, copied from the full-size photo;
+  4. halo, where the subject touches the edge: a mirror of the last columns, blurring
+     into the glow of the edge colours, with grain (smooth gradients turn into contour
+     lines in ASCII);
+  5. LaMa, a small inpainting model, next to the picture where the halo would be;
+  6. pattern, LaMa and halo blended by row, over many rows (no straight edges);
+  7. the fade to black, and the photo put back in the middle."""
+import fcntl
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import urllib.parse
+
+HOME = os.path.expanduser("~")
+BASE = os.path.join(HOME, ".local", "share", "living-ascii")
+VENV = os.path.join(BASE, "rembg-venv")
+VPY = os.path.join(VENV, "bin", "python")
+MODELS = os.path.join(BASE, "models")
+LAMA_MODEL = os.path.join(MODELS, "lama_fp32.onnx")
+LAMA_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx"
+LIVE_DIR = os.environ.get("LIV_LIVE_DIR") or os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
+LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-extend.lock")
+
+EXT_V = 1          # the version of the method: older extensions are made again
+W = 160            # work width: about a pixel per character column
+B, O = 10, 4       # patch size and overlap (work pixels)
+FILL = 0.92        # the extended picture: this much of the screen's width at most
+NARROW = 0.5       # narrow: the picture takes less than this of the screen's width
+MIN_E = 12         # less to add than this (work pixels a side): left as it is
+
+
+def ready():
+    """Can it run here (numpy, Pillow, rembg, onnxruntime, the LaMa model)?"""
+    try:
+        import numpy, PIL, rembg, onnxruntime  # noqa: F401
+    except ImportError:
+        return False
+    return os.path.exists(LAMA_MODEL)
+
+
+def setup():
+    os.makedirs(MODELS, exist_ok=True)
+    if not os.path.exists(VPY):
+        print("extend-pictures: making the Python environment...", flush=True)
+        subprocess.run([sys.executable, "-m", "venv", VENV], check=True)
+    print("extend-pictures: installing rembg (with its CPU runtime)...", flush=True)
+    subprocess.run([VPY, "-m", "pip", "install", "-q", "rembg[cpu]"], check=True)
+    if not os.path.exists(LAMA_MODEL):
+        print("extend-pictures: downloading LaMa (208 MB)...", flush=True)
+        tmp = LAMA_MODEL + ".part"
+        subprocess.run(["curl", "-sSL", "--fail", "-o", tmp, LAMA_URL], check=True)
+        os.replace(tmp, LAMA_MODEL)
+    print("extend-pictures: the cut-out models come on first use (about 350 MB)")
+    print("extend-pictures: ready")
+
+
+# --- the pictures ----------------------------------------------------------------
+def path_of(url):
+    return urllib.parse.unquote(url[len("file://"):]) if url and url.startswith("file://") else ""
+
+
+def load(name):
+    with open(os.path.join(LIVE_DIR, name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def key_of(d):
+    """What must not have changed for an extension to still fit its picture."""
+    return {"bw": d.get("bw"), "bh": d.get("bh"), "area": [round(v, 2) for v in d.get("area", [])]}
+
+
+def side_cols(d):
+    """Work pixels to add on each side (0: the picture is wide enough as it is)."""
+    if not d.get("photo") or d.get("frames") or not d.get("area") or not d.get("size"):
+        return 0                                          # no photo, or an animation
+    ax, ay, aw, ah = d["area"]
+    if aw >= d["size"][0] * NARROW:
+        return 0
+    want = min(d["size"][0] * FILL, ah * d["size"][0] / d["size"][1] * 1.2)
+    e = int((want / aw - 1) * W / 2) if aw > 0 else 0
+    return e if e >= MIN_E else 0
+
+
+def done(name, d):
+    try:
+        with open(os.path.join(LIVE_DIR, name + ".ext.json"), encoding="utf-8") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        return False
+    return s.get("v") == EXT_V and s.get("key") == key_of(d) and os.path.exists(path_of(s["ext"]["photo"]))
+
+
+def narrow():
+    out = []
+    for f in sorted(os.listdir(LIVE_DIR)) if os.path.isdir(LIVE_DIR) else []:
+        if not f.endswith(".json") or f.endswith(".ext.json"):
+            continue
+        name = f[:-5]
+        if name.startswith("zz-t-"):                      # the test suite's own pictures
+            continue
+        try:
+            d = load(name)
+        except (OSError, ValueError):
+            continue
+        if side_cols(d):
+            out.append((name, d))
+    return out
+
+
+def attach(name, ext):
+    """Put the extension into the picture's live data (what the wallpaper reads)."""
+    path = os.path.join(LIVE_DIR, name + ".json")
+    d = load(name)
+    d["ext"] = ext
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, path)
+
+
+# --- the work ---------------------------------------------------------------------
+class Extender:
+    def __init__(self):
+        import numpy as np
+        from PIL import Image, ImageFilter, ImageChops
+        from rembg import new_session
+        import onnxruntime as ort
+        self.np, self.Image, self.IF, self.IC = np, Image, ImageFilter, ImageChops
+        self.cut = [new_session("u2net"), new_session("isnet-anime")]
+        self.lama = ort.InferenceSession(LAMA_MODEL, providers=["CPUExecutionProvider"])
+
+    # 1. the subject
+    def mask(self, im, h):
+        from rembg import remove
+        small = im.copy()
+        small.thumbnail((480, 480))
+        a = remove(small, session=self.cut[0], only_mask=True).convert("L")
+        b = remove(small, session=self.cut[1], only_mask=True).convert("L").resize(a.size)
+        # the anime model often sees only outlines, in the right place: they count, boosted
+        b2 = b.filter(self.IF.GaussianBlur(6)).point(lambda v: min(255, v * 5))
+        m = self.IC.lighter(a, self.IC.lighter(b, b2))
+        m = m.point(lambda v: 255 if v > 70 else 0).filter(self.IF.MaxFilter(9)).filter(self.IF.GaussianBlur(3))
+        return self.np.asarray(m.resize((W, h), self.Image.BILINEAR), self.np.float32)
+
+    # 2. the background band of each row
+    @staticmethod
+    def bands(mask, h):
+        out = []
+        for y in range(h):
+            rows = mask[max(0, y - 3):min(h, y + 4)]
+            hit = (rows > 100).any(0)
+            n = 0
+            for x in range(W - 1, -1, -1):
+                if hit[x]:
+                    break
+                n += 1
+            out.append(n)
+        return out
+
+    @staticmethod
+    def frame_line(img, h, band_max):
+        """The outermost long straight vertical line within band_max columns of the right
+        edge (a window, a panel border), as a distance from the edge."""
+        np = __import__("numpy")
+        jump = (np.abs(np.diff(img.astype(np.int32), axis=1)).sum(2) > 90)   # h, W-1
+        for d in range(3, band_max):
+            x = W - 1 - d
+            lo, hi = max(1, x - 1), min(W - 1, x + 2)
+            if jump[:, lo - 1:hi - 1].any(1).sum() > 0.45 * h:
+                return d
+        return None
+
+    # 4. halo
+    def halo(self, img, h, e, rnd):
+        np, Image = self.np, self.Image
+        A = img.astype(np.float32)
+        refl = A[:, np.clip(W - 1 - np.arange(e), 0, W - 1)]
+        glow = np.repeat(A[:, W - 10:].mean(1, keepdims=True), e, 1)
+        radii = [0, 1, 2, 4, 8, 16, 32]
+
+        def blur(a, r):
+            if r == 0:
+                return a
+            return np.asarray(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(self.IF.GaussianBlur(r)), np.float32)
+        lv = np.stack([blur(refl, r) for r in radii])
+        lg = blur(glow, 6)
+        d = np.arange(e, dtype=np.float32)
+        want = np.clip(2 + 0.9 * d, 0, radii[-1])
+        i0 = np.clip(np.searchsorted(radii, want, side="right") - 1, 0, len(radii) - 2)
+        t = (want - np.take(radii, i0)) / (np.take(radii, i0 + 1) - np.take(radii, i0))
+        cols = np.arange(e)
+        r = lv[i0, :, cols] * (1 - t)[:, None, None] + lv[i0 + 1, :, cols] * t[:, None, None]
+        r = np.transpose(r, (1, 0, 2))
+        far = d / max(1, e - 1)
+        m = np.clip(d / max(1.0, 0.18 * e), 0, 1)[None, :, None]           # mirror -> glow
+        c = r * (1 - m) + lg * m
+        lum = 0.299 * lg[..., 0] + 0.587 * lg[..., 1] + 0.114 * lg[..., 2]
+        reach = 0.75 - 0.45 * np.clip(lum / 200, 0, 1)                      # bright: less far
+        k = np.clip(1 - far[None, :] / reach, 0, 1) ** 1.4
+        g = 0.6 * far[None, :]
+        rng = np.random.default_rng(rnd.randint(0, 1 << 30))
+        gr = np.clip(1 - g + 2 * g * rng.random((h, e)), 0, None)
+        gr = np.where(rng.random((h, e)) > 0.25 * far[None, :], gr, 0)
+        return c * (k * gr)[..., None]
+
+    # 3. pattern (the choice of patches, at work size)
+    def quilt(self, img, h, e, rnd, bands):
+        np = self.np
+        out = np.zeros((h, W + e, 3), np.float32)
+        have = np.zeros((h, W + e), bool)
+        out[:, :W] = img
+        have[:, :W] = True
+        places = []
+        step = B - O
+        rows_ok = [y for y in range(h - B) if min(bands[y:y + B]) >= B + 2]
+        for px in range(W - O, W + e, step):
+            for py in range(0, h, step):
+                near = [y for y in rows_ok if abs(y - py) <= h * 0.08] or [y for y in rows_ok if abs(y - py) <= h * 0.2]
+                if len(near) < 2 * B:                     # too little to copy from: it would repeat
+                    continue
+                yb, xb = min(h, py + B), min(W + e, px + B)
+                tgt, ok = out[py:yb, px:xb], have[py:yb, px:xb]
+                best = []
+                for _ in range(70):
+                    sy = rnd.choice(near)
+                    sx = rnd.randint(W - min(bands[sy:sy + B]), W - B)
+                    src = img[sy:sy + (yb - py), sx:sx + (xb - px)].astype(np.float32)
+                    cost = float((((tgt - src) ** 2).sum(2) * ok).sum())
+                    best.append((cost, sx, sy))
+                best.sort()
+                _, sx, sy = rnd.choice(best[:3])
+                places.append((px, py, sx, sy))
+                src = img[sy:sy + (yb - py), sx:sx + (xb - px)].astype(np.float32)
+                dx = np.arange(xb - px)[None, :]
+                dy = np.arange(yb - py)[:, None]
+                a = np.minimum(1, (dx + 1) / (O + 1)) * np.where(dy < O, np.minimum(1, (dy + 1) / (O + 1)), 1) if py else \
+                    np.minimum(1, (dx + 1) / (O + 1)) * np.ones_like(dy)
+                a = np.where(ok, a, 1.0)[..., None]
+                out[py:yb, px:xb] = tgt * (1 - a) + src * a
+                have[py:yb, px:xb] = True
+        return places, have[:, W:]
+
+    def side(self, img, h, e, rnd, mask):
+        """One side (the right; the left is the mirror image): everything at work size."""
+        np = self.np
+        bands = self.bands(mask, h)
+        line = self.frame_line(img, h, max(bands) if bands else 0)
+        if line is not None:                              # outside a frame only
+            bands = [min(b, max(0, line - 2)) for b in bands]
+        halo = self.halo(img, h, e, rnd)
+        places, cover = self.quilt(img, h, e, rnd, bands)
+        raw = np.clip((np.asarray(bands, np.float32) - 10) / 14, 0, 1)
+        r = max(6, int(h * 0.05))                         # 6. by row, spread over many rows
+        ker = np.ones(2 * r + 1, np.float32) / (2 * r + 1)
+        wgt = np.convolve(np.pad(raw, r, mode="edge"), ker, mode="valid")
+        wgt = np.convolve(np.pad(wgt, r, mode="edge"), ker, mode="valid")
+        return {"places": places, "halo": halo, "wgt": wgt, "cover": cover.astype(np.float32)}
+
+    def render(self, info, P, h, e):
+        """The side at the photo's scale: the chosen patches copied from the photo itself,
+        the halo enlarged where there are none, faded."""
+        np, Image = self.np, self.Image
+        H, pw = P.shape[:2]
+        k = pw / W
+        eF = round(e * k)
+        acc = np.zeros((H, eF, 3), np.float32)
+        wsum = np.zeros((H, eF, 1), np.float32)
+        bk = int(round(B * k))
+        rr = np.arange(bk, dtype=np.float32)
+        tent = np.clip(np.minimum(rr + 1, bk - rr) / (O * k), 0.02, 1.0)
+        wpatch = (tent[:, None] * tent[None, :])[:, :, None]
+        kh = H / h
+        for px, py, sx, sy in info["places"]:
+            y0, x0 = round(py * kh), round((px - W) * k)
+            ys, xs = round(sy * kh), round(sx * k)
+            patch = P[ys:ys + bk, xs:xs + bk]
+            ph, pw_ = patch.shape[:2]
+            ya, yb = y0, min(H, y0 + ph)
+            xa, xb = max(0, x0), min(eF, x0 + pw_)
+            if yb <= ya or xb <= xa:
+                continue
+            ww = wpatch[:yb - ya, xa - x0:xb - x0]
+            acc[ya:yb, xa:xb] += patch[:yb - ya, xa - x0:xb - x0] * ww
+            wsum[ya:yb, xa:xb] += ww
+        pat = acc / np.maximum(wsum, 1e-6)
+        up = lambda a: np.asarray(Image.fromarray(np.asarray(a, np.float32)).resize((eF, H), Image.BILINEAR))
+        halo = np.stack([up(info["halo"][..., i]) for i in range(3)], -1)
+        wm = up(info["wgt"][:, None] * info["cover"])[:, :, None] * np.clip(wsum / 0.5, 0, 1)
+        res = pat * wm + halo * (1 - wm)
+        far = np.linspace(0, 1, eF, dtype=np.float32)[None, :, None]
+        return res * (1 - far) ** 1.6                       # 7. the fade
+
+    # 5. LaMa
+    def lama_band(self, P):
+        np, Image = self.np, self.Image
+        H, w = P.shape[:2]
+        pw = 400
+        s = pw / w
+        hs = round(H * s)
+        Hs = max(512, hs)
+        ps = np.asarray(Image.fromarray(np.clip(P, 0, 255).astype(np.uint8)).resize((pw, hs), Image.LANCZOS), np.float32)
+        if hs < Hs:
+            ps = np.concatenate([ps, np.zeros((Hs - hs, pw, 3), np.float32)], 0)
+        band = np.zeros((Hs, 256, 3), np.float32)
+        wsum = np.zeros((Hs, 1, 1), np.float32)
+        ys = list(range(0, Hs - 512 + 1, 384))
+        if ys[-1] != Hs - 512:
+            ys.append(Hs - 512)
+        ramp = np.minimum(1, np.minimum(np.arange(512) + 1, 512 - np.arange(512)) / 96.0).astype(np.float32)[:, None, None]
+        mask = np.zeros((1, 1, 512, 512), np.float32)
+        mask[..., 256:] = 1
+        for y in ys:
+            win = np.zeros((512, 512, 3), np.float32)
+            win[:, :256] = ps[y:y + 512, pw - 256:]
+            out = self.lama.run(None, {"image": (win / 255.0).transpose(2, 0, 1)[None], "mask": mask})[0][0].transpose(1, 2, 0)
+            if out.max() <= 1.5:
+                out = out * 255
+            wt = ramp if len(ys) > 1 else np.ones_like(ramp)
+            band[y:y + 512] += out[:, 256:] * wt
+            wsum[y:y + 512] += wt
+        band = (band / np.maximum(wsum, 1e-6))[:hs]
+        n = round(256 / s)
+        return np.asarray(Image.fromarray(np.clip(band, 0, 255).astype(np.uint8)).resize((n, H), Image.LANCZOS), np.float32)
+
+    def with_lama(self, ext, band, wrow):
+        """LaMa next to the picture, on the rows where the pattern does not work, crossing
+        over to the rest over the far part of its band."""
+        np = self.np
+        eF = ext.shape[1]
+        n = min(eF, band.shape[1])
+        x = np.arange(n, dtype=np.float32) / band.shape[1]
+        t = np.clip((x - 0.4) / 0.6, 0, 1)
+        a = 1 - t * t * (3 - 2 * t)
+        fade = (1 - np.arange(n, dtype=np.float32) / max(1, eF - 1)) ** 1.6
+        k = max(3, int(len(wrow) * 0.08)) | 1
+        win = np.hanning(k + 2)[1:-1]
+        win /= win.sum()
+        wrow = np.convolve(np.pad(wrow, k // 2, mode="edge"), win, mode="valid")
+        a = a[None, :] * (1 - wrow[:, None])
+        out = ext.copy()
+        out[:, :n] = band[:, :n] * (a * fade[None, :])[..., None] + ext[:, :n] * (1 - a)[..., None]
+        return out
+
+    def extend(self, name, d):
+        np, Image = self.np, self.Image
+        e = side_cols(d)
+        photo = path_of(d["photo"])
+        im = Image.open(photo).convert("RGB")
+        h = max(B + 2, round(im.height * W / im.width))
+        img = np.asarray(im.resize((W, h), Image.BOX), np.uint8)
+        mask = self.mask(im, h)
+        rnd = random.Random(7)
+        right = self.side(img, h, e, rnd, mask)
+        left = self.side(img[:, ::-1].copy(), h, e, rnd, mask[:, ::-1].copy())
+        P = np.asarray(im, np.float32)
+        rows = lambda info: np.interp(np.linspace(0, h - 1, P.shape[0]), np.arange(h), info["wgt"])
+        R = self.with_lama(self.render(right, P, h, e), self.lama_band(P), rows(right))
+        L = self.with_lama(self.render(left, P[:, ::-1], h, e), self.lama_band(P[:, ::-1]), rows(left))[:, ::-1]
+        full = np.clip(np.concatenate([L, P, R], 1), 0, 255).astype(np.uint8)
+        out = os.path.join(LIVE_DIR, name + ".ext.jpg")
+        tmp = out + ".tmp.jpg"
+        Image.fromarray(full).save(tmp, quality=92)
+        os.replace(tmp, out)
+        fh, fw = full.shape[:2]
+        grow = fw / im.width
+        ax, ay, aw, ah = d["area"]
+        ext = {"photo": "file://" + urllib.parse.quote(out), "bw": fw, "bh": fh, "ratio": fh / fw,
+               "cols": round(d["cols"] * grow), "area": [ax - aw * (grow - 1) / 2, ay, aw * grow, ah], "grow": grow}
+        side = os.path.join(LIVE_DIR, name + ".ext.json")
+        with open(side + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"v": EXT_V, "key": key_of(d), "ext": ext}, f)
+        os.replace(side + ".tmp", side)
+        attach(name, ext)
+        return grow
+
+
+def run(names, quiet=False):
+    todo = []
+    if names:
+        for n in names:
+            try:
+                d = load(n)
+            except (OSError, ValueError):
+                sys.exit(f"extend-pictures: no living wallpaper called {n}")
+            if not side_cols(d):
+                print(f"extend-pictures: {n} is wide enough already (or animated)")
+                continue
+            todo.append((n, d))
+    else:
+        todo = [(n, d) for n, d in narrow() if not done(n, d)]
+    if not todo:
+        if not quiet:
+            print("extend-pictures: nothing to do")
+        return
+    lock = open(LOCK, "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if not quiet:
+            print("extend-pictures: already running")
+        return
+    lock.seek(0); lock.truncate(); lock.write(str(os.getpid())); lock.flush()   # (liv stop stops it)
+    x = Extender()
+    for i, (n, d) in enumerate(todo, 1):
+        t = time.time()
+        try:
+            d = load(n)                                   # as it is now
+            if not side_cols(d):
+                continue
+            grow = x.extend(n, d)
+        except (OSError, ValueError, KeyError) as err:
+            print(f"extend-pictures: {n}: {err}", file=sys.stderr)
+            continue
+        if not quiet:
+            print(f"extend-pictures: {i}/{len(todo)} {n}: {grow:.1f}× wider ({time.time() - t:.0f} s)", flush=True)
+
+
+def main(argv):
+    if argv[:1] == ["setup"]:
+        return setup()
+    if argv[:1] == ["--list"]:
+        for n, d in narrow():
+            print(("done  " if done(n, d) else "      ") + n)
+        return
+    if not ready():
+        if os.path.exists(VPY) and os.path.realpath(sys.prefix) != os.path.realpath(VENV):
+            os.execv(VPY, [VPY, os.path.abspath(__file__)] + argv)   # its own environment
+        if argv[:1] == ["--background"]:
+            return
+        sys.exit("extend-pictures: not set up yet: liv extend setup")
+    if argv[:1] == ["--background"]:
+        try:
+            os.nice(19)
+        except OSError:
+            pass
+        return run([], quiet=True)
+    run(argv)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

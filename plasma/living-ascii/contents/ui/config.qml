@@ -49,6 +49,13 @@ Kirigami.FormLayout {
     property alias cfg_Lens: lens.checked
     property alias cfg_LensSize: lensSize.value
     property alias cfg_Dust: dust.checked
+    property alias cfg_Fireflies: fireflies.checked
+    property alias cfg_FirefliesCount: firefliesCount.value
+    property alias cfg_Trail: trail.checked
+    property real cfg_TrailLength
+    property string cfg_DustThrough
+    property string cfg_DarkEdges
+    property alias cfg_Extend: extend.checked
     property alias cfg_ColourByHour: byHour.checked
     property alias cfg_Cycle: cycle.checked
     property alias cfg_CyclePeriod: cyclePeriod.value
@@ -177,7 +184,39 @@ Kirigami.FormLayout {
         QQC2.SpinBox { id: lensSize; from: 40; to: 600; stepSize: 20 }
         QQC2.Label { text: "pixels" }
     }
+    Choice {
+        Kirigami.FormData.label: "Dark edges:"
+        model: [{text: "Keep them", value: "keep"},
+                {text: "Black ones melt into the background", value: "black"},
+                {text: "Dark ones too", value: "dark"},
+                {text: "Deep: darker greys too", value: "deep"}]
+        setting: root.cfg_DarkEdges
+        onPicked: v => root.cfg_DarkEdges = v
+    }
+    QQC2.CheckBox { id: extend; text: "Extend narrow pictures: their background continued on both sides, fading into the black (made by liv extend)" }
     QQC2.CheckBox { id: dust; text: "Dust: faint characters drifting up through the black" }
+    Choice {
+        Kirigami.FormData.label: "Dust through the picture:"
+        enabled: dust.checked
+        model: [{text: "Off: only around it", value: "off"},
+                {text: "Its black parts", value: "black"},
+                {text: "Its dark parts too", value: "dark"}]
+        setting: root.cfg_DustThrough
+        onPicked: (value) => root.cfg_DustThrough = value
+    }
+    QQC2.CheckBox { id: fireflies; text: "Fireflies: points of light wandering through the black, lighting the picture as they pass" }
+    RowLayout {
+        Kirigami.FormData.label: "How many:"
+        enabled: fireflies.checked
+        QQC2.SpinBox { id: firefliesCount; from: 1; to: 12 }
+    }
+    QQC2.CheckBox { id: trail; text: "Pointer trail: moving the mouse leaves characters that scatter like dust" }
+    RowLayout {
+        Kirigami.FormData.label: "Trail lasts:"
+        enabled: trail.checked
+        QQC2.SpinBox { from: 4; to: 30; stepSize: 2; value: Math.round(root.cfg_TrailLength * 10); onValueModified: root.cfg_TrailLength = value / 10 }
+        QQC2.Label { text: "tenths of a second" }
+    }
     QQC2.CheckBox { id: nightDim; text: "Dimmer at night" }
 
     // ---- colours -----------------------------------------------------------------
