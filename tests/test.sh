@@ -360,6 +360,11 @@ conf(False); assert not m.extend_wanted(), "your setting off"
 conf(True); state({"test": {"fx": {"Extend": False}}}); assert not m.extend_wanted(), "a sample turned it on"
 conf(False); state({"test": {"fx": {"Extend": True}}}); assert m.extend_wanted(), "a sample turned it off"
 conf(True); state({"stopped": {"on": True}}); assert not m.extend_wanted(), "while stopped"
+open(os.path.join(d, ".config", "plasma-org.kde.plasma.desktop-appletsrc"), "w").write("[x]\nPuddle=true\n"); state({})
+assert m.setting_wanted("Puddle") and not m.extend_wanted(), "the puddle: its own setting"
+open(os.path.join(d, ".config", "plasma-org.kde.plasma.desktop-appletsrc"), "w").write("[x]\nUnfold=true\n")
+assert m.extend_wanted(), "unfold shows the extensions: they are made for it too"
+state({"stopped": {"on": True}}); assert not m.setting_wanted("Puddle"), "the puddle: never while stopped"
 EOF
   python3 -I - <<'EOF' && ok "extend: the cleanup keeps the extension of a picture, removes that of a picture gone" || bad "extend: cleanup" "see above"
 import importlib.machinery, os, re
@@ -370,9 +375,108 @@ def stem(f):
     loc = {"f": f}
     exec("stem = f\n" + "\n".join(l[12:] for l in body.splitlines()), {}, loc)
     return loc["stem"]
-for f, s in (("A.json", "A"), ("A.jpg", "A"), ("A.ext.jpg", "A"), ("A.ext.json", "A"), ("A.edge.png", "A"), ("A.frames.jpg", "A"), ("A.b.jpg", "A.b")):
+for f, s in (("A.json", "A"), ("A.jpg", "A"), ("A.ext.jpg", "A"), ("A.ext.json", "A"), ("A.edge.png", "A"), ("A.frames.jpg", "A"), ("A.b.jpg", "A.b"),
+             ("A.puddle.jpg", "A"), ("A.puddle.edge.png", "A"), ("A.puddle.json", "A"),
+             ("A.ext.puddle.jpg", "A"), ("A.ext.puddle.edge.png", "A"), ("A.ext.puddle.json", "A")):
     assert stem(f) == s, (f, stem(f))
 EOF
+  # puddles (setting Puddle): made by logo-wallpapers itself, with nothing to install
+  python3 -I - "$TALL" <<'EOF' && ok "puddle: around a picture: the picture itself untouched and in the same place on screen, fading to black" || bad "puddle: a real picture" "see above"
+import importlib.machinery, os, subprocess, sys, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp()
+data = {"name": "zz-t-pud", "photo": "file://" + sys.argv[1], "bw": 720, "bh": 890, "size": [1920, 1080],
+        "area": [740, 84, 440, 912], "cols": 150, "rows": 90}
+p = m.puddle_make("zz-t-pud", data, d)
+ox, oy = (p["bw"] - 720) // 2, (p["bh"] - 890) // 2
+assert ox > 0 and oy > 0 and p["bw"] == 720 + 2 * ox and p["bh"] == 890 + 2 * oy, p
+sx, sy = p["area"][2] / p["bw"], p["area"][3] / p["bh"]
+assert abs(sx - 440 / 720) < 1e-6 and abs(sy - 912 / 890) < 1e-6, "stretched differently"
+assert abs(p["area"][0] + ox * sx - 740) < 0.01 and abs(p["area"][1] + oy * sy - 84) < 0.01, "the picture moved"
+assert p["cols"] == round(150 * p["grow"]) and abs(p["grow"] - p["area"][2] / 440) < 1e-9, "columns"
+assert p["area"][1] >= -0.01 and p["area"][1] + p["area"][3] <= 1080.01, "beyond the screen"
+big = os.path.join(d, "zz-t-pud.puddle.jpg")
+assert os.path.exists(os.path.join(d, "zz-t-pud.puddle.edge.png")), "no edge map"
+mid = m.raw_rgb(["-i", big, "-vf", f"crop=720:890:{ox}:{oy}"], 720 * 890 * 3)
+src = m.raw_rgb(["-i", sys.argv[1]], 720 * 890 * 3)
+assert sum(abs(a - b) for a, b in zip(mid[::97], src[::97])) / len(mid[::97]) < 4, "the picture changed"
+w, h = p["bw"], p["bh"]
+out = m.raw_rgb(["-i", big], w * h * 3)
+col = lambda x: [out[(y * w + x) * 3 + k] for y in range(0, h, 7) for k in range(3)]
+mean = lambda v: sum(v) / len(v)
+assert mean(col(0)) < 8 and mean(col(w - 1)) < 8, "the ends are not black"
+assert mean(col(ox - 3)) > 20, "nothing next to the picture"
+again = m.puddle_make("zz-t-pud", data, tempfile.mkdtemp())
+assert again == {**p, "photo": again["photo"], "edge": again["edge"]}, "not the same each time"
+full = dict(data, area=[0, 0, 1920, 1080], cols=300, rows=150)
+assert m.puddle_make("zz-t-pud", full, d) is None, "no room, yet a puddle"
+# a dark border (it melts into the black with dark edges): no puddle, no ring around it
+dark = os.path.join(d, "dark.jpg")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x1c1c1c:s=720x890", "-frames:v", "1", dark], check=True)
+q = m.puddle_make("zz-t-dark", dict(data, photo="file://" + dark), d)
+out = m.raw_rgb(["-i", os.path.join(d, "zz-t-dark.puddle.jpg")], q["bw"] * q["bh"] * 3)
+w = q["bw"]; ox = (w - 720) // 2
+side = [out[(y * w + x) * 3] for y in range(0, q["bh"], 5) for x in range(0, ox - 2)]
+assert max(side) < 12, ("a puddle around a dark border", max(side))
+EOF
+  python3 -I - <<'EOF' && ok "puddle: put back after a sync while it fits; taken out when the picture changed, made again; only photos; the extension's own" || bad "puddle: after a sync" "see above"
+import importlib.machinery, json, os, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); m.LIVE_DIR = d
+pic = {"name": "zz-t-p", "photo": "file://" + d + "/zz-t-p.jpg", "bw": 640, "bh": 900, "size": [1920, 1080],
+       "area": [735, 84, 450, 912], "cols": 150, "rows": 90}
+put = lambda f, v: json.dump(v, open(os.path.join(d, f), "w"))
+get = lambda: json.load(open(os.path.join(d, "zz-t-p.json")))
+jpg = os.path.join(d, "zz-t-p.puddle.jpg"); open(jpg, "wb").write(b"x")
+pud = {"photo": "file://" + jpg, "bw": 700, "bh": 950, "area": [700, 60, 520, 960], "cols": 173, "rows": 95, "grow": 1.15}
+put("zz-t-p.json", pic); put("zz-t-p.puddle.json", {"v": m.PUDDLE_V, "key": m.puddle_key(pic), "puddle": pud})
+assert m.live_pictures() == ["zz-t-p.json"], m.live_pictures()
+m.add_puddles(); assert get()["puddle"] == pud, "not put back"
+put("zz-t-p.json", dict(pic, cols=160)); m.add_puddles(); assert "puddle" not in get(), "kept for a changed picture"
+assert m.puddle_done("zz-t-p", dict(pic, cols=160)) is None, "not made again"
+put("zz-t-p.json", pic); m.add_puddles(); assert get()["puddle"] == pud
+os.remove(jpg); m.add_puddles(); assert "puddle" not in get(), "kept with its file gone"
+put("zz-t-p.puddle.json", {"v": m.PUDDLE_V - 1, "key": m.puddle_key(pic), "puddle": pud})
+assert m.puddle_done("zz-t-p", pic) is None, "an older puddle kept"
+assert m.puddle_wants(pic) and not m.puddle_wants(dict(pic, still=pic["photo"], frames={"grid": [2, 2]})), "animations"
+assert not m.puddle_wants({k: v for k, v in pic.items() if k != "photo"}), "no photo"
+# an extended picture: its extension's own puddle, its growth counted from the picture itself
+ext = {"photo": "file://" + d + "/zz-t-p.ext.jpg", "bw": 1500, "bh": 900, "cols": 330, "area": [440, 84, 1050, 912], "grow": 2.2}
+put("zz-t-p.json", dict(pic, ext=ext)); put("zz-t-p.puddle.json", {"v": m.PUDDLE_V, "key": m.puddle_key(pic), "puddle": None})
+view = m.ext_view(get())
+assert view["area"] == ext["area"] and view["cols"] == 330 and view["rows"] == 90 and "edge" not in view and "ext" not in view, view
+ejpg = os.path.join(d, "zz-t-p.ext.puddle.jpg"); open(ejpg, "wb").write(b"x")
+epud = {"photo": "file://" + ejpg, "bw": 1600, "bh": 1000, "area": [400, 40, 1130, 1000], "cols": 355, "rows": 99, "grow": 1.1}
+put("zz-t-p.ext.puddle.json", {"v": m.PUDDLE_V, "key": m.puddle_key(view), "puddle": epud})
+assert m.live_pictures() == ["zz-t-p.json"], m.live_pictures()
+m.add_puddles(); got = get().get("extpuddle")
+assert got and abs(got["grow"] - 2.2 * 1.1) < 1e-9 and got["area"] == epud["area"], got
+put("zz-t-p.json", pic); m.add_puddles(); assert "extpuddle" not in get(), "an extension's puddle with no extension"
+EOF
+  # liv extend off NAME: never extended (its extension and puddle deleted, never put back); on: again
+  NX=$(mktemp -d); mkdir -p "$NX/live" "$NX/state/logo-wall"
+  python3 -I - "$NX" <<'EOF' && ok "extend off: a picture never extended (files gone, not put back by a sync, listed); on: again" || bad "extend off" "see above"
+import importlib.machinery, json, os, subprocess, sys
+d = sys.argv[1]; L = d + "/live"
+key = {"bw": 640, "bh": 900, "area": [735.0, 84.0, 450.0, 912.0]}
+ext = {"photo": "file://" + L + "/zz-t-n.ext.jpg", "grow": 2.2}
+json.dump({"name": "zz-t-n", "bw": 640, "bh": 900, "area": [735, 84, 450, 912], "ext": ext, "extpuddle": {"grow": 2.5}}, open(L + "/zz-t-n.json", "w"))
+for e in (".ext.jpg", ".ext.puddle.jpg", ".ext.puddle.edge.png", ".ext.puddle.json"): open(L + "/zz-t-n" + e, "wb").write(b"x")
+json.dump({"v": 1, "key": key, "ext": ext}, open(L + "/zz-t-n.ext.json", "w"))
+env = dict(os.environ, LIV_LIVE_DIR=L, XDG_STATE_HOME=d + "/state", LIV_NO_RESHOW="1")
+ep = os.path.expanduser("~/.local/lib/living-ascii/extend-pictures")
+subprocess.run([ep, "off", "zz-t-n"], env=env, check=True, capture_output=True)
+assert sorted(os.listdir(L)) == ["zz-t-n.json"], os.listdir(L)
+got = json.load(open(L + "/zz-t-n.json")); assert "ext" not in got and "extpuddle" not in got, got
+assert "off   zz-t-n" in subprocess.run([ep, "--list"], env=env, capture_output=True, text=True).stdout
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+m.LIVE_DIR = L; m.WALL_STATE = d + "/state/logo-wall/state.json"
+open(L + "/zz-t-n.ext.jpg", "wb").write(b"x"); json.dump({"v": 1, "key": key, "ext": ext}, open(L + "/zz-t-n.ext.json", "w"))
+m.add_extensions(); assert "ext" not in json.load(open(L + "/zz-t-n.json")), "put back while off"
+subprocess.run([ep, "on", "zz-t-n"], env=env, check=True, capture_output=True)
+m.add_extensions(); assert json.load(open(L + "/zz-t-n.json")).get("ext") == ext, "not put back once on"
+EOF
+  rm -rf "$NX"
   if [ -x ~/.local/share/living-ascii/rembg-venv/bin/python ] && [ -f ~/.local/share/living-ascii/models/lama_fp32.onnx ]; then
     ELIVE=$(mktemp -d)
     python3 -I - "$TALL" "$ELIVE" <<'EOF'
@@ -450,10 +554,10 @@ echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
   # json as the real one, but never in test mode (you may be in the middle of one)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; d[\\"preset_on\\"]=None; print(json.dumps(d))" ;;\n  preview) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; d[\\"preset_on\\"]=None; print(json.dumps(d))" ;;\n  preview|commands) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
   chmod +x "$T/wall"
-  # (living mode, slideshow on) open appearance, check T; open effects, next transition, colour version on; find a picture by name, Enter; n does nothing
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjjjj\njjljjj\njjljl/AdamC\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  # (living mode, slideshow on) open appearance, check T; open transitions, next transition, colour version on; find a picture by name, Enter; n does nothing
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjj\njjljjj\njljl/AdamC\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
     "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|") ok "sidebar: keys check a configuration, change settings, pick a picture; n does nothing ($got)";;
@@ -470,6 +574,39 @@ if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=/shimmer\\n" --shot="$T/shot4.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   [ -z "$got" ] && [ -s "$T/shot4.png" ] && ok "sidebar: / finds a setting and goes to it, running nothing" || bad "sidebar find" "ran: ${got:-no screenshot}"
+  # h: what the line does, in a box above the terminal; h again: gone. Runs nothing (the arrows change values)
+  : > "$T/log"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=/puddle\\nh" --shot="$T/about.png" >/dev/null 2>&1
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=/puddle\\nhh" --shot="$T/about2.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
+  [ -z "$got" ] && [ -s "$T/about.png" ] && [ -s "$T/about2.png" ] && ! cmp -s "$T/about.png" "$T/about2.png" \
+    && ok "sidebar: h shows what the line does, h again hides it, running nothing" || bad "sidebar about" "ran: ${got:-nothing}, or the box did not change the panel"
+  # actions › no extension: extend off, for the picture on screen
+  : > "$T/log"
+  sed 's/d\[\\"random\\"\]=False;/d[\\"random\\"]=False; d[\\"current_ext\\"]=True;/' "$T/wall" > "$T/wall2"; chmod +x "$T/wall2"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall2" --test "--keys=/no extension\\nkj\\n" --shot="$T/noext.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
+  case "$got" in
+    "extend off "?*"|") ok "sidebar: no extension turns it off for the picture on screen ($got)";;
+    *) bad "sidebar no extension" "ran: ${got:-nothing}";;
+  esac
+  # which screen: on an invisible display of two screens (its own bus: your shortcuts are safe),
+  # KWin says where each sidebar is. laptop: the first; other: the second; both: one on each
+  if command -v kwin_wayland >/dev/null && command -v dbus-run-session >/dev/null; then
+    printf 'for (const w of workspace.windowList()) if (w.width === 480) print("LIVWIN " + w.output.name);\n' > "$T/where.js"
+    for want in "laptop:Virtual-0" "other:Virtual-1" "both:Virtual-0 Virtual-1"; do
+      which=${want%%:*}
+      printf '#!/bin/bash\nexport QT_QPA_PLATFORM=wayland QML_XHR_ALLOW_FILE_READ=1\nqml6 %s -- %s --test --screen=%s >/dev/null 2>&1 &\nsleep 6\nid=$(busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting loadScript ss %s where | cut -d" " -f2)\nbusctl --user call org.kde.KWin /Scripting/Script$id org.kde.kwin.Script run\nsleep 1\nkill %%%%1\n' \
+        "$HERE/../panel/wall-panel.qml" "$T/wall" "$which" "$T/where.js" > "$T/where.sh"; chmod +x "$T/where.sh"
+      K=liv-test-where-$$
+      # into a file, not a pipe: helpers the private bus starts outlive KWin and would hold a pipe open
+      timeout 60 dbus-run-session -- env WAYLAND_DISPLAY=$K QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="kwin_scripting=true" \
+        kwin_wayland --virtual --output-count 2 --no-lockscreen --no-global-shortcuts --socket $K --width 1920 --height 1080 \
+        --exit-with-session "$T/where.sh" > "$T/where.log" 2>&1 < /dev/null
+      got=$(grep -ao 'LIVWIN [A-Za-z0-9-]*' "$T/where.log" | cut -d' ' -f2 | sort | tr '\n' ' ' | sed 's/ $//')
+      [ "$got" = "${want#*:}" ] && ok "sidebar: screen $which: on ${got// / and }" || bad "sidebar screen $which" "on: ${got:-none} (want ${want#*:})"
+    done
+  fi
   # the help section: open it (last line), Enter on a command copies it and runs nothing
   : > "$T/log"
   timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=G\\njjj\\n" --shot="$T/shot3.png" >/dev/null 2>&1
@@ -799,7 +936,20 @@ has "${A[@]}" "${P[@]}" "${W[@]}" && hasnt "$OUT/zz-t-b.txt" \
   && ok "logo-restore brings back an older drop by name, wallpaper included" || bad "logo-restore" "files not back"
 logo-restore zz-t-nosuch >/dev/null 2>&1; [ $? -ne 0 ] && ok "logo-restore unknown name fails cleanly" || bad "restore unknown" "returned success"
 
+echo "== the living wallpaper takes a picture with its own settings"
+QTR=$(command -v qmltestrunner6 || command -v qmltestrunner || ls /usr/lib/qt6/bin/qmltestrunner 2>/dev/null)
+if [ -n "$QTR" ]; then
+  out=$(QT_QPA_PLATFORM=offscreen timeout 60 "$QTR" -input "$HERE/tst_receive.qml" 2>&1)
+  echo "$out" | grep -q '^Totals: [0-9]* passed, 0 failed' \
+    && ok "a picture with the settings it carries (puddle, extend), whatever order Plasma hands them in" \
+    || { echo "$out" | grep -E 'FAIL|Actual|Expected|Loc'; bad "a picture with its settings" "see above"; }
+else
+  echo "      SKIP  (qmltestrunner not installed)"
+fi
+
 echo "== smoothness of the living wallpaper (on an invisible screen, a few minutes)"
+kwin_keys() { busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component isActive 2>/dev/null; }
+KWIN_KEYS_BEFORE=$(kwin_keys)
 while read -r line; do
   case "$line" in
     PASS*) ok "${line#PASS  }";;
@@ -810,6 +960,10 @@ while read -r line; do
     *) echo "      $line";;
   esac
 done < <(python3 -I "$HERE/smooth.py" 2>&1; echo "EXIT  $?")
+if [ "$KWIN_KEYS_BEFORE" = "b true" ]; then   # the invisible screen left your KWin's shortcuts alone
+  [ "$(kwin_keys)" = "b true" ] && ok "smoothness: your KWin's shortcuts (alt+tab...) still on after it" \
+    || bad "smoothness: your KWin's shortcuts" "turned off by the invisible screen (alt+tab dead)"
+fi
 
 echo
 echo "$PASS passed, $FAIL failed"

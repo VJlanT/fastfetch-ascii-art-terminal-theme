@@ -385,6 +385,8 @@ check(len(set(groups)) == len([g for i, g in enumerate(groups) if i == 0 or grou
 calls, painted = [], []
 w.systemctl = lambda *a: (calls.append(a), type("R", (), {"stdout": "enabled\n" if a[0] == "is-enabled" else ""})())[1]
 w.EXTEND_LOCK = f"{d}/extend.lock"
+w.PUDDLE_LOCK = f"{d}/puddle.lock"
+w.EXT_EDGE_LOCK = f"{d}/ext-edges.lock"
 plasma_was, w.plasma = w.plasma, lambda script: painted.append(script) or ""
 run("on")
 before = w.load()["current"]

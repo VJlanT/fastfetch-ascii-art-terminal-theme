@@ -53,13 +53,15 @@ a desktop wallpaper. Then:
 
 | | |
 |---|---|
-| `Meta+Shift+W` | open / close the sidebar: wallpaper, appearance, effects, actions, system, help, and a terminal; `/` finds anything |
+| `Meta+Shift+W` | open / close the sidebar: the wallpaper, its look, every effect by family, actions, and a terminal; `/` finds anything, `h` says what a line does |
 | `Meta+Ctrl+W` | back into the open sidebar from another window |
 | `liv n` / `liv p` | next / previous wallpaper |
 | `liv r` | a new random mix of effects, faded in (one at each picture while `liv mix on`) |
 | `liv config keep` | keep the mix on now for every picture (`liv config off`: a new one each time again) |
 | `liv set fireflies on` | any effect on or off (`trail`, `dust`, `dark-edges dark`...; `liv set` lists them) |
 | `liv set extend on` | narrow pictures shown extended: their background continued, fading into the black (`liv extend setup` first) |
+| `liv set puddle on` | a puddle of colour around each picture: its edge colours running a little way into the black |
+| `liv set unfold on` | now and then the picture switches to its extended look, with a transition, and later back |
 | `liv stop` / `liv start` | a black screen with nothing running / everything back as it was |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
 | `liv inbox` | name the pictures sent from your phone |
@@ -71,7 +73,7 @@ In the sidebar, `?` lists its keys; its last section, *help*, lists every comman
 ## Documentation
 
 - [The sidebar](docs/sidebar.md): its sections and keys, the terminal and its looks, errors, performance
-- [The living wallpaper](docs/living-wallpaper.md): effects, dark edges, extended pictures, the random mix and its modes, how it stays smooth, saved configurations, test mode, GIFs
+- [The living wallpaper](docs/living-wallpaper.md): effects, dark edges, extended pictures, puddles of colour, the random mix and its modes, how it stays smooth, saved configurations, test mode, GIFs
 - [Photos, logos and wallpapers](docs/terminal-logos.md): adding photos, browsing, removing, settings, wallpaper formats
 - [From your phone](docs/phone-inbox.md): sending pictures through Google Drive, naming them
 - [Commands](docs/commands.md): every `liv` command, in full

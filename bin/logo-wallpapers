@@ -29,6 +29,10 @@ pictures of removed logos are deleted. Run automatically by logo-wallpapers.path
   logo-wallpapers           update the folder (only what changed)
   logo-wallpapers --all     redraw every picture
   logo-wallpapers --formats the wallpapers by format, with their columns
+  logo-wallpapers --puddles make the puddles not made yet (setting Puddle; started by
+                            itself, in the background, while the setting is on)
+  logo-wallpapers --ext-edges make the extensions' edge maps not made yet (dark edges on
+                            an extended picture; started by itself, in the background)
 
 Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_size = 1920x1080
@@ -40,11 +44,13 @@ Settings in ~/.config/logo-convert.conf (all optional):
     wallpaper_cols_square = 200
     wallpaper_cols_portrait = 150
 """
+import fcntl
 import importlib.machinery
 import heapq
 import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -344,7 +350,7 @@ def add_edges():
         return 0
     done = 0
     for f in sorted(os.listdir(LIVE_DIR)):
-        if not f.endswith(".json") or f.endswith(".ext.json"):
+        if not f.endswith(".json") or f.endswith((".ext.json", ".puddle.json")):
             continue
         path = os.path.join(LIVE_DIR, f)
         try:
@@ -375,8 +381,9 @@ def add_extensions():
     while it still fits the picture; take it out if it does not (made again later)."""
     if not os.path.isdir(LIVE_DIR):
         return
+    skip = no_extend()
     for f in sorted(os.listdir(LIVE_DIR)):
-        if not f.endswith(".json") or f.endswith(".ext.json"):
+        if not f.endswith(".json") or f.endswith((".ext.json", ".puddle.json")):
             continue
         path = os.path.join(LIVE_DIR, f)
         try:
@@ -386,11 +393,16 @@ def add_extensions():
             continue
         ext = None
         try:
+            if f[:-5] in skip:                   # turned off (liv extend off NAME): never
+                raise ValueError
             with open(os.path.join(LIVE_DIR, f[:-5] + ".ext.json"), encoding="utf-8") as fh:
                 side = json.load(fh)
             key = {"bw": data.get("bw"), "bh": data.get("bh"), "area": [round(v, 2) for v in data.get("area", [])]}
             if side.get("key") == key and os.path.exists(urllib.parse.unquote(side["ext"]["photo"][len("file://"):])):
                 ext = side["ext"]
+                edge = ext_edge_done(f[:-5], ext)        # its own edge map (dark edges), once made
+                if edge:
+                    ext = dict(ext, edge=edge)
         except (OSError, ValueError, KeyError, TypeError):
             pass
         if data.get("ext") == ext:
@@ -405,12 +417,82 @@ def add_extensions():
         os.replace(tmp, path)
 
 
+def no_extend():
+    """The pictures never to extend (liv extend off NAME): one name a line."""
+    try:
+        with open(os.path.join(os.path.dirname(WALL_STATE), "no-extend"), encoding="utf-8") as fh:
+            return {l.strip() for l in fh if l.strip()}
+    except OSError:
+        return set()
+
+
+# the extensions' own edge maps (dark edges on an extended picture): NAME.ext.edge.png,
+# made in the background (logo-wallpapers --ext-edges), put in the extension when ready
+EXT_EDGE_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-ext-edges.lock")
+
+
+def ext_edge_done(name, ext):
+    """The extension's edge map, if made for its photo as it is now (a file:// URL)."""
+    out = os.path.join(LIVE_DIR, name + ".ext.edge.png")
+    photo = urllib.parse.unquote(ext["photo"][len("file://"):])
+    try:
+        if os.path.getmtime(out) >= os.path.getmtime(photo):
+            return "file://" + urllib.parse.quote(out)
+    except OSError:
+        pass
+    return None
+
+
+def ext_edges_missing():
+    """The extended pictures whose extension has no edge map yet: [(name, ext)]."""
+    out = []
+    for f in live_pictures():
+        try:
+            with open(os.path.join(LIVE_DIR, f), encoding="utf-8") as fh:
+                ext = json.load(fh).get("ext")
+        except (OSError, ValueError):
+            continue
+        if ext and not ext.get("edge") and not ext_edge_done(f[:-5], ext):
+            out.append((f[:-5], ext))
+    return out
+
+
+def make_ext_edges():
+    """Make the missing edge maps of the extensions, one after the other (one run at a time)."""
+    lock = open(EXT_EDGE_LOCK, "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    lock.seek(0); lock.truncate(); lock.write(str(os.getpid())); lock.flush()
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+    made = 0
+    for name, ext in ext_edges_missing():
+        try:
+            edge_map(urllib.parse.unquote(ext["photo"][len("file://"):]), os.path.join(LIVE_DIR, name + ".ext.edge.png"))
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            continue
+        made += 1
+        if made % 20 == 0:
+            add_extensions()                   # shown as they come
+    add_extensions()
+    return made
+
+
 WALL_STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall", "state.json")
 
 
 def extend_wanted():
     """Is your setting Extend on? Not a test sample's (test mode keeps yours aside), and
     never while liv stop is on."""
+    return setting_wanted("Extend") or setting_wanted("Unfold")      # (unfold shows the extensions too)
+
+
+def setting_wanted(key):
+    """Is your setting KEY (a living wallpaper on/off) on? As extend_wanted."""
     try:
         with open(WALL_STATE, encoding="utf-8") as fh:
             st = json.load(fh)
@@ -419,12 +501,298 @@ def extend_wanted():
     if st.get("stopped"):
         return False
     if st.get("test") and isinstance(st["test"].get("fx"), dict):
-        return bool(st["test"]["fx"].get("Extend"))
+        return bool(st["test"]["fx"].get(key))
     try:
         with open(os.path.join(HOME, ".config", "plasma-org.kde.plasma.desktop-appletsrc"), encoding="utf-8") as fh:
-            return any(line.strip() == "Extend=true" for line in fh)
+            return any(line.strip() == f"{key}=true" for line in fh)
     except OSError:
         return False
+
+
+# --- puddles: the edge colours of a picture running a little way into the black ---------
+# (setting Puddle). Made once per picture, beside it: NAME.puddle.jpg, a bigger photo (the
+# original untouched in the middle, the puddle around it), its edge map (dark edges) and
+# NAME.puddle.json, what the wallpaper needs to show it. The picture itself stays exactly
+# as it is without the puddle: same place, size and shape on screen.
+PUDDLE_V = 2                   # raise when the puddle changes: every one is made again
+PUDDLE_DARK = (40, 95)         # the border's strongest colour: no puddle under the first, all of it over the second
+PUDDLE_REACH = 0.105           # how far it may go: this much of the screen's height
+PUDDLE_BLUR = [0, 1, 2, 4, 8, 16]   # blur levels (characters), more and more with distance
+PUDDLE_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-puddle.lock")
+
+
+def puddle_key(data):
+    """What a puddle was made for: made again when it changes."""
+    return {"bw": data.get("bw"), "bh": data.get("bh"), "cols": data.get("cols"), "rows": data.get("rows"),
+            "area": [round(v, 2) for v in data.get("area", [])]}
+
+
+def puddle_wants(data):
+    """Pictures that get a puddle: a photo (not an animation), with its place on screen."""
+    return bool(data.get("photo") and not data.get("frames") and not data.get("still")
+                and data.get("area") and data.get("size") and data.get("cols") and data.get("rows"))
+
+
+def raw_rgb(args, size, stdin=None):
+    """ffmpeg's output as raw RGB bytes (args: inputs and filters)."""
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", *args, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                       input=stdin, capture_output=True, check=True).stdout
+    if len(r) < size:
+        raise ValueError("ffmpeg gave too little")
+    return r
+
+
+def puddle_make(name, data, out_dir):
+    """Make NAME's puddle in out_dir; its description (for the wallpaper), or None when the
+    picture has no room around it."""
+    photo = urllib.parse.unquote(data["photo"][len("file://"):])
+    bw, bh = convert.image_size(photo)
+    cols, rows = data["cols"], data["rows"]
+    ax, ay, aw, ah = data["area"]
+    sw, sh = data["size"]
+    sx, sy = aw / bw, ah / bh                  # the wallpaper stretches the photo over its area
+    cw, ch = aw / cols, ah / rows              # a character on screen
+    want = PUDDLE_REACH * sh
+    mx = int(max(0, min(want, ax, sw - ax - aw)) // cw)    # the margins, in characters,
+    my = int(max(0, min(want, ay, sh - ay - ah)) // ch)    # within the screen
+    if mx < 2 and my < 2:
+        return None
+    # work at a point per character: the photo, mirrored out into the margins
+    W, H = cols, rows
+    small = raw_rgb(["-i", photo, "-vf", f"scale={W}:{H}:flags=area"], W * H * 3)
+    GW, GH = W + 2 * mx, H + 2 * my
+
+    def refl(i, n):
+        if i < 0:
+            i = -i - 1
+        if i >= n:
+            i = 2 * n - 1 - i
+        return min(max(i, 0), n - 1)
+    rx = [refl(x - mx, W) for x in range(GW)]
+    mirror = bytearray(GW * GH * 3)
+    for y in range(GH):
+        row = refl(y - my, H) * W
+        for x in range(GW):
+            s, o = (row + rx[x]) * 3, (y * GW + x) * 3
+            mirror[o:o + 3] = small[s:s + 3]
+    # blurred more and more (all levels in one go, stacked)
+    n = len(PUDDLE_BLUR) - 1
+    chain = f"split={n}" + "".join(f"[s{i}]" for i in range(n)) + ";" + \
+            "".join(f"[s{i}]gblur=sigma={r}[b{i}];" for i, r in enumerate(PUDDLE_BLUR[1:])) + \
+            "".join(f"[b{i}]" for i in range(n)) + f"vstack=inputs={n}"
+    stack = raw_rgb(["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{GW}x{GH}", "-i", "-", "-filter_complex", chain],
+                    GW * GH * 3 * n, stdin=bytes(mirror))
+    levels = [bytes(mirror)] + [stack[i * GW * GH * 3:(i + 1) * GW * GH * 3] for i in range(n)]
+    rnd = random.Random(name)
+    # an irregular outline, like spilled paint: how far it goes varies slowly around
+    cgw, cgh = GW // 32 + 2, GH // 16 + 2
+    coarse = [[rnd.random() for _ in range(cgw)] for _ in range(cgh)]
+
+    def blob(x, y):
+        u, v = x / max(1, GW - 1) * (cgw - 1), y / max(1, GH - 1) * (cgh - 1)
+        i, j = min(int(u), cgw - 2), min(int(v), cgh - 2)
+        fu, fv = u - i, v - j
+        fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+        a = coarse[j][i] * (1 - fu) + coarse[j][i + 1] * fu
+        b = coarse[j + 1][i] * (1 - fu) + coarse[j + 1][i + 1] * fu
+        return a * (1 - fv) + b * fv
+    R = max(1.0, want / cw)                    # the reach, in characters
+    halo = bytearray(GW * GH * 3)
+    for y in range(GH):
+        dy = max(my - y, y - (my + H - 1), 0) * (ch / cw)   # distances in character widths
+        for x in range(GW):
+            dx = max(mx - x, x - (mx + W - 1), 0)
+            if dx == 0 and dy == 0:
+                continue                       # the photo itself goes there
+            dist = math.hypot(dx, dy)
+            far = min(1.0, dist / R)
+            want_r = min(PUDDLE_BLUR[-1], 1 + 0.5 * dist)
+            i0 = max(i for i, r in enumerate(PUDDLE_BLUR[:-1]) if r <= want_r)
+            t = (want_r - PUDDLE_BLUR[i0]) / (PUDDLE_BLUR[i0 + 1] - PUDDLE_BLUR[i0])
+            o = (y * GW + x) * 3
+            c = [levels[i0][o + k] * (1 - t) + levels[i0 + 1][o + k] * t for k in range(3)]
+            # only a coloured border goes on: a dark one already melts into the black (dark
+            # edges), a puddle there would draw a ring. Its brightness nearby, smoothly along it
+            bo = (min(max(y, my), my + H - 1) * GW + min(max(x, mx), mx + W - 1)) * 3
+            bl = max(levels[4][bo], levels[4][bo + 1], levels[4][bo + 2])   # a colour, not just light
+            lit = min(1.0, max(0.0, (bl - PUDDLE_DARK[0]) / (PUDDLE_DARK[1] - PUDDLE_DARK[0])))
+            if lit <= 0:
+                continue
+            lit = lit * lit * (3 - 2 * lit)
+            lum = .299 * c[0] + .587 * c[1] + .114 * c[2]
+            reach = (1 - 0.35 * min(1.0, lum / 220)) * (0.6 + 0.55 * blob(x, y))   # bright: less far
+            f = max(0.0, 1 - far / reach)
+            k = f ** 1.5 * (1 - 0.3 * (1 - f))             # fading all along, a soft end
+            end = max(0.0, 1 - f / 0.25) if f > 0 else 0.0
+            if rnd.random() < 0.5 * end:                    # a few drops where it ends
+                k *= 0.2
+            g = 0.2 + 0.4 * far                             # grain: no stripes of one character
+            k *= max(0.0, 1 - g + 2 * g * rnd.random()) * lit
+            for j in range(3):
+                halo[o + j] = min(255, int(c[j] * k))
+    # full size: the puddle scaled up, the photo itself put back over it, untouched
+    ox, oy = round(mx * cw / sx), round(my * ch / sy)
+    fw, fh = bw + 2 * ox, bh + 2 * oy
+    out = os.path.join(out_dir, name + ".puddle.jpg")
+    tmp = out + ".tmp.jpg"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{GW}x{GH}", "-i", "-",
+                    "-i", photo, "-filter_complex", f"[0:v]scale={fw}:{fh}:flags=bilinear[h];[h][1:v]overlay={ox}:{oy}",
+                    "-frames:v", "1", "-q:v", "2", tmp], input=bytes(halo), capture_output=True, check=True)
+    os.replace(tmp, out)
+    edge = os.path.join(out_dir, name + ".puddle.edge.png")
+    puddle_edge_map(data, photo, halo, W, H, mx, my, edge)
+    nw, nh = fw * sx, fh * sy                  # its area: the same stretch as the photo's
+    url = lambda p: "file://" + urllib.parse.quote(p)
+    return {"photo": url(out), "bw": fw, "bh": fh, "ratio": fh / fw, "cols": round(cols * nw / aw),
+            "rows": round(rows * nh / ah), "grow": nw / aw, "area": [ax - ox * sx, ay - oy * sy, nw, nh], "edge": url(edge)}
+
+
+def puddle_edge_map(data, photo, halo, W, H, mx, my, out):
+    """The edge map (dark edges) of a picture with its puddle: in the middle, the picture's
+    own (made on it alone: the puddle's grain must not stop a dark frame's way out); around
+    it, the puddle's brightness (its way out is straight into the black)."""
+    own = urllib.parse.unquote((data.get("edge") or "")[len("file://"):])
+    if not own or not os.path.exists(own):
+        own = out + ".own.png"
+        edge_map(photo, own)
+    mid = raw_rgb(["-i", own, "-vf", f"scale={W}:{H}:flags=area"], W * H * 3)
+    if own.endswith(".own.png"):
+        os.remove(own)
+    GW, GH = W + 2 * mx, H + 2 * my
+    stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB24, GW)
+    buf = bytearray(stride * GH)
+    for y in range(GH):
+        for x in range(GW):
+            if mx <= x < mx + W and my <= y < my + H:
+                v = mid[((y - my) * W + x - mx) * 3]
+            else:
+                o = (y * GW + x) * 3
+                v = round(.299 * halo[o] + .587 * halo[o + 1] + .114 * halo[o + 2])
+            o = y * stride + x * 4
+            buf[o] = buf[o + 1] = buf[o + 2] = v
+    tmp = out + ".tmp.png"
+    cairo.ImageSurface.create_for_data(buf, cairo.FORMAT_RGB24, GW, GH, stride).write_to_png(tmp)
+    os.replace(tmp, out)
+
+
+def ext_view(data):
+    """The picture as its extension shows it (its wider photo, size and place), or None.
+    Its puddle is made on that: NAME.ext.puddle.*"""
+    ext = data.get("ext")
+    if not ext:
+        return None
+    view = {k: v for k, v in data.items() if k not in ("ext", "edge", "puddle", "extpuddle")}
+    view.update({k: v for k, v in ext.items() if k != "grow"})
+    return view
+
+
+def ext_puddle(pud, data):
+    """An extension's puddle as the wallpaper takes it: its growth counted from the picture
+    itself (the extension's own times the puddle's)."""
+    return dict(pud, grow=pud["grow"] * data["ext"]["grow"]) if pud else pud
+
+
+def live_pictures():
+    """The pictures' own live data files (not what is kept beside them)."""
+    if not os.path.isdir(LIVE_DIR):
+        return []
+    return [f for f in sorted(os.listdir(LIVE_DIR))
+            if f.endswith(".json") and not f.endswith((".ext.json", ".puddle.json"))]
+
+
+def puddle_done(name, data):
+    """Its puddle, if made for the picture as it is now ({} when it has no room for one)."""
+    try:
+        with open(os.path.join(LIVE_DIR, name + ".puddle.json"), encoding="utf-8") as fh:
+            side = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if side.get("v") != PUDDLE_V or side.get("key") != puddle_key(data):
+        return None
+    pud = side.get("puddle")
+    if pud and not os.path.exists(urllib.parse.unquote(pud["photo"][len("file://"):])):
+        return None
+    return pud or {}
+
+
+def add_puddles():
+    """Put each picture's puddle into its live data while it fits the picture; take it out
+    when it does not (made again by --puddles)."""
+    for f in live_pictures():
+        path = os.path.join(LIVE_DIR, f)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        pud = puddle_done(f[:-5], data) or None
+        view = ext_view(data)
+        extpud = ext_puddle(puddle_done(f[:-5] + ".ext", view), data) or None if view else None
+        if data.get("puddle") == pud and data.get("extpuddle") == extpud:
+            continue
+        for key, val in (("puddle", pud), ("extpuddle", extpud)):
+            if val:
+                data[key] = val
+            else:
+                data.pop(key, None)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+
+
+def make_puddles(quiet=True):
+    """Make the puddles not made yet, one picture after the other, while the setting stays
+    on. Only one at a time (a lock, holding its pid: liv stop stops it)."""
+    lock = open(PUDDLE_LOCK, "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0                               # already working
+    lock.seek(0); lock.truncate(); lock.write(str(os.getpid())); lock.flush()
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+    made = 0
+    for i, f in enumerate(live_pictures()):
+        if i % 20 == 0 and not setting_wanted("Puddle"):
+            break                              # turned off (or liv stop): no more
+        name, path = f[:-5], os.path.join(LIVE_DIR, f)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not puddle_wants(data):
+            continue
+        # its own puddle, and its extension's (if it has one)
+        views = [(name, data)] + ([(name + ".ext", ext_view(data))] if data.get("ext") else [])
+        for nm, view in views:
+            if puddle_done(nm, view) is not None:
+                continue
+            try:
+                pud = puddle_make(nm, view, LIVE_DIR)
+            except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+                continue
+            side = os.path.join(LIVE_DIR, nm + ".puddle.json")
+            with open(side + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump({"v": PUDDLE_V, "key": puddle_key(view), "puddle": pud}, fh)
+            os.replace(side + ".tmp", side)
+            made += 1
+        if made % 10 == 0:
+            add_puddles()                      # shown as they come
+        if not quiet:
+            print(f"puddle: {name}")
+    add_puddles()
+    return made
+
+
+def start_puddles():
+    """Make the missing puddles in the background (it returns at once)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    subprocess.Popen([os.path.join(here, "logo-wallpapers"), "--puddles"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def write_live(name, logo, lines, used):
@@ -539,7 +907,9 @@ def sync(redo, new=None):
     if os.path.isdir(LIVE_DIR):
         for f in os.listdir(LIVE_DIR):
             stem = f
-            for end in (".frames.jpg", ".edge.png", ".ext.jpg", ".ext.json", ".json", ".jpg"):
+            for end in (".frames.jpg", ".ext.puddle.edge.png", ".ext.puddle.jpg", ".ext.puddle.json", ".ext.edge.png",
+                        ".puddle.edge.png", ".puddle.jpg", ".puddle.json",
+                        ".edge.png", ".ext.jpg", ".ext.json", ".json", ".jpg"):
                 if f.endswith(end):
                     stem = f[:-len(end)]
                     break
@@ -547,10 +917,17 @@ def sync(redo, new=None):
                 os.remove(os.path.join(LIVE_DIR, f))
     add_edges()                                  # the dark edges map of each (made once)
     add_extensions()                             # the wider photos (extend-pictures) put back
+    if ext_edges_missing():                      # their edge maps (dark edges), in the background
+        here = os.path.dirname(os.path.realpath(__file__))
+        subprocess.Popen([os.path.join(here, "logo-wallpapers"), "--ext-edges"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     if extend_wanted():                          # and the new narrow pictures extended, slowly
         here = os.path.dirname(os.path.realpath(__file__))
         subprocess.Popen([os.path.join(here, "extend-pictures"), "--background"], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    add_puddles()                                # the puddles put back
+    if setting_wanted("Puddle"):                 # and those of new pictures made, in the background
+        start_puddles()
     return logos, made, removed
 
 
@@ -583,6 +960,12 @@ def main():
         return
     if "--formats" in sys.argv[1:]:
         formats()
+        return
+    if "--puddles" in sys.argv[1:]:
+        make_puddles(quiet="-v" not in sys.argv[1:])
+        return
+    if "--ext-edges" in sys.argv[1:]:
+        make_ext_edges()
         return
     os.makedirs(OUT_DIR, exist_ok=True)
     redo = "--all" in sys.argv[1:]

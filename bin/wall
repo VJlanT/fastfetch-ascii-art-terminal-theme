@@ -151,6 +151,33 @@ def live_data(name):
         return {"name": name, "png": "file://" + urllib.parse.quote(os.path.join(PICS, name + ".png"))}
 
 
+# the settings that shape a picture when it comes (not afterwards): the picture carries their
+# values, read back after the settings were written. Plasma does not hand the wallpaper its
+# settings in the order written ("Picture" can come before "Puddle"), so the wallpaper
+# would otherwise take a picture with the previous sample's setting
+SHAPING = ["Extend", "Puddle"]
+
+
+def picture_js(pic):
+    """Javascript (for plasma()) writing the picture PIC to the desktop d, with the values of
+    the shaping settings in it."""
+    return f"""{{
+        const p = JSON.parse({js(json.dumps(pic))});
+        p["with"] = {{}};
+        for (const k of {js(SHAPING)}) {{ const v = d.readConfig(k); p["with"][k] = v === true || v === "true"; }}
+        d.writeConfig("Picture", JSON.stringify(p));
+    }}"""
+
+
+def no_extend_names():
+    """The pictures never extended (liv extend off NAME)."""
+    try:
+        with open(os.path.join(STATE_DIR, "no-extend"), encoding="utf-8") as f:
+            return {l.strip() for l in f if l.strip()}
+    except OSError:
+        return set()
+
+
 def show(name, settings=None):
     """Put one picture on every desktop: centred on black, nothing stretched.
     settings: living wallpaper settings to write first (the picture then comes in with them)."""
@@ -161,7 +188,7 @@ for (const d of desktops()) {{
     if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
     for (const k in settings) d.writeConfig(k, settings[k]);
-    d.writeConfig("Picture", {js(json.dumps(live_data(name)))});
+    {picture_js(live_data(name))}
 }}""")
         return
     show_png(os.path.join(PICS, name + ".png"))
@@ -252,6 +279,9 @@ FX = [
         ("DustThrough", "choice", "off", ["off", "black", "dark"], "  through picture"),
         ("DarkEdges", "choice", "keep", ["keep", "black", "dark", "deep"], "dark edges"),
         ("Extend", "bool", False, None, "extend narrow pictures"),
+        ("Puddle", "bool", False, None, "puddle of colour"),
+        ("Unfold", "bool", False, None, "unfold now and then"),
+        ("UnfoldEvery", "int", 90, (20, 600, 10, "s"), "  every"),
         ("Fireflies", "bool", False, None, "fireflies"),
         ("FirefliesCount", "int", 5, (1, 12, 1, ""), "  how many"),
         ("Trail", "bool", False, None, "pointer trail"),
@@ -1026,7 +1056,7 @@ def test_folder(st):
 
 # the effects a live sample turns off unless it names them (so it shows only its own)
 SAMPLE_OFF = ["Breathe", "Shimmer", "Sweep", "ColourSweep", "Drift", "Cursor", "Ripple", "Decay", "Crt",
-              "Sunlight", "Pulse", "Lens", "Dust", "Fireflies", "Trail", "Extend"]
+              "Sunlight", "Pulse", "Lens", "Dust", "Fireflies", "Trail", "Extend", "Puddle", "Unfold"]
 
 
 TEST_LIVE = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "test-live")
@@ -1071,7 +1101,7 @@ for (const d of desktops()) {{
     if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
     for (const k in settings) d.writeConfig(k, settings[k]);
-    d.writeConfig("Picture", {js(json.dumps(sample.get("data") or live_data(sample.get("picture", ""))))});
+    {picture_js(sample.get("data") or live_data(sample.get("picture", "")))}
 }}""")
     elif path.lower().endswith(".gif"):              # an animated GIF: played live
         picture = test_live(path)
@@ -1079,7 +1109,7 @@ for (const d of desktops()) {{
 for (const d of desktops()) {{
     if (d.wallpaperPlugin != {js(LIVE_PLUGIN)}) d.wallpaperPlugin = {js(LIVE_PLUGIN)};
     d.currentConfigGroup = ["Wallpaper", {js(LIVE_PLUGIN)}, "General"];
-    d.writeConfig("Picture", {js(json.dumps(picture))});
+    {picture_js(picture)}
 }}""")
     else:
         show_png(path)
@@ -1239,6 +1269,8 @@ def status(st):
 UNITS = ["wall.timer", "logo-convert.path", "logo-wallpapers.path", "logo-inbox.timer"]
 WORKERS = ["wall.service", "logo-convert.service", "logo-wallpapers.service", "logo-inbox.service"]
 EXTEND_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-extend.lock")
+PUDDLE_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-puddle.lock")
+EXT_EDGE_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-ext-edges.lock")
 
 
 def systemctl(*args):
@@ -1246,11 +1278,18 @@ def systemctl(*args):
 
 
 def stop_extending():
-    """Stop extend-pictures if it is working in the background (its lock holds its pid)."""
+    """Stop extend-pictures, and the puddles being made, if they work in the background
+    (each lock holds its pid)."""
+    stop_holder(EXTEND_LOCK)
+    stop_holder(PUDDLE_LOCK)
+    stop_holder(EXT_EDGE_LOCK)
+
+
+def stop_holder(lock):
     import fcntl
     import signal
     try:
-        with open(EXTEND_LOCK, "r+") as f:
+        with open(lock, "r+") as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return                                   # nobody holds it: not running
@@ -1516,6 +1555,9 @@ def main():
         if cmd != "undo" and os.environ.get("WALL_WINDOW"):   # from the sidebar
             return in_terminal(run)
         sys.exit(subprocess.run(run).returncode)
+    elif cmd == "extend":                  # extend off / on NAME: the sidebar's "no extension"
+        here = os.path.dirname(os.path.realpath(__file__))
+        sys.exit(subprocess.run([os.path.join(here, "extend-pictures"), *rest]).returncode)
     elif cmd in ("drop", "restore"):
         if cmd == "restore" and not rest:
             sys.exit("liv: which one? liv restore NAME")
@@ -1568,11 +1610,16 @@ def main():
                      "on or off" if kind == "bool" else "#rrggbb" if kind == "color" else f"a number from {extra[0]} to {extra[1]}"))
         fx_write(key, value)
         print(f"liv: {fx_name(key)} {fx_show(value, FX_KEYS[key][0])}")
-        if key == "Extend" and value:                 # the pictures not extended yet: in the background
+        if key in ("Extend", "Unfold") and value:                 # the pictures not extended yet: in the background
             here = os.path.dirname(os.path.realpath(__file__))
             subprocess.Popen([os.path.join(here, "extend-pictures"), "--background"], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             print("liv: narrow pictures show extended once done (in the background; liv extend list)")
+        if key == "Puddle" and value:                 # the puddles not made yet: in the background
+            here = os.path.dirname(os.path.realpath(__file__))
+            subprocess.Popen([os.path.join(here, "logo-wallpapers"), "--puddles"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            print("liv: each picture shows its puddle from the next one, once made (in the background, a few minutes)")
     elif cmd == "json":                     # everything the sidebar shows, in one go
         live = live_data(st["current"]) if st["current"] else {}
         pal = live.get("pal")
@@ -1592,6 +1639,8 @@ def main():
             "preset_on": preset_label((pd["on"] or {}).get("name")),
             "order": st["order"], "current": st["current"], "pal": pal or [],
             "cols": live.get("cols"), "format": live.get("format"), "far": live.get("far") or [],
+            # its extension: has one, or turned off (the sidebar's "no extension")
+            "current_ext": bool(live.get("ext")), "current_noext": st["current"] in no_extend_names(),
             "test": {"on": True, "index": st["test"]["index"], "count": len(st["test"]["files"]),
                      "file": os.path.splitext(st["test"]["files"][st["test"]["index"]])[0], "folder": st["test"]["folder"]}
                     if st["test"] else {"on": False, "folder": test_folder(st),

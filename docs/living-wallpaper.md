@@ -86,7 +86,15 @@ liv extend setup     # once: a Python environment and the models (about 1.1 GB)
 liv set extend on    # show them extended; the ones not done yet are made in the background
 liv extend list      # the narrow pictures, and which are done
 liv extend NAME      # one picture now (again, if done)
+liv extend off NAME  # never extend this one (without NAME: the picture on screen)
+liv extend on NAME   # allow it again
 ```
+
+When an extension looks wrong, `liv extend off` (or *no extension* in the sidebar's
+actions, on the picture on screen) deletes it and its puddle, and the picture is never
+extended again: it shows in its own look at once, keeps its own puddle, and unfold
+skips it. The list is kept in `~/.local/state/logo-wall/no-extend`; `liv extend list`
+shows the ones turned off.
 
 It is done once per picture, before the ASCII conversion (about 20 seconds each, on the
 processor, nothing leaves the computer), by `extend-pictures`:
@@ -112,10 +120,54 @@ already extended still show extended; only new ones are not made.
 The wider photo and its data are kept beside the picture (`live/NAME.ext.jpg`,
 `NAME.ext.json`) and put back after every sync while the picture is the same. The
 wallpaper multiplies the columns by how much wider the picture got, so the characters
-stay the size they were. Switching the setting shows from the next picture: nothing
-jumps. While it is on, every sync extends the new narrow pictures in the background, at
+stay the size they were. Switching the setting changes the picture on screen at once,
+with a transition, as from one picture to another. While it is on (or unfold), every sync extends the new narrow pictures in the background, at
 the lowest priority. The first time, for a whole collection, that takes a few hours.
 
+
+## Puddle of colour
+
+Each picture can have a puddle around it: its edge colours run a little way into the
+black (about a tenth of the screen's height at most), blurring and fading, with an
+irregular outline like spilled paint, so the picture does not end on a hard border.
+
+```sh
+liv set puddle on    # the puddles not made yet are made in the background (a few minutes)
+```
+
+The picture itself stays exactly as it is without the puddle: same place, size and
+shape on screen. Like the edge maps, it needs nothing installed: `logo-wallpapers
+--puddles` makes it, about half a second a picture, at a point per character: the
+picture mirrored out into the black, blurred more and more with distance, faded, with
+grain all along (a smooth gradient becomes stripes of one character in ASCII), and
+bright edges reach less far (a white background must not light the whole screen). A
+picture with no room around it gets none.
+
+Only a coloured border goes on: where the picture's border is dark (it already melts
+into the black, all the more with dark edges), there is no puddle, so no ring is drawn
+around it; between a dark stretch and a coloured one, the puddle comes in gradually.
+Dark edges work as without the puddle: the picture keeps its own edge map, and what is
+dim in the puddle melts with the rest.
+
+It is kept beside the picture (`live/NAME.puddle.jpg`, its edge map for dark edges, and
+`NAME.puddle.json`), about 0.15 MB a picture, and put back after every sync while the
+picture is the same. Switching the setting changes the picture on screen at once, with
+a transition. An extended picture (`liv set extend on`) gets its own puddle, made around
+the extension (`NAME.ext.puddle.*`): its sides already fade into the black, so it shows
+above and below.
+
+
+## Unfold now and then
+
+```sh
+liv set unfold on          # now and then the picture switches to its extended look, and later back
+liv set unfold-every 90    # seconds between two switches (20 to 600)
+```
+
+For the pictures that have an extension (it makes them, like extend): every so often
+the picture opens out to its extended look, with the transition, and later folds back.
+With extend on, it is the other way round: the extended picture folds to its own look
+for a while. A new picture always comes in its own look first.
 ## Smooth, always
 
 Nothing on the wallpaper is meant to pop. Every change follows the same rules, whatever

@@ -66,7 +66,9 @@ COMMANDS = [
      "liv extend setup     install what it needs, once (about 1.1 GB)\n"
      "liv extend           extend every narrow picture not done yet (~20 s each)\n"
      "liv extend NAME      this picture (again)\n"
-     "liv extend list      the narrow pictures, and which are done\n"
+     "liv extend list      the narrow pictures, and which are done (or off)\n"
+     "liv extend off [NAME] never extend this one (the picture on screen without NAME)\n"
+     "liv extend on NAME   allow it again\n"
      "liv set extend on    show them extended (new pictures get done in the background)"),
     ("effects", "liv config", "", "saved configurations",
      "liv config                 the saved ones ([x]: on now)\n"

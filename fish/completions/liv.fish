@@ -47,11 +47,11 @@ complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subc
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from on delete use' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from random' -a all -d 'a random mix, kept for every picture'
 complete -c liv -n '__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set folder' -a 'on off next prev'
-complete -c liv -n '__fish_seen_subcommand_from extend; and test (count (commandline -opc)) -eq 2' -a 'setup list'
+complete -c liv -n '__fish_seen_subcommand_from extend; and test (count (commandline -opc)) -eq 2' -a 'setup list off on'
 complete -c liv -n '__fish_seen_subcommand_from logo; and not __fish_seen_subcommand_from next prev name compare palette' -a 'next prev name compare palette'
 complete -c liv -n '__fish_seen_subcommand_from compare palette' -a "$logos"
 complete -c liv -n '__fish_seen_subcommand_from inbox; and not __fish_seen_subcommand_from status' -a status -d 'what waits in Drive'
 complete -c liv -n '__fish_seen_subcommand_from inbox' -l yes -d 'no questions'
 complete -c liv -n '__fish_seen_subcommand_from sidebar; and not __fish_seen_subcommand_from go key go-key shell' -a 'go key go-key shell'
-complete -c liv -n '__fish_seen_subcommand_from set; and test (count (commandline -opc)) -eq 2' -a 'transition transition-colour speed columns breathe shimmer sweep night-dim colour-mode colour-by-hour cycle cycle-source cycle-period colour-sweep extend fps'
+complete -c liv -n '__fish_seen_subcommand_from set; and test (count (commandline -opc)) -eq 2' -a 'transition transition-colour speed columns breathe shimmer sweep night-dim colour-mode colour-by-hour cycle cycle-source cycle-period colour-sweep extend puddle unfold fps'
 complete -c liv -n '__fish_seen_subcommand_from help' -a 'next prev mix windows stop start status show list browse slideshow live set config test extend remove undo restore logo inbox sidebar'

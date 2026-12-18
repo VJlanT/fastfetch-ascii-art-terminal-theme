@@ -15,7 +15,7 @@ gradually, frame after frame: they pass.
     smooth.py dust fireflies    only these
     smooth.py --keep       keep all the frames (in the folder it prints)
 
-Needs qml6, kwin_wayland, and at least 3 pictures made for the living wallpaper.
+Needs qml6, kwin_wayland, dbus-run-session, and at least 3 pictures made for the living wallpaper.
 Called by test.sh."""
 import glob
 import json
@@ -153,7 +153,7 @@ def your_samples(folder):
         settings = {k: False for k in w.SAMPLE_OFF}
         settings.update(DarkEdges="keep", DustThrough="off")
         settings.update(sample.get("settings", {}))
-        pic = w.live_data(sample.get("picture", ""))
+        pic = sample.get("data") or w.live_data(sample.get("picture", ""))   # as liv test shows it
         if not pic.get("photo"):
             continue
         at = 0.5 + len(steps) * every
@@ -212,8 +212,8 @@ def pops(folder, moments, only_moments=False):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     keep = "--keep" in sys.argv
-    if not shutil.which("qml6") or not shutil.which("kwin_wayland"):
-        print("SKIP  smoothness: needs qml6 and kwin_wayland")
+    if not shutil.which("qml6") or not shutil.which("kwin_wayland") or not shutil.which("dbus-run-session"):
+        print("SKIP  smoothness: needs qml6, kwin_wayland and dbus-run-session")
         return 0
     pics = pictures()
     if not pics:
@@ -248,7 +248,9 @@ def main():
         f.write("wait\n")
     os.chmod(script, 0o755)
     sock = f"liv-smooth-{os.getpid()}"
-    subprocess.run(["kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--socket", sock,
+    # on a bus of its own: on yours, this KWin would take over your KWin's shortcuts and,
+    # when it ends, leave them off (alt+tab and every other KWin shortcut dead)
+    subprocess.run(["dbus-run-session", "--", "kwin_wayland", "--virtual", "--no-lockscreen", "--no-global-shortcuts", "--socket", sock,
                     "--width", "1920", "--height", "1080", "--exit-with-session", script],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    env=dict(os.environ, WAYLAND_DISPLAY=sock),

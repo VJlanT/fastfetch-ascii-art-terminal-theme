@@ -236,7 +236,9 @@ vec3 modeColourWith(float mode, float cycleOn, vec3 cy0, vec3 cy1, vec3 cy2,
         if (abs(n.x * 0.7 + n.y * 0.3 - ph) < 0.09 && csweep > 0.999) return c;
     }
     float m = forcePal > 0.5 ? 1.0 : mode;
-    if (cycleOn > 0.5 && m < 0.5) m = 1.0;
+    // cycling goes through 3 colours: in a mode without a palette (original, white,
+    // boosted) it takes the nearest of them, as the palette mode does
+    if (cycleOn > 0.5 && (m < 0.5 || m > 3.5)) m = 1.0;
     if (m < 0.5) return c;
     if (m > 3.5 && m < 4.5) return vec3(1.0);
     if (m > 4.5) return boosted(c);

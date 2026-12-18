@@ -56,6 +56,8 @@ Kirigami.FormLayout {
     property string cfg_DustThrough
     property string cfg_DarkEdges
     property alias cfg_Extend: extend.checked
+    property alias cfg_Unfold: unfold.checked
+    property alias cfg_Puddle: puddle.checked
     property alias cfg_ColourByHour: byHour.checked
     property alias cfg_Cycle: cycle.checked
     property alias cfg_CyclePeriod: cyclePeriod.value
@@ -194,6 +196,8 @@ Kirigami.FormLayout {
         onPicked: v => root.cfg_DarkEdges = v
     }
     QQC2.CheckBox { id: extend; text: "Extend narrow pictures: their background continued on both sides, fading into the black (made by liv extend)" }
+    QQC2.CheckBox { id: unfold; text: "Unfold now and then: the picture switches to its extended look, and later back" }
+    QQC2.CheckBox { id: puddle; text: "Puddle of colour: each picture's edge colours run a little way into the black (made in the background)" }
     QQC2.CheckBox { id: dust; text: "Dust: faint characters drifting up through the black" }
     Choice {
         Kirigami.FormData.label: "Dust through the picture:"

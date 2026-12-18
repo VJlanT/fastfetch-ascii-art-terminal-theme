@@ -10,7 +10,10 @@ photo (setting Extend) and turns it into characters like any other.
                                the cut-out models in ~/.rembg (downloaded on first use)
   extend-pictures              extend every narrow picture not done yet
   extend-pictures NAME...      these pictures (again, if done)
-  extend-pictures --list       the narrow pictures, and which are done
+  extend-pictures --list       the narrow pictures, and which are done (or turned off)
+  extend-pictures off [NAME]   never extended (the picture on screen without NAME): its
+                               extension and its puddle deleted, never made again
+  extend-pictures on NAME      allowed again (made in the background if extend or unfold is on)
   extend-pictures --background the same as without arguments, quietly, at low priority,
                                only one at a time (what the sync and liv set extend on use)
 
@@ -48,6 +51,74 @@ LAMA_MODEL = os.path.join(MODELS, "lama_fp32.onnx")
 LAMA_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx"
 LIVE_DIR = os.environ.get("LIV_LIVE_DIR") or os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
 LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "living-ascii-extend.lock")
+# the pictures you do not want extended (one name a line; logo-wallpapers reads it too)
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall")
+NO_EXTEND = os.path.join(STATE_DIR, "no-extend")
+
+
+def no_extend():
+    try:
+        with open(NO_EXTEND, encoding="utf-8") as f:
+            return {l.strip() for l in f if l.strip()}
+    except OSError:
+        return set()
+
+
+def save_no_extend(names):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = NO_EXTEND + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("".join(n + "\n" for n in sorted(names)))
+    os.replace(tmp, NO_EXTEND)
+
+
+def on_screen():
+    try:
+        with open(os.path.join(STATE_DIR, "state.json"), encoding="utf-8") as f:
+            return json.load(f).get("current")
+    except (OSError, ValueError):
+        return None
+
+
+def turn(off, names):
+    """extend-pictures off/on: never extend these pictures, or allow it again."""
+    if not names:
+        if not off:
+            sys.exit("extend-pictures: which one? extend-pictures on NAME (extend-pictures --list: the ones off)")
+        cur = on_screen()
+        if not cur:
+            sys.exit("extend-pictures: which one? extend-pictures off NAME")
+        names = [cur]
+    skip = no_extend()
+    for n in names:
+        if not os.path.exists(os.path.join(LIVE_DIR, n + ".json")):
+            sys.exit(f"extend-pictures: no living wallpaper called {n}")
+        if off:
+            skip.add(n)
+            for end in (".ext.jpg", ".ext.json", ".ext.edge.png", ".ext.puddle.jpg", ".ext.puddle.edge.png", ".ext.puddle.json"):
+                try:
+                    os.remove(os.path.join(LIVE_DIR, n + end))
+                except OSError:
+                    pass
+            d = load(n)
+            if "ext" in d or "extpuddle" in d:
+                d.pop("ext", None); d.pop("extpuddle", None)
+                path = os.path.join(LIVE_DIR, n + ".json")
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+                os.replace(path + ".tmp", path)
+            print(f"extend-pictures: {n}: never extended (extend-pictures on {n}: again)")
+        else:
+            skip.discard(n)
+            print(f"extend-pictures: {n}: may be extended again (made in the background if extend or unfold is on)")
+    save_no_extend(skip)
+    here = os.path.dirname(os.path.realpath(__file__))
+    if off and on_screen() in names and os.environ.get("LIV_NO_RESHOW") is None:
+        # the picture on screen: shown again, without it (a transition, as for another)
+        subprocess.run([os.path.join(here, "wall"), "set", on_screen()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not off:
+        subprocess.Popen([os.path.abspath(__file__), "--background"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
 
 EXT_V = 1          # the version of the method: older extensions are made again
 W = 160            # work width: about a pixel per character column
@@ -119,12 +190,12 @@ def done(name, d):
 
 
 def narrow():
-    out = []
+    out, skip = [], no_extend()
     for f in sorted(os.listdir(LIVE_DIR)) if os.path.isdir(LIVE_DIR) else []:
-        if not f.endswith(".json") or f.endswith(".ext.json"):
+        if not f.endswith(".json") or f.endswith((".ext.json", ".puddle.json")):
             continue
         name = f[:-5]
-        if name.startswith("zz-t-"):                      # the test suite's own pictures
+        if name.startswith("zz-t-") or name in skip:      # the test suite's own pictures; turned off
             continue
         try:
             d = load(name)
@@ -413,6 +484,9 @@ def run(names, quiet=False):
             if not side_cols(d):
                 print(f"extend-pictures: {n} is wide enough already (or animated)")
                 continue
+            if n in no_extend():
+                print(f"extend-pictures: {n} is turned off (extend-pictures on {n} first)")
+                continue
             todo.append((n, d))
     else:
         todo = [(n, d) for n, d in narrow() if not done(n, d)]
@@ -449,7 +523,11 @@ def main(argv):
     if argv[:1] == ["--list"]:
         for n, d in narrow():
             print(("done  " if done(n, d) else "      ") + n)
+        for n in sorted(no_extend()):
+            print("off   " + n)
         return
+    if argv[:1] in (["off"], ["on"]):
+        return turn(argv[0] == "off", argv[1:])
     if not ready():
         if os.path.exists(VPY) and os.path.realpath(sys.prefix) != os.path.realpath(VENV):
             os.execv(VPY, [VPY, os.path.abspath(__file__)] + argv)   # its own environment

@@ -24,6 +24,38 @@ Window {
     LayerShell.Window.anchors: LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
     LayerShell.Window.layer: LayerShell.Window.LayerTop
     LayerShell.Window.exclusionZone: 0
+    // which screen (system › sidebar › screen): the laptop's, the other one, or the one with
+    // the mouse (where the compositor puts it). Taken when the window appears: a change
+    // hides it and shows it again there
+    LayerShell.Window.wantsToBeOnActiveScreen: !twinOf && screenPref === "mouse"
+    // (Qt puts a window on the screen its place is on: both are given)
+    readonly property var target: pickScreen(twinOf ? "other" : screenPref === "both" ? "laptop" : screenPref)
+    screen: target
+    x: target ? target.virtualX : 0
+    y: target ? target.virtualY : 0
+    readonly property string screenPref: arg("screen") || prefs.screen      // (--screen=: the tests)
+    // both: a second sidebar on the other screen (its twin: its own terminal, the same
+    // settings), opened, closed and moved with this one
+    property var twinOf: null                    // (set on the twin: the first one)
+    property var twin: null
+    function makeTwin() {
+        if (twinOf || twin || (testing && !arg("screen")) || screenPref !== "both" || Qt.application.screens.length < 2) return;
+        const c = Qt.createComponent(Qt.resolvedUrl("wall-panel.qml"));
+        // (its screen comes from its place: see target)
+        if (c.status === Component.Ready) twin = c.createObject(null, {twinOf: win, visible: false});
+        if (twin) Qt.callLater(() => { if (twin) twin.visible = true; });
+    }
+    function dropTwin() { if (twin) { twin.destroy(); twin = null; } }
+    function setScreen(v) {                      // (on the first one)
+        prefs.screen = v;
+        if (v === "both") makeTwin(); else dropTwin();
+        if (!testing) refocus();                 // shown again, there
+    }
+    function pickScreen(which) {
+        const all = Qt.application.screens;
+        const laptop = all.find(s => /^(eDP|LVDS|DSI)/.test(s.name)) || all[0];
+        return which === "other" ? (all.find(s => s.name !== laptop.name) || laptop) : laptop;
+    }
     // the keyboard on demand: the sidebar takes it when it opens or is clicked, and alt+tab
     // still goes to the other windows (it stays on screen beside them). Tests (--test)
     // never take the keyboard away from the person at the computer.
@@ -146,13 +178,14 @@ Window {
     }
     Timer { interval: 3000; repeat: true; running: true; onTriggered: win.refresh() }
     Component.onCompleted: {
+        Qt.callLater(makeTwin);
         refresh(); loadCommands();
         if (arg("current")) loadPreview(arg("current"));   // the picture at the same time as the rest
     }
     // the sidebar slides in once it is drawn: its lines and its picture (1.2 s at most),
     // so nothing moves after it appears
     property bool shown: false
-    function showNow() { if (!shown) { shown = true; slide.start(); requestActivate(); } }
+    function showNow() { if (!shown) { shown = true; slide.start(); if (!twinOf) requestActivate(); } }
     readonly property bool ready: info.on !== undefined          // its data, and its picture if it has one
         && (!info.current || preview.name === info.current || !!(info.test && info.test.on))
     onReadyChanged: if (ready) showNow()
@@ -160,11 +193,16 @@ Window {
     // closing: back out to the left, then quit, or (performance: in background) hide
     // and wait for the next opening, which then needs no start
     property bool hidden: false
-    function close() { if (!slideOut.running && !hidden) slideOut.start(); }
+    function close() {
+        if (twinOf) { twinOf.close(); return; }  // the twin: both go
+        if (twin) twin.slideAway();
+        slideAway();
+    }
+    function slideAway() { if (!slideOut.running && !hidden) slideOut.start(); }
     NumberAnimation {
         id: slideOut; target: panel; property: "x"; to: -win.width; duration: 160; easing.type: Easing.InCubic
         onFinished: {
-            if (!prefs.background || testing) { Qt.quit(); return; }
+            if (!win.twinOf && (!prefs.background || testing)) { Qt.quit(); return; }   // (the twin with it)
             win.hidden = true; win.visible = false;
             win.picking = false; win.helping = 0; win.ask = null;
             keys.forceActiveFocus();
@@ -184,10 +222,11 @@ Window {
         visible = true;
         keys.forceActiveFocus();
         refresh(); openTimer.restart();               // slides in once drawn, as at the start
+        if (twin) twin.reopen();
     }
     // `wall panel` asks by a request file: "toggle STAMP" or "go STAMP" (read and answered with
     // XMLHttpRequest, allowed by wall); rewriting it tells wall the request was seen
-    readonly property string closeFile: arg("close-file")
+    readonly property string closeFile: twinOf ? "" : arg("close-file")      // (the first one answers)
     property string lastAsk: ""
     Timer {
         interval: win.hidden ? 60 : 120; repeat: true; running: win.closeFile !== ""
@@ -232,8 +271,8 @@ Window {
     function loadPreview(name) {
         if (!name) return;
         previewWant = name;
-        // as many columns as fit across, at most 28 rows
-        run(["preview", name, String(Math.floor((width - 28) / 4.9)), "28"], (out, code) => {
+        // as many columns as fit across, at most 18 rows
+        run(["preview", name, String(Math.floor((width - 28) / 4.9)), "18"], (out, code) => {
             if (code !== 0 || name !== previewWant) return;     // one asked for since: skip
             try { preview = JSON.parse(out); } catch (e) {}
         });
@@ -256,7 +295,7 @@ Window {
     readonly property var groups: [
         {id: "transitions", title: "transitions", keys: ["Transition", "TransitionColour", "Speed"]},
         {id: "motion", title: "motion", keys: ["Columns", "Breathe", "BreatheMin", "BreatheMax", "BreathePeriod", "Drift", "DriftAmount", "DriftPeriod"]},
-        {id: "characters", title: "characters", keys: ["DarkEdges", "Extend", "Shimmer", "ShimmerAmount", "Ripple", "RippleEvery", "Decay", "DecayEvery"]},
+        {id: "characters", title: "characters", keys: ["DarkEdges", "Extend", "Puddle", "Unfold", "UnfoldEvery", "Shimmer", "ShimmerAmount", "Ripple", "RippleEvery", "Decay", "DecayEvery"]},
         {id: "light", title: "light", keys: ["Sweep", "SweepEvery", "ColourSweep", "Sunlight", "LightStrength", "LightFrom", "LightTo", "Crt", "CrtStrength", "NightDim"]},
         {id: "extras", title: "extras", keys: ["Cursor", "Dust", "DustThrough", "Fireflies", "FirefliesCount", "Trail", "TrailLength", "Pulse", "PulseStrength", "Lens", "LensSize"]},
         {id: "colours", title: "colours", keys: ["ColourMode", "Palette", "ColourByHour", "Cycle", "CycleSource", "CyclePeriod", "Custom1", "Custom2", "Custom3"]}
@@ -264,10 +303,10 @@ Window {
     readonly property var perfKeys: ["Fps", "PauseCovered", "BatteryFps"]
     // one section open at a time, remembered between openings (not in tests)
     readonly property bool testing: Qt.application.arguments.indexOf("--test") >= 0
-    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "wallpaper"; property string fam: "transitions"; property string tv: "classic"; property bool background: false }
-    readonly property var oldIds: ({picture: "wallpaper", configurations: "appearance", transitions: "effects", motion: "effects",
-                                    characters: "effects", light: "effects", extras: "effects", colours: "effects",
-                                    performance: "system", tests: "system"})
+    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "wallpaper"; property string fam: "transitions"; property string tv: "classic"; property bool background: false; property string screen: "laptop" }
+    // the effects' families are sections of their own (there was an "effects" section around them)
+    readonly property var oldIds: ({picture: "wallpaper", configurations: "appearance", effects: prefs.fam || "transitions",
+                                    performance: "system"})
     property string openId: testing ? "wallpaper" : (oldIds[prefs.open] || prefs.open)
     // inside effects: one family open at a time
     property string famId: testing ? "transitions" : prefs.fam
@@ -285,9 +324,15 @@ Window {
         const i = rows.findIndex(x => x.kind === "head" && x.id === id);
         if (i >= 0) list.currentIndex = i;
     }
+    // short names, so none is cut (h says what each does)
+    readonly property var shortLabels: ({Extend: "extend", Puddle: "puddle", Unfold: "unfold", Crt: "old screen", TransitionColour: "in colour",
+        Cursor: "cursor", Sweep: "light sweep", Pulse: "music pulse", Lens: "mouse lens", Trail: "pointer trail",
+        DustThrough: "  through", NightDim: "dim at night", Palette: "colours", ColourByHour: "by the hour",
+        Cycle: "cycling", ColourSweep: "colour sweep", DarkEdges: "dark edges"})
     function fxItems() {
         const all = {};
-        for (const sec of info.fx || []) for (const it of sec.items) all[it.key] = it;
+        for (const sec of info.fx || []) for (const it of sec.items)
+            all[it.key] = shortLabels[it.key] ? Object.assign({}, it, {label: shortLabels[it.key]}) : it;
         return all;
     }
     function onNames(items, keys) {      // the effects that are on, by their names
@@ -297,28 +342,23 @@ Window {
     function summary(id) {
         const s = info, t = s.test || {}, v = fxItems(), val = k => v[k] ? v[k].value : undefined;
         switch (id) {
-        case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " in " + String(t.folder || "").split("/").pop();
-        case "wallpaper": return t.on ? "waiting for the tests" : !s.on ? "slideshow off" : (s.paused ? "paused" : "next in " + countdown()) + " · every " + human(s.every) + " · " + (s.live ? "live" : "still");
+        // (a few words each: the line shows them whole)
+        case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " samples";
+        case "wallpaper": return t.on ? "waiting" : !s.on ? "off" : s.paused ? "paused" : "next in " + countdown();
         case "appearance":
-            if (!s.live) return "still pictures (drawn: live for more)";
+            if (!s.live) return "still pictures";
             if (s.preset_on) return "kept: " + s.preset_on;
-            return s.random ? "mix: " + (s.mood || "balanced") + (s.bw ? " · black & white" : "") : "your own settings";
-        case "effects": {
-            if (!s.live) return "drawn: live, in wallpaper";
-            const on = [val("Transition")].concat(...groups.filter(g => g.id !== "transitions").map(g => onNames(v, g.keys)));
-            return on.join(" · ");
-        }
-        case "system": return (s.live ? "wallpaper " + val("Fps") + " fps · " : "") + "sidebar " + (prefs.background ? "in background" : "quits")
-                            + " · tests " + (t.on ? "on" : "off");
-        case "help": return commands.length + " commands, to copy";
-        case "actions": return s.inbox ? s.inbox + " phone picture" + (s.inbox > 1 ? "s" : "") + " to name" : "windows, inbox, compare, remove, undo";
+            return s.random ? "mix: " + (s.mood || "balanced") : "your settings";
+        case "system": return s.live ? val("Fps") + " fps" : "";
+        case "help": return commands.length + " commands";
+        case "actions": return s.inbox ? s.inbox + " to name" : "";
         case "transitions": return val("Transition") + (val("TransitionColour") ? " · colour" : "") + " · " + Number(val("Speed")).toFixed(1) + "x";
         case "motion": return [val("Columns") === 0 ? (s.cols || "auto") + " columns" : val("Columns") + " columns"].concat(onNames(v, ["Breathe", "Drift"])).join(" · ");
-        case "colours": return [val("ColourMode"), val("Palette")].concat(val("Cycle") ? ["cycling " + val("CycleSource")] : []).concat(val("ColourByHour") ? ["by hour"] : []).join(" · ");
+        case "colours": return [val("ColourMode"), val("Palette")].concat(val("Cycle") ? ["cycling"] : []).concat(val("ColourByHour") ? ["by hour"] : []).join(" · ");
         }
         const g = groups.find(x => x.id === id);
         const on = g ? onNames(v, g.keys) : [];
-        return on.length ? on.join(" · ") : "off";
+        return on.length > 3 ? on.slice(0, 2).join(" · ") + " +" + (on.length - 2) : on.length ? on.join(" · ") : "off";
     }
     function head(r, id, title, force) {
         const open = force || openId === id;
@@ -336,14 +376,20 @@ Window {
         return left === 0 ? "now" : h ? h + ":" + two(m) + ":" + two(sec) : m + ":" + two(sec);
     }
     property var rows: []
+    // the tests' lines: test mode, and the sample on screen (on) or the folder (off)
+    function testRows(r, t) {
+        r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: !!t.on});
+        if (t.on) { r.push({kind: "test", key: "testpic", label: "test picture"}); return; }
+        const base = f => String(f || "").split("/").pop();
+        const folders = (t.folders || []).map(base);
+        if (folders.length > 1)
+            r.push({kind: "wall", key: "testfolder", label: "folder", type: "choice", choices: folders, value: base(t.folder), paths: t.folders});
+    }
     // all: every section and family open, without showing it (the search reads it)
     function buildRows(all) {
         const s = info, r = [], t = s.test || {};
         // tests: on top and open while they run, and the slideshow waits
-        if (t.on && head(r, "tests", "tests", true)) {
-            r.push({kind: "wall", key: "testmode", label: "test mode", type: "bool", value: true});
-            r.push({kind: "test", key: "testpic", label: "test picture"});
-        }
+        if (t.on && head(r, "tests", "tests", true)) testRows(r, t);
         if (head(r, "wallpaper", "wallpaper", all)) {
             if (t.on) {
                 r.push({kind: "act", key: "paused", label: "slideshow", text: "waiting for the tests"});
@@ -352,11 +398,9 @@ Window {
             } else {
                 r.push({kind: "pic", key: "picture", label: "picture"});
                 r.push({kind: "wall", key: "changing", label: "changing", type: "bool", value: !s.paused});
-                if (s.next_at) r.push({kind: "act", key: "nextin", label: "next in", text: ""});
                 r.push({kind: "wall", key: "every", label: "every", type: "choice", choices: everyChoices, value: human(s.every)});
                 r.push({kind: "wall", key: "order", label: "order", type: "choice", choices: ["random", "name"], value: s.order});
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
-                r.push({kind: "act", key: "shell", label: "terminal's logo", text: "the last one opened, on the desktop"});
             }
         }
         // how it looks overall: the mix, and the configurations that keep a look
@@ -383,19 +427,18 @@ Window {
         }
         // every setting by hand, by family (one open at a time); fine settings only when
         // their effect is on, your colours only when cycling through them
-        if (s.live && !t.on && head(r, "effects", "effects", all)) {
+        if (s.live && !t.on) {
             const items = fxItems(), placed = {};
             const gs = groups.map(g => ({id: g.id, title: g.title, keys: g.keys.filter(k => items[k])}));
             for (const g of gs) for (const k of g.keys) placed[k] = true;
             for (const k of perfKeys) placed[k] = true;
             const rest = Object.keys(items).filter(k => !placed[k]);
             gs.find(g => g.id === "extras").keys.push(...rest);
-            if (s.random && !s.preset_on) r.push({kind: "sub", text: "the mix is on: it redraws these at the next picture"});
-            else if (s.preset_on) r.push({kind: "sub", text: s.preset_on + " is kept: changes here last until unchecked"});
+            const note = s.random && !s.preset_on ? "the mix is on: it redraws these at the next picture"
+                       : s.preset_on ? s.preset_on + " is kept: changes here last until unchecked" : "";
             for (const g of gs) {
-                const open = all || famId === g.id;
-                r.push({kind: "fam", id: g.id, label: g.title, open: open});
-                if (!open) continue;
+                if (!head(r, g.id, g.title, all)) continue;
+                if (note) r.push({kind: "sub", text: note});
                 let parent = null;
                 for (const k of g.keys) {
                     const it = items[k];
@@ -412,11 +455,14 @@ Window {
             const n = s.inbox || 0;
             r.push({kind: "act", key: "hidewin", label: "hide windows", text: "only the picture stays"});
             r.push({kind: "act", key: "showwin", label: "show windows", text: "all of them again"});
+            if (s.on && !t.on) r.push({kind: "act", key: "shell", label: "terminal's logo", text: "on the desktop"});
             r.push({kind: "act", key: "inbox", label: "phone inbox", note: n ? n + " to name" : "", text: n ? "name them" : "fetch and name"});
             if (s.current) {
                 r.push({kind: "act", key: "compare", label: "compare", text: "logo and wallpaper"});
                 r.push({kind: "act", key: "browse", label: "browse", text: "the wallpapers"});
                 r.push({kind: "act", key: "drop", label: "remove", text: "this wallpaper"});
+                if (s.current_ext) r.push({kind: "act", key: "noext", label: "no extension", text: "for this picture, for good"});
+                else if (s.current_noext) r.push({kind: "act", key: "yesext", label: "extension", text: "allow it again"});
             }
             r.push({kind: "act", key: "undo", label: "undo", text: "the last removal"});
         }
@@ -430,16 +476,8 @@ Window {
                     r.push(Object.assign({kind: "fx"}, items[k], {label: "  " + ({Fps: "frames/second", PauseCovered: "stop if covered", BatteryFps: "battery fps"}[k] || items[k].label.trim())}));
             }
             r.push(...sidebarRows());
-            if (!t.on) {
-                r.push({kind: "group", label: "tests", text: (t.count || 0) + " pictures in " + String(t.folder || "").split("/").pop()});
-                r.push({kind: "wall", key: "testmode", label: "  test mode", type: "bool", value: false});
-                const base = f => String(f || "").split("/").pop();
-                const folders = (t.folders || []).map(base);
-                if (folders.length > 1)
-                    r.push({kind: "wall", key: "testfolder", label: "  folder", type: "choice", choices: folders, value: base(t.folder),
-                            paths: t.folders});
-            }
         }
+        if (!t.on && head(r, "tests", "tests", all)) testRows(r, t);
         // every command of living-ascii, by group (⏎ copies one)
         if (commands.length && head(r, "help", "help", all)) {
             let g = null;
@@ -525,6 +563,7 @@ Window {
         const v = r.value;
         switch (r.type) {
         case "bool": return span("[", dim) + (v ? span("x", accent) : span(" ", dim)) + span("]", dim)
+                          + (r.key === "changing" && v && info.next_at ? span("  next in ", dim) + span(countdown(), white) : "")
                           + (r.key === "bw" && v ? span("  with the " + (info.mood || "") + " mix", grey) : "")
                           + (r.key === "random" && v && kept() ? span("  paused: a configuration is kept", grey) : "");
         case "choice": {
@@ -568,7 +607,7 @@ Window {
         const cursor = sel ? span("▌", accent) : span(" ", dim);
         // an option of an option (amount of shimmer...): a branch from the one above it
         let label;
-        const ind = r.fam ? span("  ", dim) : "", w = r.fam ? 15 : 17;      // inside an open family: indented
+        const ind = "", w = 17;
         if (r.label.startsWith("  ")) {
             const i = rows.indexOf(r), next = rows[i + 1];
             const last = !next || !next.label || !next.label.startsWith("  ");
@@ -603,10 +642,19 @@ Window {
     }
     // performance: the sidebar stays in the background when closed (opens at once)
     function sidebarRows() {
-        return [{kind: "group", label: "sidebar", text: prefs.background ? "stays in background" : "quits when closed"},
+        return [{kind: "group", label: "sidebar", text: (prefs.background ? "stays in background" : "quits when closed") + " · " + prefs.screen},
+                {kind: "pref", key: "screen", label: "  screen", type: "choice", choices: ["laptop", "other", "both", "mouse"], value: prefs.screen},
                 {kind: "pref", key: "background", label: "  in background", type: "bool", value: prefs.background}];
     }
     function set(r, v) {
+        if (r.kind === "pref" && r.key === "screen") {
+            prefs.screen = v;
+            (twinOf || win).setScreen(v);
+            buildRows();
+            say({laptop: "the sidebar opens on the laptop's screen", other: "the sidebar opens on the other screen",
+                 both: "a sidebar on each screen", mouse: "the sidebar opens on the screen with the mouse"}[v], false);
+            return;
+        }
         if (r.kind === "pref") {
             prefs.background = v;
             buildRows();
@@ -670,6 +718,7 @@ Window {
         if (r.key === "hidewin" || r.key === "showwin") { act(["windows", r.key === "hidewin" ? "hide" : "show"]); return; }
         if (r.key === "shell") { act(["shell"]); return; }
         if (r.key === "drop") { askDrop(); return; }
+        if (r.key === "noext" || r.key === "yesext") { act(["extend", r.key === "noext" ? "off" : "on", info.current]); return; }
         if (r.type === "bool" || r.type === "choice") { step(r, 1); return; }
         if (r.type === "color") { ask = {row: r, text: r.value.replace("#", "")}; return; }
     }
@@ -692,7 +741,7 @@ Window {
         if (r.kind === "preset") return k("⏎", r.on ? "uncheck: back to before" : "check: put it on") + (r.random ? "" : k("x", "delete"));
         if (r.kind === "act") return k("⏎", "do it") + k("/", "find");
         if (r.type === "color") return k("⏎", "type it") + k("/", "find");
-        return k("h/l", "change") + k("/", "find");
+        return k("←→", "change") + k("h", "about") + k("/", "find");
     }
     function move(d) {
         let i = list.currentIndex;
@@ -720,7 +769,7 @@ Window {
             const branch = r.label.startsWith("  ");
             const name = branch && parent && r.fam ? parent + " " + r.label.trim() : r.label.trim();   // shimmer amount
             if (!branch) parent = r.label.trim();
-            out.push({name: name, where: titles[sec] + (r.fam ? " › " + r.fam : ""), sec: sec, fam: r.fam || "", row: r});
+            out.push({name: name, where: titles[sec] + (r.fam && r.fam !== sec ? " › " + r.fam : ""), sec: sec, fam: r.fam && r.fam !== sec ? r.fam : "", row: r});
         }
         // the values of a choice too: "night" finds mode: night, "typein" the transition
         for (const x of out.slice())
@@ -786,7 +835,9 @@ Window {
     function tvCursor() { if (tv.shellPid > 0) run(["panel", "cursor", String(tv.shellPid), tvTyping ? "show" : "hide"]); }
     onTvTypingChanged: tvCursor()
     Connections { target: tv; function onShellPidChanged() { win.tvCursor(); } }
-    function enterTv() { tv.enter(); }
+    // the terminal folds away (only its bottom bar): t opens it to type, esc folds it back
+    property bool tvOpen: false
+    function enterTv() { tvOpen = true; Qt.callLater(() => tv.enter()); }
     // the TV's frame, remembered: classic, tv, retro (swipe, its dots, or < >)
     property string tvStyle: testing ? "classic" : prefs.tv === "crt" ? "retro" : prefs.tv
     function switchTv(d) {
@@ -807,6 +858,124 @@ Window {
     property var ask: null
     // ---- ? : every key, and the liv letter that does the same in a terminal ----------
     property int helping: 0            // 1: the keys, 2: every command of living-ascii
+    // h (or i): a few lines on what the line under the cursor does, above the terminal (again: gone)
+    property bool describing: false
+    readonly property var about: ({
+        // effects
+        Transition: "How one picture turns into the next. morph: the characters change shape; focus: from blurred to sharp; typein: typed in like a terminal; fade: a cross-fade; cut: at once.",
+        TransitionColour: "The transition also goes through colour, not only through the characters' shapes. A little slower.",
+        Speed: "How fast the transitions go: 1 is normal, 2 twice as fast, 0.5 twice as slow.",
+        Columns: "How many characters across the picture: more is finer, fewer is chunkier. 0: as the picture was made.",
+        Breathe: "The picture slowly gets finer and coarser again, as if breathing.",
+        BreatheMin: "The coarsest it gets while breathing, in characters across.",
+        BreatheMax: "The finest it gets while breathing, in characters across.",
+        BreathePeriod: "Seconds for one whole breath, in and out.",
+        Drift: "The photo slides and zooms slowly under the characters, like a slow camera.",
+        DriftAmount: "How much it zooms while drifting: 0.08 is up to 8 percent.",
+        DriftPeriod: "Seconds for one slow sway back and forth.",
+        DarkEdges: "Dark parts that reach the picture's border melt into the black around it. keep: as it is; black: only what is nearly black (often nothing shows); dark, deep: more and more of it melts.",
+        Extend: "Narrow pictures are shown wider: their own background continued on both sides, fading into the black. For the pictures liv extend has made.",
+        Unfold: "Now and then the picture switches to its extended look, with a transition, and later back. For pictures with an extension (liv extend makes them).",
+        UnfoldEvery: "Seconds between two switches of the look.",
+        Puddle: "A puddle of colour around each picture: its edge colours run a little way into the black, then fade. Dark borders get none.",
+        Shimmer: "A few characters keep changing, like a faint shimmer on the picture.",
+        ShimmerAmount: "The share of characters shimmering: 0.03 is 3 in a hundred.",
+        Ripple: "Now and then a slow ring spreads through the characters, like a drop in water.",
+        RippleEvery: "Seconds between two ripples.",
+        Decay: "Now and then patches of characters crumble away and build up again.",
+        DecayEvery: "Seconds between two crumbles.",
+        Sweep: "A band of light passes over the picture now and then.",
+        SweepEvery: "Seconds between two sweeps of light.",
+        ColourSweep: "A band passes over the picture showing its original colours. Invisible in the original colour mode (they are already the original ones).",
+        Sunlight: "A light crosses the picture with the hours of the day, from where it rises to where it sets.",
+        LightStrength: "How strong the sunlight is (0.1 to 1).",
+        LightFrom: "The hour the sunlight rises.",
+        LightTo: "The hour the sunlight sets.",
+        Crt: "An old screen: a band rolling down, scanlines and a slight flicker.",
+        CrtStrength: "How strong the old screen look is (0.1 to 1).",
+        NightDim: "The picture gets dimmer at night.",
+        Cursor: "A terminal cursor under the art, typing the picture's name now and then.",
+        Dust: "Faint characters drifting up through the black, like dust in light.",
+        DustThrough: "Whether the dust also crosses the picture. off: only the black; black: its near-black parts too; dark: its dark parts too.",
+        Fireflies: "A few points of light wander through the black and light the picture up as they pass.",
+        FirefliesCount: "How many fireflies.",
+        Trail: "Moving the pointer leaves a trail of characters that scatter like dust.",
+        TrailLength: "Seconds a pointer trail lasts.",
+        Pulse: "The picture pulses with the music playing. Only the sound level, measured on this computer.",
+        PulseStrength: "How strong the music pulse is (0.1 to 1).",
+        Lens: "Finer characters around the mouse pointer, like a magnifying glass.",
+        LensSize: "The radius of the mouse lens, in pixels.",
+        ColourMode: "How the characters are coloured. original: the photo's colours; palette: its 3 main colours; mono: one; duo: two; white; boosted: the photo's, stronger.",
+        Palette: "Which 3 colours the palette uses. main: the most used; spread: the 3 farthest apart.",
+        ColourByHour: "The hour of the day chooses the colour mode.",
+        Cycle: "The colours slowly step through a palette.",
+        CycleSource: "Which colours cycling goes through: the picture's own, a preset palette, all of them (tour) or yours (custom).",
+        CyclePeriod: "Seconds for each step of the colour cycle.",
+        Custom1: "Your first colour, for the custom palette (⏎ to type it).",
+        Custom2: "Your second colour, for the custom palette (⏎ to type it).",
+        Custom3: "Your third colour, for the custom palette (⏎ to type it).",
+        Fps: "Frames a second while something moves. Fewer is lighter on the computer.",
+        PauseCovered: "Stops moving while a maximized or fullscreen window hides the desktop.",
+        BatteryFps: "Frames a second at most on battery. 0: as when plugged in.",
+        // the wallpaper, the mix, the rest
+        testmode: "Shows the test samples instead of the slideshow, one at a time, to try effects on chosen pictures.",
+        testpic: "The test sample on screen: ←/→ for the previous or next one.",
+        testfolder: "The folder the test samples come from.",
+        paused: "The slideshow waits while test mode is on.",
+        start: "The slideshow is off: start it.",
+        picture: "The picture on screen: ←/→ for the previous or next one, / to find one by name.",
+        changing: "Whether the slideshow changes the picture by itself, and the time left before the next one.",
+        every: "How often the picture changes.",
+        order: "random: every picture once before any repeats; name: in alphabetical order.",
+        drawn: "live: drawn in characters that move, with the effects; still: plain still images, lighter.",
+        shell: "Puts on the desktop the logo of the last terminal you opened.",
+        random: "The mix: a new random set of effects at every picture. While it is on, it replaces your own effects at the next picture.",
+        mixnow: "Draws a new mix right now.",
+        mode: "The mix's mood. auto: by the hour; vivid: many effects; balanced; focus: one or two quiet ones; night: calm and dim.",
+        bw: "The mix keeps white characters, whatever colours it picks.",
+        presetrandom: "Keeps one of your saved configurations, drawn by chance, for every picture.",
+        presetkeep: "Keeps the mix on screen now, for every picture.",
+        presetsave: "Saves the settings on now as a configuration, under a name you type.",
+        hidewin: "Minimizes every window: only the picture stays.",
+        showwin: "Brings back every window hidden.",
+        inbox: "Pictures sent from your phone: fetch them and give them names.",
+        compare: "Shows the terminal logo and the wallpaper side by side.",
+        browse: "Browse all the wallpapers.",
+        drop: "Removes the picture on screen from the wallpapers (asks first).",
+        undo: "Puts back the last picture removed.",
+        noext: "This picture is never shown extended any more: its extension and its puddle are deleted, and never made again. It changes on screen at once.",
+        yesext: "This picture may be extended again: made in the background if extend or unfold is on.",
+        background: "Whether the sidebar stays in the background when closed (opens faster) or quits.",
+        screen: "Which screen the sidebar opens on: the laptop's, the other one, both (one on each, each with its own terminal), or the one with the mouse."
+    })
+    readonly property var aboutFam: ({
+        transitions: "How one picture turns into the next.",
+        motion: "How finely the picture is drawn, and how it moves.",
+        characters: "What happens to the characters and to the picture's borders.",
+        light: "Light passing over the picture, and old-screen looks.",
+        extras: "Things in the black around the picture, the mouse and the music.",
+        colours: "How the characters are coloured."
+    })
+    readonly property var aboutHead: ({
+        tests: "Test samples: chosen pictures with chosen effects, to try things.",
+        wallpaper: "The slideshow: which picture, how often, and how it is drawn.",
+        appearance: "The mix of effects, and your saved configurations.",
+        actions: "One-off actions: windows, the phone inbox, removing a picture.",
+        system: "How smoothly the wallpaper runs, and how the sidebar closes.",
+        help: "Every living-ascii command: ⏎ copies one, to paste in a terminal."
+    })
+    function aboutText(r) {
+        if (!r) return "";
+        if (r.kind === "fx" || r.kind === "wall" || r.kind === "act" || r.kind === "pref" || r.kind === "test" || r.kind === "pic")
+            return about[r.key] || r.text || "";
+        if (r.kind === "fam") return aboutFam[r.id] || "";
+        if (r.kind === "head") return aboutHead[r.id] || aboutFam[r.id] || "";
+        if (r.kind === "preset") return r.random ? "A saved configuration, kept by chance for every picture: " + (r.text || "")
+                                                 : "A saved configuration: " + (r.text || "") + ". ⏎ puts it on, x deletes it.";
+        if (r.kind === "cmd") return (r.text || "") + (r.liv ? "  (liv " + r.liv + ")" : "");
+        if (r.kind === "group") return r.label.trim() + ": " + (r.text || "");
+        return r.text || "";
+    }
     property var commands: []
     function loadCommands() {
         run(["commands", "--json"], (out, code) => {
@@ -819,10 +988,11 @@ Window {
     function copy(text) { clip.text = text; clip.selectAll(); clip.copy(); }
     // only keys that move or show: what does something is in the sections (⏎ on its line)
     readonly property var helpKeys: [
-        ["j k  ↓ ↑", "move", ""], ["h l  ← →", "change the value", ""], ["⏎ space", "do it / open, close", ""],
+        ["j k  ↓ ↑", "move", ""], ["← → l", "change the value", ""], ["⏎ space", "do it / open, close", ""],
         ["g G", "top / bottom", ""], ["/", "find a setting, action or picture", "liv show NAME"],
         ["x", "delete a configuration (y: sure)", "liv config delete"], ["e", "the last error, whole", ""],
-        ["t", "type in the terminal (esc: back)", ""], ["v V", "the terminal's look", ""],
+        ["t", "open the terminal, type (esc: fold it)", ""], ["v V", "the terminal's look", ""],
+        ["h", "what the line does (h again: hide)", ""],
         ["?", "this list (again: every command)", "liv help"], ["q esc", "close", "liv"]
     ]
 
@@ -897,13 +1067,14 @@ Window {
             if (k === Qt.Key_Escape || k === Qt.Key_Q) close();
             else if (k === Qt.Key_Down || k === Qt.Key_J || k === Qt.Key_Tab) move(1);
             else if (k === Qt.Key_Up || k === Qt.Key_K || k === Qt.Key_Backtab) move(-1);
-            else if (k === Qt.Key_Left || k === Qt.Key_H) step(r, -1);
+            else if (k === Qt.Key_Left) step(r, -1);
             else if (k === Qt.Key_Right || k === Qt.Key_L) step(r, 1);
             else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) activate(r);
             else if (k === Qt.Key_X && rows[list.currentIndex] && rows[list.currentIndex].kind === "preset" && !rows[list.currentIndex].random)
                 ask = {row: rows[list.currentIndex], text: "", mode: "delete"};
             else if (k === Qt.Key_Slash && !(info.test && info.test.on)) openPicker();
             else if (t === "?") helping = 1;
+            else if (k === Qt.Key_H || k === Qt.Key_I) describing = !describing;
             else if (k === Qt.Key_T) enterTv();
             else if (t === "<" || t === ">") switchTv(t === ">" ? 1 : -1);
             else if (k === Qt.Key_V) switchTv(mods & Qt.ShiftModifier ? -1 : 1);
@@ -963,7 +1134,7 @@ Window {
             Item {
                 visible: !(win.info.test && win.info.test.on) && !win.helping
                 width: parent.width
-                height: visible ? 250 : 0
+                height: visible ? 165 : 0
                 clip: true
                 Column {
                     id: prevCol
@@ -1116,6 +1287,26 @@ Window {
             id: foot
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 14; rightMargin: 14; bottomMargin: 12 }
             spacing: 6
+            Column {                                         // i: what the line under the cursor does
+                visible: win.describing && !win.picking && !win.helping
+                width: parent.width
+                spacing: 2
+                Line {
+                    text: win.span("about ", win.accent) + win.span("─".repeat(Math.max(1, win.cols - 6 - 10)), win.dim)
+                          + win.span("  h", win.white) + win.span(" hide", win.dim)
+                }
+                Text {
+                    width: parent.width
+                    font.family: win.fontName
+                    font.pixelSize: 14
+                    lineHeight: 1.15
+                    color: win.grey
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    text: win.aboutText(win.rows[list.currentIndex]) || "nothing to say about this line"
+                }
+            }
             Line {
                 visible: win.picking                         // only while picking: how to filter, how to go back
                 text: win.picking
@@ -1127,8 +1318,8 @@ Window {
             Line {                                           // the terminal's header, with its keys
                 readonly property string keysText: win.tvTyping
                     ? win.span("esc", win.white) + win.span(" back to the menu", win.dim)
-                    : win.span("v", win.white) + win.span(" look   ", win.dim) + win.span("t", win.white) + win.span(" type", win.dim)
-                readonly property int keysLen: win.tvTyping ? 20 : 15
+                    : win.span("t", win.white) + win.span(" open", win.dim)
+                readonly property int keysLen: win.tvTyping ? 20 : 6
                 text: win.span("terminal ", win.tvTyping ? win.accent : win.white)
                       + win.span("─".repeat(Math.max(1, win.cols - 9 - keysLen - 2)) + "  ", win.tvTyping ? win.accent : win.dim)
                       + keysText
@@ -1147,7 +1338,8 @@ Window {
                     : win.lastError && win.messageBad ? win.span("✗ " + win.fit(win.message, win.cols - 34), win.accent) + win.span(" · ", win.dim) + win.span("e", win.white)
                     : win.message ? win.span(win.message, win.messageBad ? win.accent : win.grey)
                     : win.span("$ ", win.accent) + win.span(win.lastCmd || "liv", win.grey)
-                onLeave: keys.forceActiveFocus()
+                open: win.tvOpen
+                onLeave: { win.tvOpen = false; keys.forceActiveFocus(); }
                 onSwitchStyle: (d) => win.switchTv(d)
 
                 Rectangle {                                  // e: the whole error, over the terminal

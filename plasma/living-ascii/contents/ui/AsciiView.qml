@@ -53,6 +53,22 @@ Item {
     readonly property bool dust: c("Dust", false)
     readonly property real fireflies: c("Fireflies", false) ? Math.max(1, Math.min(12, Number(c("FirefliesCount", 5)))) : 0
     readonly property bool extend: c("Extend", false)
+    readonly property bool puddle: c("Puddle", false)
+    // unfold: now and then the picture switches to its extended look (or back), every so often
+    readonly property bool unfold: c("Unfold", false)
+    readonly property real unfoldEvery: Math.max(1, Number(c("UnfoldEvery", 90)))
+    property bool unfolded: false                // switched from the look it came with
+    Timer {
+        id: unfoldTimer
+        interval: view.unfoldEvery * 1000; repeat: true
+        running: view.unfold && !view.paused
+        onTriggered: {
+            if (!view.picA || !view.picA.ext || view.waiting || view.trans) return;   // none, or busy: next time
+            view.unfolded = !view.unfolded;
+            view.receive(true);
+        }
+    }
+    onUnfoldChanged: if (!unfold && unfolded) { unfolded = false; shapeApply.restart(); }
     readonly property real edgeLevel: ({black: 14, dark: 34, deep: 60})[c("DarkEdges", "keep")] || 0
     readonly property real dustThrough: ({black: 12, dark: 30})[c("DustThrough", "off")] || 0
     // dust through the picture: off, its black parts (luma under 12), or its dark ones (under 30)
@@ -349,22 +365,47 @@ Item {
     function edgeReady(i) { const p = pics[i], e = edgeOf(i); return p && p.edge && e.status === Image.Ready ? 1 : 0; }
 
     onPictureJsonChanged: receive()
+    // Extend or Puddle switched on its own (the picture unchanged): the picture on screen
+    // takes it, with a transition, once nothing is arriving. It uses our settings, not the
+    // ones the picture carries (those were the settings when it came)
+    onExtendChanged: shapeApply.restart()
+    onPuddleChanged: shapeApply.restart()
+    Timer {
+        id: shapeApply; interval: 600
+        onTriggered: {
+            if (view.waiting || view.trans) { restart(); return; }
+            view.receive(true);
+        }
+    }
     Component.onCompleted: { receive(); Qt.callLater(() => view.veilReady = true); }
 
-    function receive() {
+    function receive(ours) {
         let p;
         try { p = JSON.parse(pictureJson); } catch (e) { return; }
         if (!p || !p.name) return;
-        // extended (extend-pictures): the wider photo instead, its own size and area; it comes
-        // with the picture, so switching the setting shows from the next picture (nothing jumps)
-        if (extend && p.ext) {
+        // extended (extend-pictures): the wider photo instead, its own size and area.
+        // The settings that shape it: the values it carries (written with it by wall: Plasma
+        // may hand them to us after the picture), else (or switched since: ours) ours
+        if (!ours) { shapeApply.stop(); unfolded = false; if (unfoldTimer.running) unfoldTimer.restart(); }
+        const w = ours ? {} : p.with || {};
+        const extendIt = (w.Extend !== undefined ? w.Extend : extend) !== unfolded;   // (unfolded: the other look)
+        const puddleIt = w.Puddle !== undefined ? w.Puddle : puddle;
+        if (extendIt && p.ext) {
             for (const k in p.ext) p[k] = p.ext[k];
-            delete p.edge;                                   // the edge map is the narrow photo's
+            if (!p.ext.edge) delete p.edge;                  // (the narrow photo's: not this one's)
+            // and its puddle, made around the extension (its sides fade out: above and below)
+            if (puddleIt && p.extpuddle) for (const k in p.extpuddle) p[k] = p.extpuddle[k];
+        } else if (puddleIt && p.puddle) {
+            // its puddle (logo-wallpapers --puddles): a bigger photo, the picture itself the
+            // same on screen, and the edge map made on it
+            for (const k in p.puddle) p[k] = p.puddle[k];
         }
         p.look = looks();                                    // the levels it comes with
         lookApply.stop();
         if (transAnim.running) { transAnim.stop(); finish(); }
-        if (picA && picA.name === p.name) {                // same picture, redrawn
+        // same picture, redrawn (its photo the same): in place. Shown otherwise (its
+        // extension or puddle came, or went): a transition, as for another picture
+        if (picA && picA.name === p.name && (picA.photo || "") === (p.photo || "")) {
             pics = front === 0 ? [p, pics[1]] : [pics[0], p];
             return;
         }

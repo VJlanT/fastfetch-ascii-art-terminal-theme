@@ -17,6 +17,8 @@ Item {
     property string shellName: "shell"
     property string captionText: ""
     property color dim: "#555555"
+    // folded: only its bottom bar shows (the shell keeps running behind)
+    property bool open: true
     readonly property var styles: ["classic", "tv", "retro"]
     readonly property bool typing: term.status === Loader.Ready && term.item.typing
     readonly property int shellPid: term.status === Loader.Ready ? term.item.shellPid : 0
@@ -31,13 +33,15 @@ Item {
     readonly property var scr: style === "tv"
         ? Qt.rect(8, 8, width - 16, boxH - 16)
         : Qt.rect(0, 0, width, boxH)
-    readonly property real capY: boxH + 6
+    property real capY: open ? boxH + 6 : 0
     implicitHeight: capY + 18
+    Behavior on capY { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     Behavior on implicitHeight { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
     // ---- the frames --------------------------------------------------------------------
     Rectangle {                                              // tv: a flat rounded case
         width: parent.width; height: tv.boxH
+        visible: tv.open
         opacity: tv.style === "tv" ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 220 } }
         radius: 12
@@ -52,6 +56,7 @@ Item {
         Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         Behavior on height { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
         id: glass
+        visible: tv.open
         color: "#000000"
         radius: tv.style === "retro" ? 6 : tv.style === "tv" ? 7 : 2
         border.width: tv.style === "tv" ? 0 : 1

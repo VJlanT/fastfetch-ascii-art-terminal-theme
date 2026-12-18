@@ -46,6 +46,12 @@ LOCK="${XDG_RUNTIME_DIR:-/tmp}/living-ascii-extend.lock"
 pid=$(cat "$LOCK" 2>/dev/null || true)
 if [[ "$pid" =~ ^[0-9]+$ ]] && grep -q extend-pictures "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
 rm -f "$LOCK"
+pid=$(cat "${XDG_RUNTIME_DIR:-/tmp}/living-ascii-puddle.lock" 2>/dev/null || true)   # the puddles being made
+if [[ "$pid" =~ ^[0-9]+$ ]] && grep -q logo-wallpapers "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/living-ascii-puddle.lock"
+pid=$(cat "${XDG_RUNTIME_DIR:-/tmp}/living-ascii-ext-edges.lock" 2>/dev/null || true)   # the extensions' edge maps
+if [[ "$pid" =~ ^[0-9]+$ ]] && grep -q logo-wallpapers "/proc/$pid/cmdline" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/living-ascii-ext-edges.lock"
 if [ -d "$HOME/.local/share/living-ascii" ]; then
   rm -rf "$HOME/.local/share/living-ascii"; say "removed  $HOME/.local/share/living-ascii (environment and LaMa)"
 fi
