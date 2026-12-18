@@ -149,11 +149,15 @@ def complete(path):
 
 def wait_until_stable(path, timeout=30):
     """Wait until the file has stopped growing and is a complete JPEG or GIF, so a
-    photo that is still being copied is never read half-written."""
+    photo that is still being copied is never read half-written. None: it went away
+    meanwhile (taken back, renamed): nothing to do."""
     last = -1
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        size = os.path.getsize(path)
+        try:
+            size = os.path.getsize(path)
+        except FileNotFoundError:
+            return None
         if size == last and size > 0 and complete(path):
             return True
         last = size
@@ -373,12 +377,19 @@ def move_to_failed(path, reason):
 
 def process(path):
     name = os.path.basename(path)
-    if not wait_until_stable(path):
+    ready = wait_until_stable(path)
+    if ready is None:
+        log(f"{name}: gone before it could be read (skipped)")
+        return False
+    if not ready:
         move_to_failed(path, f"not a complete {'GIF' if is_gif(path) else 'JPEG'} after 30 s")
         return False
     try:
         lines, cols, rows, trimmed, narrowed = plan(path)
     except Exception as e:
+        if not os.path.exists(path):                 # gone while it was read
+            log(f"{name}: gone before it could be read (skipped)")
+            return False
         move_to_failed(path, e)
         return False
     stem = os.path.splitext(name)[0]

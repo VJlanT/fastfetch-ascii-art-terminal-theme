@@ -161,11 +161,15 @@ nearly every row, not on average, and the picture is normal right after it. A wi
 band is a frame, part of the picture: kept. To see which pictures have one:
 `~/.local/lib/living-ascii/edge-lines ~/.local/share/fastfetch-ascii-art-terminal-theme/live/NAME.jpg`.
 
-Only a coloured border goes on: where the picture's border is dark (it already melts
-into the black, all the more with dark edges), there is no puddle, so no ring is drawn
-around it; between a dark stretch and a coloured one, the puddle comes in gradually.
-Dark edges work as without the puddle: the picture keeps its own edge map, and what is
-dim in the puddle melts with the rest.
+Only a coloured border goes on into a puddle. A dim or dark border only dissolves into
+the black, over about ten characters, at a distance that varies along it: no puddle there
+(it would draw a ring around it), but no straight cut either, which is what a dim but
+textured border (rock, foliage in shadow) would leave if it simply stopped. Between a
+dark stretch and a coloured one, the puddle comes in gradually.
+Dark edges work as without the puddle: the picture keeps its own edge map, and so does
+its border as it dissolves (as visible as the picture beside it, giving way to the
+puddle's own brightness further out). A flat dark frame melts away with its dissolve;
+a textured dim border stays as long as the picture next to it, then thins out.
 
 It is kept beside the picture (`live/NAME.puddle.jpg`, its edge map for dark edges, and
 `NAME.puddle.json`), about 0.15 MB a picture, and put back after every sync while the

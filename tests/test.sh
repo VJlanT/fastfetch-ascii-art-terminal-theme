@@ -195,6 +195,10 @@ sys.exit(0 if near >= 0.9 else 1)
 EOF
 else echo "SKIP  accuracy vs website (needs ~/Downloads/MontanaPalmers.txt and its photo)"; fi
 
+while read -r line; do
+  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
+done < <(python3 -I "$HERE/convert_gone.py" 2>&1)
+
 echo "== phone inbox (logo-inbox), against a stand-in rclone"
 while read -r line; do
   case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
@@ -418,14 +422,23 @@ again = m.puddle_make("zz-t-pud", data, tempfile.mkdtemp())
 assert again == {**p, "photo": again["photo"], "edge": again["edge"]}, "not the same each time"
 full = dict(data, area=[0, 0, 1920, 1080], cols=300, rows=150)
 assert m.puddle_make("zz-t-pud", full, d) is None, "no room, yet a puddle"
-# a dark border (it melts into the black with dark edges): no puddle, no ring around it
+# a dark border: no puddle (it would draw a ring), only a short dissolve into the black,
+# never brighter than the border; and its dark-edges map as low as the frame's own (with
+# dark edges, a flat dark frame and its dissolve melt away together)
 dark = os.path.join(d, "dark.jpg")
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x1c1c1c:s=720x890", "-frames:v", "1", dark], check=True)
 q = m.puddle_make("zz-t-dark", dict(data, photo="file://" + dark), d)
 out = m.raw_rgb(["-i", os.path.join(d, "zz-t-dark.puddle.jpg")], q["bw"] * q["bh"] * 3)
-w = q["bw"]; ox = (w - 720) // 2
-side = [out[(y * w + x) * 3] for y in range(0, q["bh"], 5) for x in range(0, ox - 2)]
-assert max(side) < 12, ("a puddle around a dark border", max(side))
+w = q["bw"]; ox = (w - 720) // 2; oy = (q["bh"] - 890) // 2
+nearby = [out[(y * w + x) * 3] for y in range(oy + 50, oy + 840, 5) for x in range(ox - 20, ox - 2)]
+far = [out[(y * w + x) * 3] for y in range(0, q["bh"], 5) for x in range(0, max(1, ox - 110))]
+assert max(nearby) <= 0x1c + 6 and sum(nearby) / len(nearby) > 8, ("not a dissolve of the border", max(nearby), sum(nearby) / len(nearby))
+assert max(far) < 8, ("a puddle around a dark border", max(far))
+ep = os.path.join(d, "zz-t-dark.puddle.edge.png")              # (a point per character)
+gw, gh = m.convert.image_size(ep); gx, gy = (gw - 150) // 2, (gh - 90) // 2
+em = m.raw_rgb(["-i", ep], gw * gh * 3)
+mapped = [em[(y * gw + x) * 3] for y in range(gy + 5, gy + 85) for x in range(max(0, gx - 4), gx)]
+assert max(mapped) <= 0x1c + 6, ("its dark-edges map higher than the frame's: a ring with dark edges", max(mapped))
 EOF
   python3 -I - <<'EOF' && ok "edge-lines: a thin dark line at an edge found and taken away; clean pictures, frames, half lines and dark pictures left alone" || bad "edge-lines" "see above"
 import importlib.machinery, os
@@ -506,7 +519,7 @@ old, new = band(None), band(core)
 assert new[0] < 6 and new[-1] < 6, ("not out at the ends", new)
 assert new[4] > 25 and new[5] > 25, ("nothing over the picture", new)
 # (the picture: the middle half, tenths 2.5 to 7.5; the sides fade over the rest)
-assert new[1] > old[1] + 8 and new[8] > old[8] + 8, ("a band over the picture alone", old, new)
+assert new[1] > 25 and new[8] > 25, ("a band over the picture alone", old, new)
 assert new[0] < new[1] < new[2] and new[9] < new[8] < new[7], ("not fading as the sides", new)
 EOF
   python3 -I - <<'EOF' && ok "puddle: put back after a sync while it fits; taken out when the picture changed, made again; only photos; the extension's own" || bad "puddle: after a sync" "see above"
