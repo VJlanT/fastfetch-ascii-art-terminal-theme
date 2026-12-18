@@ -218,6 +218,13 @@ def attach(name, ext):
 
 
 # --- the work ---------------------------------------------------------------------
+def edge_lines():
+    """edge-lines, beside this program: the thin dark lines at a picture's edges."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("edge_lines", os.path.join(here, "edge-lines")).load_module()
+
+
 class Extender:
     def __init__(self):
         import numpy as np
@@ -440,11 +447,24 @@ class Extender:
         out[:, :n] = band[:, :n] * (a * fade[None, :])[..., None] + ext[:, :n] * (1 - a)[..., None]
         return out
 
+    @staticmethod
+    def without_edge_lines(P):
+        """The photo without the thin dark lines at its edges (a crop's leftover): see
+        edge-lines. Next to the sides made here they would draw a dark line between the
+        picture and its extension (and a side made from one starts dark: the picture
+        seems to stop there). A photo with none is returned as it is."""
+        np = __import__("numpy")
+        h, w = P.shape[:2]
+        rgb = np.ascontiguousarray(P, np.uint8).tobytes()
+        out = edge_lines().clean(rgb, w, h)
+        return P if out is rgb else np.frombuffer(out, np.uint8).reshape(h, w, 3).copy()
+
     def extend(self, name, d):
         np, Image = self.np, self.Image
         e = side_cols(d)
         photo = path_of(d["photo"])
-        im = Image.open(photo).convert("RGB")
+        P0 = self.without_edge_lines(np.asarray(Image.open(photo).convert("RGB")))   # (its crop lines: gone)
+        im = Image.fromarray(P0)
         h = max(B + 2, round(im.height * W / im.width))
         img = np.asarray(im.resize((W, h), Image.BOX), np.uint8)
         mask = self.mask(im, h)
@@ -455,7 +475,7 @@ class Extender:
         rows = lambda info: np.interp(np.linspace(0, h - 1, P.shape[0]), np.arange(h), info["wgt"])
         R = self.with_lama(self.render(right, P, h, e), self.lama_band(P), rows(right))
         L = self.with_lama(self.render(left, P[:, ::-1], h, e), self.lama_band(P[:, ::-1]), rows(left))[:, ::-1]
-        full = np.clip(np.concatenate([L, P, R], 1), 0, 255).astype(np.uint8)
+        full = np.clip(np.concatenate([L, P0.astype(np.float32), R], 1), 0, 255).astype(np.uint8)
         out = os.path.join(LIVE_DIR, name + ".ext.jpg")
         tmp = out + ".tmp.jpg"
         Image.fromarray(full).save(tmp, quality=92)

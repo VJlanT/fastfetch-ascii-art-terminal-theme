@@ -29,9 +29,18 @@ import time
 import urllib.parse
 
 HOME = os.path.expanduser("~")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
 LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
-DONE = os.path.join(HOME, "Pictures", "logos-in", "done")
-PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
+DONE = os.path.join(SETTINGS.get("photos_in"), "done")
+PICS = SETTINGS.get("wallpapers_dir")
 DESK = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "desktop.json")
 LAST = os.path.join(HOME, ".cache", "logo-last-drop")
 SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")

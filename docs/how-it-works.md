@@ -71,8 +71,8 @@
 | | |
 |---|---|
 | Logos | `~/.config/fastfetch/logos/*.txt` |
-| Photos | `~/Pictures/logos-in/done/` |
-| Wallpapers | `~/Pictures/logo-wallpapers/*.png` |
+| Photos | `~/Pictures/logos-in/done/` (by default: `liv settings`) |
+| Wallpapers | `~/Pictures/logo-wallpapers/*.png` (by default: `liv settings`) |
 | Living wallpaper data | `~/.local/share/fastfetch-ascii-art-terminal-theme/live/` (with the extended pictures, `NAME.ext.*`, and the puddles, `NAME.puddle.*`) |
 | Extending pictures: environment and models | `~/.local/share/living-ascii/` and `~/.rembg/models/` (`liv extend setup`, about 1.1 GB) |
 | Living wallpaper settings | Plasma's (`liv set`, the sidebar, or the desktop's wallpaper settings) |
@@ -80,7 +80,8 @@
 | The sidebar's open section | `~/.config/wall-panel.conf` |
 | Settings | `~/.config/logo-convert.conf` |
 | Removed logos, wallpapers and photos | the Trash |
-| Pictures from the phone | Drive `logos-inbox` → `~/Downloads/To_name` (`liv inbox status`) |
+| Pictures from the phone | the inbox chosen with `liv inbox setup` (a cloud folder, or a folder here) → `~/Downloads/To_name` (`liv inbox status`) |
+| Settings of this computer | `~/.config/logo-convert.conf` (`liv settings`: folders, terminal, font, inbox) |
 
 ## Tests
 

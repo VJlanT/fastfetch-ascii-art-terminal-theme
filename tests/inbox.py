@@ -17,20 +17,29 @@ with open(os.path.join(bin_, "rclone"), "w") as f:      # listremotes, move REMO
     f.write(f"""#!/bin/sh
 [ -e {d}/offline ] && {{ echo "no network" >&2; exit 1; }}
 case "$1" in
-  listremotes) echo gdrive: ;;
+  listremotes) echo "gdrive:      drive" ;;
+  mkdir) echo "$2" >> {d}/mkdir.log ;;
   lsf) ls {drive} ;;
   move) for x in {drive}/*; do case "$(echo "$x" | tr A-Z a-z)" in *.jpg|*.jpeg|*.gif|*.png|*.webp) mv "$x" "$3/";; esac; done ;;
 esac
 """)
 os.chmod(os.path.join(bin_, "rclone"), 0o755)
+with open(os.path.join(bin_, "systemctl"), "w") as f:   # what would be turned on or off
+    f.write(f"#!/bin/sh\necho \"$*\" >> {d}/systemctl.log\n")
+os.chmod(os.path.join(bin_, "systemctl"), 0o755)
 os.environ["PATH"] = bin_ + ":" + os.environ["PATH"]
 m = importlib.machinery.SourceFileLoader("inbox", os.path.join(HERE, "..", "bin", "logo-inbox")).load_module()
+m.load_settings()
+real_ready = m.ready
 told = []
 m.notify = lambda names, skipped=0: told.append(list(names))
 
 
 def check(ok, what):
     print(("PASS  " if ok else "FAIL  ") + what)
+
+
+check(m.REMOTE == "gdrive:logos-inbox", "logo-inbox: no inbox chosen, a Google Drive remote gdrive there: the old default kept")
 
 
 made = [0]
@@ -117,6 +126,52 @@ m.sys.stdin.isatty = lambda: False
 m.name_cmd(["--yes"])
 check(len(asked) == 1 and not os.path.exists(os.path.join(dest, "copy-by-hand.jpg")),
       "logo-inbox name: a copy of a photo you have is skipped, not named again")
+
+# where from: liv inbox setup (a cloud through rclone, a folder here, or none)
+conf = os.path.join(d, ".config", "logo-convert.conf")
+os.makedirs(os.path.dirname(conf), exist_ok=True)
+open(conf, "w").write("max_rows = 45   # mine\n")
+log = lambda f: open(os.path.join(d, f)).read() if os.path.exists(os.path.join(d, f)) else ""
+m.ready = real_ready
+
+
+def refused(f):
+    try:
+        f()
+    except SystemExit as e:
+        return e.code not in (0, None)
+    return False
+
+
+m.setup(["gdrive:phone"]); m.load_settings()
+check(m.REMOTE == "gdrive:phone" and "inbox = gdrive:phone" in open(conf).read() and "max_rows = 45   # mine" in open(conf).read()
+      and "gdrive:phone" in log("mkdir.log") and "enable --now logo-inbox.timer" in log("systemctl.log"),
+      "logo-inbox setup remote:folder: saved (the rest of the settings file kept), the folder made, the timer on")
+check(refused(lambda: m.setup(["dropbox:x"])), "logo-inbox setup: a remote rclone does not have: refused")
+check(refused(lambda: m.setup(["~/Downloads"])) and refused(lambda: m.setup([d])),
+      "logo-inbox setup: a folder of yours (Downloads, home): refused (every picture in it would be taken)")
+mixed = os.path.join(d, "mixed"); os.makedirs(mixed); open(os.path.join(mixed, "notes.txt"), "w").close()
+check(refused(lambda: m.setup([mixed])), "logo-inbox setup: a folder holding other things: refused")
+
+m.setup(["~/Phone"]); m.load_settings()
+phone = os.path.join(d, "Phone")
+check(m.REMOTE == phone and os.path.isdir(phone) and "inbox = ~/Phone" in open(conf).read() and m.ready() is None,
+      "logo-inbox setup FOLDER: a folder on this computer (Syncthing, KDE Connect), made")
+for f in os.listdir(dest):
+    os.remove(os.path.join(dest, f))
+for n in ("sent.jpg", "arriving.jpg"):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={90 + len(n)}x50", "-frames:v", "1",
+                    os.path.join(phone, n)], check=True)
+open(os.path.join(phone, "notes.txt"), "w").close()
+os.utime(os.path.join(phone, "sent.jpg"), (1, 1))                 # long there; arriving.jpg: just now
+told.clear()
+m.fetch()
+check(os.listdir(dest) == ["sent.jpg"] and sorted(os.listdir(phone)) == ["arriving.jpg", "notes.txt"] and len(told) == 1,
+      "logo-inbox from a folder: its pictures come in; one still arriving waits; the rest stays")
+
+m.setup(["off"]); m.load_settings()
+check(m.REMOTE == "" and "disable --now logo-inbox.timer" in log("systemctl.log") and "liv inbox setup" in (m.ready() or ""),
+      "logo-inbox setup off: no inbox, the timer off (and no old default coming back)")
 
 import shutil
 shutil.rmtree(d)

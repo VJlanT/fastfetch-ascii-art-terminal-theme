@@ -19,6 +19,9 @@ redrawn as characters, at the GIF's own speed, in a loop. Every effect and colou
 works on it as on a photo.
 
 Photos that cannot be read go to `~/Pictures/logos-in/failed`.
+
+The folders named here are the defaults: another one with `liv settings set photos_in FOLDER`
+(and `wallpapers_dir`), its photos going along; see `liv settings`.
 Watcher logs: `journalctl --user -u logo-convert.service -u logo-wallpapers.service`.
 
 ## Browsing

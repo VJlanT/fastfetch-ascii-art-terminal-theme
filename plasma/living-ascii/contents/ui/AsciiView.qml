@@ -686,13 +686,14 @@ Item {
 
     // --- the terminal cursor: a prompt line under the art -------------------------------
     // A block cursor blinks there; now and then it types the picture's name, holds it,
-    // and erases it. In the wallpaper's font, one character cell big, picture colours.
+    // and erases it. In the wallpaper's font and the picture's colours, at one fixed medium
+    // size (1/60 of the screen's height: 18 px at 1080p): not the picture's character size,
+    // which breathing, the music pulse and a change of columns keep changing.
     Item {
         id: prompt
         readonly property var area: view.areaOf(view.picA)
-        readonly property var dims: view.dimsOf(view.picA, view.restingCols(view.picA))
-        readonly property real cw: area.z / Math.max(1, dims.z)
-        readonly property real ch: Math.max(9, area.w / Math.max(1, dims.w))
+        readonly property real ch: Math.round(view.height / 60)
+        readonly property real cw: ch * 0.6                      // a monospaced cell
         property string typed: ""
         property int phase: 0                     // 0 waiting, 1 typing, 2 holding, 3 erasing
         property bool blinkOn: true

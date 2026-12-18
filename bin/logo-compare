@@ -179,7 +179,7 @@ def show(name, desktop_only=False, photo=False):
     if photo:
         surface = picture_photo(name, int(cols * cw), int(avail_rows * ch))
         if surface is None:
-            print(f"No photo for {name}: it was not made from a photo in ~/Pictures/logos-in/done.")
+            print(f"No photo for {name}: it was not made from a photo in {os.path.join(lw.SETTINGS.get('photos_in'), 'done')}.")
             return False
     else:
         surface = picture(name, int(cols * cw), int(avail_rows * ch), desktop_only)

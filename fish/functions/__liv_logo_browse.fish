@@ -1,5 +1,6 @@
 function __liv_logo_browse --description 'Look through the logos: next, previous, show on the desktop, remove'
     set -l lib (__liv_lib)
+    set -l walls ($lib/settings get wallpapers_dir)
     # __liv_logo_browse                  every logo, by name
     # __liv_logo_browse NAME             start at that logo (part of the name is enough)
     # __liv_logo_browse --since 2h       logos added in the last 2 hours, newest first
@@ -128,7 +129,7 @@ function __liv_logo_browse --description 'Look through the logos: next, previous
         if test $view = text
             cat $f
             echo
-        else if test -e ~/Pictures/logo-wallpapers/$name.png
+        else if test -e $walls/$name.png
             set info "$info   terminal: yes   desktop: yes"
         else
             set info "$info   terminal: yes   desktop: no"

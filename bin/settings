@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""The settings that differ from one computer to another: where things are, the phone
+inbox, the terminal, the font. They live in ~/.config/logo-convert.conf, beside the
+converter's own (max_rows, trim, keep...), one per line: key = value  # comment.
+
+    liv settings                     every setting: its value, and what it is for
+    liv settings get KEY             its value (folders: the full path)
+    liv settings set KEY VALUE       change it (a folder: its pictures go along)
+    liv settings unset KEY           back to the default
+    liv settings apply               the file watchers follow the settings (install.sh)
+
+As functions (the other programs load this file):
+
+    get(key)          the value, the default when not set (folders: expanded)
+    put(key, value)   write it (None: take it out), the rest of the file kept as it is
+    terminal(cmd)     the command line that runs cmd in a terminal that stays open
+    install_hint(p)   how to install the package p here (pacman, apt, dnf, zypper)
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+CONF = os.environ.get("LIV_CONF") or os.path.join(HOME, ".config", "logo-convert.conf")
+MARK = ".living-ascii"        # in a folder chosen with `set`: it is ours (its stray files can go)
+
+
+def user_dir(kind, fallback):
+    """A folder of the desktop's own (XDG: PICTURES, DOWNLOAD), in the language of the
+    system (~/Images in French), as ~/.config/user-dirs.dirs says; else ~/fallback."""
+    try:
+        for line in open(os.path.join(HOME, ".config", "user-dirs.dirs"), encoding="utf-8"):
+            if line.startswith(f"XDG_{kind}_DIR="):
+                v = line.split("=", 1)[1].strip().strip('"').replace("$HOME", HOME)
+                if v.startswith("/") and v.rstrip("/") != HOME:
+                    return v
+    except OSError:
+        pass
+    return os.path.join(HOME, fallback)
+
+
+PICTURES = user_dir("PICTURES", "Pictures")
+DOWNLOADS = user_dir("DOWNLOAD", "Downloads")
+
+# key: (default, kind, what it is for). kind folder: expanded to a full path.
+SETTINGS = {
+    "photos_in": (os.path.join(PICTURES, "logos-in"), "folder",
+                  "drop photos here: each becomes a terminal logo and a wallpaper (done/: the photos used)"),
+    "wallpapers_dir": (os.path.join(PICTURES, "logo-wallpapers"), "folder",
+                       "the wallpapers made from the logos (a folder of their own: what is not one is taken out)"),
+    "tests_dir": (PICTURES, "folder",
+                  "where the test folders are (wall-NAME-test: liv test on)"),
+    "inbox": ("", "text",
+              "phone pictures come in from: rclone remote:folder (gdrive:logos-inbox), a folder on this "
+              "computer (Syncthing, KDE Connect), or nothing (off). liv inbox setup chooses it"),
+    "inbox_to": (os.path.join(DOWNLOADS, "To_name"), "folder",
+                 "phone pictures wait here to be named (liv inbox)"),
+    "terminal": ("", "text",
+                 "the terminal opened to run something (empty: the first of konsole, kitty, alacritty, "
+                 "foot, gnome-terminal, xterm)"),
+    "font": ("CaskaydiaMono Nerd Font Mono", "text",
+             "the sidebar's font, a monospaced one (not installed: the system's monospace)"),
+}
+
+
+def read():
+    """{key: value} of the file as it is (any key, not only the ones above)."""
+    out = {}
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                k, v = (x.strip() for x in line.split("=", 1))
+                out[k.lower()] = v
+    except OSError:
+        pass
+    return out
+
+
+def is_set(key):
+    return key in read()
+
+
+def get(key):
+    default, kind, _ = SETTINGS[key]
+    v = read().get(key, default)
+    if kind == "folder":
+        v = os.path.abspath(os.path.expanduser(v or default))
+    return v
+
+
+def put(key, value):
+    """Set key (None: take it out), the other lines (and comments) as they are."""
+    lines = open(CONF, encoding="utf-8").read().split("\n") if os.path.isfile(CONF) else []
+    out, done = [], False
+    for line in lines:
+        bare = line.split("#", 1)[0]
+        if "=" in bare and bare.split("=", 1)[0].strip().lower() == key:
+            if value is not None and not done:
+                out.append(f"{key} = {value}")
+                done = True
+            continue
+        out.append(line)
+    if value is not None and not done:
+        while out and not out[-1].strip():
+            out.pop()
+        out += [f"{key} = {value}", ""]
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    tmp = CONF + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(out))
+    os.replace(tmp, CONF)
+
+
+def ours(folder):
+    """A folder the programs may tidy (take out what is not theirs): the default one,
+    or one chosen with `liv settings set` (it carries a mark)."""
+    return os.path.isfile(os.path.join(folder, MARK)) or any(
+        os.path.abspath(folder) == os.path.abspath(d) for k, (d, kind, _) in SETTINGS.items() if kind == "folder")
+
+
+TERMINALS = {"konsole": ["konsole", "--hold", "-e"], "kitty": ["kitty", "--hold"],
+             "alacritty": ["alacritty", "--hold", "-e"], "foot": ["foot", "--hold"],
+             "gnome-terminal": ["gnome-terminal", "--wait", "--"], "xterm": ["xterm", "-hold", "-e"]}
+
+
+def terminal(cmd):
+    """The command line running cmd in a terminal that stays open, or None (none found).
+    The setting terminal: one of the known ones, or a command line ending where cmd goes
+    (wezterm start --)."""
+    want = get("terminal").strip()
+    if want:
+        words = want.split()
+        if words[0] in TERMINALS and len(words) == 1:
+            return TERMINALS[words[0]] + list(cmd)
+        return words + list(cmd)
+    for t, line in TERMINALS.items():
+        if shutil.which(t):
+            return line + list(cmd)
+    return None
+
+
+def install_hint(pkg, **names):
+    """How to install pkg with this system's package manager. names: another name per
+    manager when it differs (apt="python3-cairo")."""
+    for tool, line in (("pacman", "sudo pacman -S {}"), ("apt", "sudo apt install {}"), ("dnf", "sudo dnf install {}"),
+                       ("zypper", "sudo zypper install {}")):
+        if shutil.which(tool):
+            return line.format(names.get(tool, pkg))
+    return f"install {pkg} with your package manager"
+
+
+# --- what goes with a change -------------------------------------------------------
+WATCH = {"photos_in": ("logo-convert.path", "PathChanged")}   # unit watching that folder
+
+
+def apply():
+    """The systemd watchers follow the settings: a drop-in for each watched folder that is
+    not the one in the unit itself."""
+    base = os.path.join(HOME, ".config", "systemd", "user")
+    changed = False
+    for key, (unit, field) in WATCH.items():
+        d = os.path.join(base, unit + ".d")
+        f = os.path.join(d, "folder.conf")
+        want = None if get(key) == SETTINGS[key][0] else f"[Path]\n{field}=\n{field}={get(key)}\n"
+        have = open(f, encoding="utf-8").read() if os.path.isfile(f) else None
+        if want == have:
+            continue
+        if want is None:
+            os.remove(f)
+            try:
+                os.rmdir(d)
+            except OSError:
+                pass
+        else:
+            os.makedirs(d, exist_ok=True)
+            os.makedirs(get(key), exist_ok=True)
+            with open(f, "w", encoding="utf-8") as out:
+                out.write(want)
+        changed = True
+    if changed and shutil.which("systemctl"):
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+        for unit, _ in WATCH.values():
+            if subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", unit]).returncode == 0:
+                subprocess.run(["systemctl", "--user", "restart", unit], capture_output=True)
+    return changed
+
+
+def move_folder(old, new):
+    """The pictures of old go to new (which must be empty, or not there yet)."""
+    if os.path.abspath(old) == os.path.abspath(new):
+        return "the same folder"
+    if os.path.isdir(new) and [f for f in os.listdir(new) if f != MARK]:
+        return None
+    os.makedirs(new, exist_ok=True)
+    n = 0
+    if os.path.isdir(old):
+        for f in os.listdir(old):
+            if f == MARK:
+                continue
+            shutil.move(os.path.join(old, f), os.path.join(new, f))
+            n += 1
+        if os.path.isfile(os.path.join(old, MARK)):          # no longer used
+            os.remove(os.path.join(old, MARK))
+        try:
+            os.rmdir(old)
+        except OSError:
+            pass
+    return f"{n} item{'s' * (n != 1)} moved from {short(old)}"
+
+
+def short(p):
+    return "~" + p[len(HOME):] if p == HOME or p.startswith(HOME + "/") else p
+
+
+def set_cmd(key, value):
+    if key not in SETTINGS:
+        sys.exit(f"liv settings: no setting {key} (liv settings: all of them)")
+    default, kind, _ = SETTINGS[key]
+    if key == "inbox":
+        sys.exit("liv settings: the inbox is chosen with: liv inbox setup")
+    if kind != "folder":
+        put(key, value)
+        print(f"{key} = {value}")
+        return 0
+    old, new = get(key), os.path.abspath(os.path.expanduser(value))
+    if new == HOME or not new.startswith("/"):
+        sys.exit(f"liv settings: {value}: a folder of its own, please")
+    if key == "tests_dir":                   # only read: nothing moves, nothing is tidied
+        put(key, short(new) if new != default else None)
+        print(f"{key} = {short(new)}")
+        return 0
+    moved = move_folder(old, new)
+    if moved is None:
+        sys.exit(f"liv settings: {short(new)} has files in it already. Choose an empty folder (or a new one): "
+                 "the programs take out of it what is not theirs")
+    if new != default:
+        open(os.path.join(new, MARK), "w").close()
+    put(key, short(new) if new != default else None)
+    print(f"{key} = {short(new)}  ({moved})")
+    if apply():
+        print("the watcher now looks there")
+    if key == "wallpapers_dir":
+        print("a Plasma slideshow showing the old folder: point it at the new one")
+    return 0
+
+
+def main(argv):
+    if not argv:
+        have = read()
+        for k, (default, kind, what) in SETTINGS.items():
+            v = get(k)
+            shown = short(v) if kind == "folder" else (v or "(none)")
+            print(f"{k:15s} {shown}{'' if k in have else '   (default)'}")
+            print(f"{'':15s} {what}")
+        print(f"\nIn {short(CONF)}. Change one: liv settings set KEY VALUE")
+        return 0
+    if argv[0] == "get" and len(argv) == 2 and argv[1] in SETTINGS:
+        print(get(argv[1]))
+        return 0
+    if argv[0] == "set" and len(argv) >= 3:
+        return set_cmd(argv[1], " ".join(argv[2:]))
+    if argv[0] == "unset" and len(argv) == 2 and argv[1] in SETTINGS:
+        default, kind, _ = SETTINGS[argv[1]]
+        if kind == "folder" and argv[1] != "tests_dir":
+            return set_cmd(argv[1], default)
+        put(argv[1], None)
+        print(f"{argv[1]}: the default again")
+        return 0
+    if argv == ["apply"]:
+        apply()
+        return 0
+    print(__doc__.split("\n\n")[1].strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

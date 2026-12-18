@@ -63,7 +63,9 @@ Window {
         ? LayerShell.Window.KeyboardInteractivityNone : LayerShell.Window.KeyboardInteractivityOnDemand
 
     // ---- look ----------------------------------------------------------------------
-    readonly property string fontName: "CaskaydiaMono Nerd Font Mono"
+    // the font (liv settings set font NAME): not installed, the system's monospace
+    readonly property string fontWanted: info.font || "CaskaydiaMono Nerd Font Mono"
+    readonly property string fontName: Qt.fontFamilies().indexOf(fontWanted) >= 0 ? fontWanted : "monospace"
     readonly property color white: "#f2f2f2"
     readonly property color grey: "#9a9a9a"
     readonly property color dim: "#555555"
@@ -204,7 +206,7 @@ Window {
         onFinished: {
             if (!win.twinOf && (!prefs.background || testing)) { Qt.quit(); return; }   // (the twin with it)
             win.hidden = true; win.visible = false;
-            win.picking = false; win.helping = 0; win.ask = null;
+            win.picking = false; win.listing = ""; win.helping = 0; win.ask = null;
             keys.forceActiveFocus();
         }
     }
@@ -303,10 +305,11 @@ Window {
     readonly property var perfKeys: ["Fps", "PauseCovered", "BatteryFps"]
     // one section open at a time, remembered between openings (not in tests)
     readonly property bool testing: Qt.application.arguments.indexOf("--test") >= 0
-    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "wallpaper"; property string fam: "transitions"; property string tv: "classic"; property bool background: false; property string screen: "laptop" }
-    // the effects' families are sections of their own (there was an "effects" section around them)
-    readonly property var oldIds: ({picture: "wallpaper", configurations: "appearance", effects: prefs.fam || "transitions",
-                                    performance: "system"})
+    Settings { id: prefs; location: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/wall-panel.conf"; property string open: "look"; property string fam: "transitions"; property string tv: "classic"; property bool background: false; property string screen: "laptop" }
+    // older section names: the look (was appearance), the effects' families (were sections)
+    readonly property var oldIds: ({picture: "wallpaper", configurations: "look", appearance: "look", performance: "system",
+                                    transitions: "effects", motion: "effects", characters: "effects", light: "effects",
+                                    extras: "effects", colours: "effects"})
     property string openId: testing ? "wallpaper" : (oldIds[prefs.open] || prefs.open)
     // inside effects: one family open at a time
     property string famId: testing ? "transitions" : prefs.fam
@@ -345,10 +348,14 @@ Window {
         // (a few words each: the line shows them whole)
         case "tests": return t.on ? "on · " + (t.index + 1) + "/" + t.count : (t.count || 0) + " samples";
         case "wallpaper": return t.on ? "waiting" : !s.on ? "off" : s.paused ? "paused" : "next in " + countdown();
-        case "appearance":
+        case "look":
             if (!s.live) return "still pictures";
             if (s.preset_on) return "kept: " + s.preset_on;
-            return s.random ? "mix: " + (s.mood || "balanced") : "your settings";
+            return s.turns ? "in turn: " + (s.turn_now || "") : s.random ? "mix: " + (s.mood || "balanced") : "the same";
+        case "effects": {
+            const on = [].concat(...groups.map(g => onNames(v, g.keys)));
+            return on.length ? on.length + " on" : "none on";
+        }
         case "system": return s.live ? val("Fps") + " fps" : "";
         case "help": return commands.length + " commands";
         case "actions": return s.inbox ? s.inbox + " to name" : "";
@@ -385,11 +392,36 @@ Window {
         if (folders.length > 1)
             r.push({kind: "wall", key: "testfolder", label: "folder", type: "choice", choices: folders, value: base(t.folder), paths: t.folders});
     }
+    // the look: what each new picture gets, and what goes with it
+    readonly property var lookChoices: ["random mix", "saved in turn", "the same"]
+    function lookNow(s) { return s.turns ? "saved in turn" : s.random ? "random mix" : "the same"; }
+    function lookRows(r, s) {
+        if (!s.live) { r.push({kind: "sub", text: "drawn: live, in wallpaper, for a look"}); return; }
+        const ps = s.presets || [], turning = ps.filter(p => p.turn).length || ps.length;
+        r.push({kind: "wall", key: "look", label: "each picture", type: "choice", choices: lookChoices, value: lookNow(s)});
+        if (s.preset_on)                           // one kept for every picture: the choice above waits
+            r.push({kind: "act", key: "unkeep", label: "  kept", note: s.preset_on, text: "let it go"});
+        else if (s.random) {
+            r.push({kind: "act", key: "mixnow", label: "  another mix", text: "a new one now"});
+            r.push({kind: "wall", key: "mode", label: "  mode", type: "choice", choices: ["auto", "vivid", "balanced", "focus", "night"], value: s.mode || "auto", mood: s.mood});
+            r.push({kind: "wall", key: "bw", label: "  black & white", type: "bool", value: !!s.bw});
+            const nb = (s.banned || []).length;
+            r.push({kind: "act", key: "bans", label: "  banned", note: nb ? nb + " never in a mix" : "none", text: "choose"});
+        } else if (s.turns) {
+            r.push({kind: "act", key: "turnnext", label: "  next one", note: s.turn_now || "", text: "now"});
+        }
+        r.push({kind: "act", key: "configs", label: "saved", note: ps.length ? ps.length + (s.turns || turning < ps.length ? " · " + turning + " in turn" : "") : "none yet",
+                text: ps.length ? "see them" : "save one below"});
+        if (s.random || s.turns) r.push({kind: "act", key: "presetkeep", label: "keep this one", text: "for every picture"});
+        r.push({kind: "act", key: "presetsave", label: "save as", text: "the look on now…"});
+    }
     // all: every section and family open, without showing it (the search reads it)
     function buildRows(all) {
         const s = info, r = [], t = s.test || {};
         // tests: on top and open while they run, and the slideshow waits
         if (t.on && head(r, "tests", "tests", true)) testRows(r, t);
+        // how each picture looks: a random mix, the saved ones in turn, or the same one
+        if (!t.on && head(r, "look", "look", all)) lookRows(r, s);
         if (head(r, "wallpaper", "wallpaper", all)) {
             if (t.on) {
                 r.push({kind: "act", key: "paused", label: "slideshow", text: "waiting for the tests"});
@@ -403,28 +435,6 @@ Window {
                 r.push({kind: "wall", key: "drawn", label: "drawn", type: "choice", choices: ["live", "still"], value: s.live ? "live" : "still"});
             }
         }
-        // how it looks overall: the mix, and the configurations that keep a look
-        if (head(r, "appearance", "appearance", all)) {
-            if (!s.live) r.push({kind: "sub", text: "drawn: live, in wallpaper, for a mix and configurations"});
-            else {
-                r.push({kind: "wall", key: "random", label: "mix each picture", type: "bool", value: !!s.random});
-                if (s.random) {
-                    r.push({kind: "act", key: "mixnow", label: "  another mix", text: "a new one now"});
-                    r.push({kind: "wall", key: "mode", label: "  mode", type: "choice", choices: ["auto", "vivid", "balanced", "focus", "night"], value: s.mode || "auto", mood: s.mood});
-                    r.push({kind: "wall", key: "bw", label: "  black & white", type: "bool", value: !!s.bw});
-                }
-                const ps = s.presets || [];
-                r.push({kind: "group", label: "configurations", text: (ps.length ? ps.length + " saved" : "none saved") + (s.preset_on ? " · on: " + s.preset_on : "")});
-                for (const p of ps)
-                    r.push({kind: "preset", key: "preset:" + p.name, label: "  " + fit(p.name, 15), name: p.name, on: !!p.on, text: p.text});
-                if (s.preset_random)                       // a random mix of everything, checked now
-                    r.push({kind: "preset", key: "preset:random", label: "  " + s.preset_on, name: s.preset_on, random: true, on: true, text: s.preset_random});
-                if (ps.length > 1)
-                    r.push({kind: "act", key: "presetrandom", label: "  keep one of these", text: "by chance, for every picture"});
-                r.push({kind: "act", key: "presetkeep", label: "  keep this mix", text: "the one on now, for every picture"});
-                r.push({kind: "act", key: "presetsave", label: "  save as", text: "the settings on now…"});
-            }
-        }
         // every setting by hand, by family (one open at a time); fine settings only when
         // their effect is on, your colours only when cycling through them
         if (s.live && !t.on) {
@@ -436,9 +446,12 @@ Window {
             gs.find(g => g.id === "extras").keys.push(...rest);
             const note = s.random && !s.preset_on ? "the mix is on: it redraws these at the next picture"
                        : s.preset_on ? s.preset_on + " is kept: changes here last until unchecked" : "";
-            for (const g of gs) {
-                if (!head(r, g.id, g.title, all)) continue;
-                if (note) r.push({kind: "sub", text: note});
+            if (head(r, "effects", "effects", all)) {
+              if (note) r.push({kind: "sub", text: note});
+              for (const g of gs) {
+                const open = all || famId === g.id;
+                r.push({kind: "fam", id: g.id, label: g.title, open: open});
+                if (!open) continue;
                 let parent = null;
                 for (const k of g.keys) {
                     const it = items[k];
@@ -447,6 +460,7 @@ Window {
                     if (/^Custom/.test(k) && (items.CycleSource || {}).value !== "custom") continue;
                     r.push(Object.assign({kind: "fx", fam: g.id}, it, {label: it.label.replace(/ \(.*\)$/, "")}));
                 }
+              }
             }
         } else if (!s.live && !t.on) {
             r.push({kind: "head", id: "", text: "effects", note: "drawn: live, in wallpaper"});
@@ -677,6 +691,21 @@ Window {
         else if (r.key === "random") act(["random", v ? "on" : "off"]);
         else if (r.key === "bw") act(["random", "bw", v ? "on" : "off"]);
         else if (r.key === "mode") { modePending = v; modeTimer.restart(); }
+        else if (r.key === "look") { lookPending = v; lookTimer.restart(); }
+    }
+    property string lookPending: ""
+    Timer {
+        id: lookTimer; interval: 700
+        onTriggered: {
+            const v = win.lookPending, s = win.info;
+            if (v === win.lookNow(s)) return;
+            if (v === "random mix") win.act(["random", "on"]);
+            else if (v === "saved in turn") {
+                if (!(s.presets || []).length) { win.say("none saved yet: save one first (save as)", true); win.refresh(); }
+                else win.act(["preset", "turns", "on"]);
+            } else if (s.turns) win.act(["preset", "turns", "off"]);
+            else if (s.random) win.act(["random", "off"]);
+        }
     }
     // the mode: sent once you stop on one (each change fades the wallpaper)
     property string modePending: ""
@@ -701,6 +730,10 @@ Window {
         if (r.kind === "test") { step(r, 1); return; }
         if (r.kind === "preset") { togglePreset(r); return; }
         if (r.key === "presetrandom") { act(["preset", "random"]); return; }
+        if (r.key === "configs") { if ((info.presets || []).length) openList("configs"); return; }
+        if (r.key === "bans") { openList("bans"); return; }
+        if (r.key === "unkeep") { act(["preset", "uncheck"]); return; }
+        if (r.key === "turnnext") { act(["preset", "turns", "next"]); return; }
         if (r.key === "presetkeep") { act(["preset", "keep"]); return; }
         if (r.kind === "cmd") {
             const t = r.liv ? "liv " + r.liv : r.cmd.replace(/ \[.*$/, "").replace(/\|.*$/, "");
@@ -822,6 +855,49 @@ Window {
     onQueryChanged: pickedName = ""
     Timer { id: pickPreview; interval: 220; onTriggered: if (win.picking && win.matches[pickList.currentIndex] && !win.found(win.matches[pickList.currentIndex])) win.loadPreview(win.matches[pickList.currentIndex]) }
 
+    // ---- the saved configurations, and the bans: a list to search, like the pictures ----
+    // configs: ⏎ puts one on now, space: takes turns or not, ctrl+k keeps it for every
+    // picture, ctrl+r renames it, del deletes it. bans: ⏎ or space bans / allows.
+    property string listing: ""                  // "", "configs" or "bans"
+    property string listQuery: ""
+    readonly property var listItems: {
+        const q = listQuery.toLowerCase();
+        if (listing === "configs") {
+            const all = (info.presets || []).map(p => ({name: p.name, text: p.text, turn: p.turn, on: p.on}));
+            if (!q) return all;
+            return all.filter(x => x.name.toLowerCase().startsWith(q))
+                      .concat(all.filter(x => !x.name.toLowerCase().startsWith(q) && (x.name + " " + x.text).toLowerCase().includes(q)));
+        }
+        if (listing === "bans") {
+            const banned = info.banned || [];
+            return (info.bannable || []).map(b => ({name: b.id, group: b.group, banned: banned.indexOf(b.id) >= 0}))
+                                        .filter(x => !q || (x.name + " " + x.group).toLowerCase().includes(q));
+        }
+        return [];
+    }
+    function openList(what) { listing = what; listQuery = ""; cfgList.currentIndex = 0; }
+    function closeList() { listing = ""; pickClosed = Date.now(); }
+    function listCur() { return listItems[cfgList.currentIndex]; }
+    // a change shown at once (the state read again confirms it)
+    function patchInfo(f) { const s = Object.assign({}, info); f(s); info = s; touched = Date.now(); }
+    function listToggle() {
+        const x = listCur();
+        if (!x) return;
+        if (listing === "bans") {
+            patchInfo(s => { s.banned = x.banned ? s.banned.filter(b => b !== x.name) : (s.banned || []).concat([x.name]); });
+            act(["random", x.banned ? "allow" : "ban", x.name]);
+        } else {
+            patchInfo(s => { s.presets = s.presets.map(p => p.name === x.name ? Object.assign({}, p, {turn: !p.turn}) : p); });
+            act(["preset", x.turn ? "out" : "in", x.name]);
+        }
+    }
+    function listEnter() {
+        const x = listCur();
+        if (!x) return;
+        if (listing === "bans") listToggle();
+        else act(["preset", "use", x.name]);
+    }
+
     // the top bar's snake goes round while you are in the sidebar (a braille spinner)
     readonly property string snake: "⠏⠛⠹⢸⣰⣤⣆⡇"
     property int snakeAt: 0
@@ -849,6 +925,7 @@ Window {
     function askText() {
         if (!ask) return "";
         if (ask.mode === "name") return span("name> ", accent) + span(ask.text, white) + span("█", white);
+        if (ask.mode === "rename") return span("new name> ", accent) + span(ask.text, white) + span("█", white);
         if (ask.mode === "delete") return span("delete " + ask.row.name + "? ", accent) + span("⏎ y", white) + span(" yes · other key: no", grey);
         if (ask.mode === "drop") return span("remove " + fit(ask.row.name, cols - 26) + "? ", accent) + span("⏎ y", white) + span(" yes · other key: no", grey);
         return span(ask.row.label.trim() + "> #", accent) + span(ask.text, white) + span("█", white);
@@ -934,7 +1011,12 @@ Window {
         mode: "The mix's mood. auto: by the hour; vivid: many effects; balanced; focus: one or two quiet ones; night: calm and dim.",
         bw: "The mix keeps white characters, whatever colours it picks.",
         presetrandom: "Keeps one of your saved configurations, drawn by chance, for every picture.",
-        presetkeep: "Keeps the mix on screen now, for every picture.",
+        presetkeep: "Keeps the look on screen now for every picture (the mix or the turns wait until you let it go).",
+        look: "What each new picture gets. random mix: a new mix of effects each time (minus what you banned); saved in turn: your saved configurations one after the other, each once before any comes again; the same: nothing changes from one picture to the next.",
+        bans: "What never comes in a random mix: effects, transitions, colour modes, cycling colours. Opens the list: ⏎ or space bans or allows.",
+        configs: "Your saved configurations, in a list you can search by typing. ⏎ puts one on now, space puts it in or out of the turns (none marked: all of them take turns), ctrl+k keeps it for every picture, ctrl+r renames it, del deletes it.",
+        turnnext: "The next saved configuration in turn, now.",
+        unkeep: "A configuration is kept for every picture: this lets it go, and the look you chose for each picture comes back.",
         presetsave: "Saves the settings on now as a configuration, under a name you type.",
         hidewin: "Minimizes every window: only the picture stays.",
         showwin: "Brings back every window hidden.",
@@ -959,7 +1041,8 @@ Window {
     readonly property var aboutHead: ({
         tests: "Test samples: chosen pictures with chosen effects, to try things.",
         wallpaper: "The slideshow: which picture, how often, and how it is drawn.",
-        appearance: "The mix of effects, and your saved configurations.",
+        look: "How each picture looks: a random mix, your saved configurations in turn, or the same look. Your saved ones and what you ban are here.",
+        effects: "Every effect by hand, by family: one family open at a time.",
         actions: "One-off actions: windows, the phone inbox, removing a picture.",
         system: "How smoothly the wallpaper runs, and how the sidebar closes.",
         help: "Every living-ascii command: ⏎ copies one, to paste in a terminal."
@@ -1049,6 +1132,30 @@ Window {
                     ask = null;
                 } else if (k === Qt.Key_Backspace) ask = {row: ask.row, text: ask.text.slice(0, -1)};
                 else if (/^[0-9a-fA-F]$/.test(t) && ask.text.length < 6) ask = {row: ask.row, text: ask.text + t};
+                return true;
+            }
+            if (ask && ask.mode === "rename") {                // ctrl+r in the list: a new name
+                if (k === Qt.Key_Escape) ask = null;
+                else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                    const n = ask.text.trim(), old = ask.row.name;
+                    ask = null;
+                    if (n && n !== old) act(["preset", "rename", old, "to", n]);
+                } else if (k === Qt.Key_Backspace) ask = {row: ask.row, text: ask.text.slice(0, -1), mode: "rename"};
+                else if (t && /^[^\x00-\x1f]$/.test(t) && ask.text.length < 24) ask = {row: ask.row, text: ask.text + t, mode: "rename"};
+                return true;
+            }
+            if (listing) {
+                const ctrl = mods & Qt.ControlModifier, x = listCur();
+                if (k === Qt.Key_Escape) closeList();
+                else if (k === Qt.Key_Return || k === Qt.Key_Enter) { if (!repeat) listEnter(); }
+                else if (k === Qt.Key_Space) { if (!repeat) listToggle(); }
+                else if (k === Qt.Key_Down || (k === Qt.Key_N && ctrl)) cfgList.incrementCurrentIndex();
+                else if (k === Qt.Key_Up || (k === Qt.Key_P && ctrl)) cfgList.decrementCurrentIndex();
+                else if (listing === "configs" && x && k === Qt.Key_K && ctrl) act(["preset", "check", x.name]);
+                else if (listing === "configs" && x && k === Qt.Key_R && ctrl) ask = {row: {name: x.name}, text: x.name, mode: "rename"};
+                else if (listing === "configs" && x && k === Qt.Key_Delete) ask = {row: {name: x.name}, text: "", mode: "delete"};
+                else if (k === Qt.Key_Backspace) listQuery = listQuery.slice(0, -1);
+                else if (t && t > " " && t.length === 1 && !ctrl) listQuery += t;
                 return true;
             }
             if (picking) {
@@ -1205,7 +1312,7 @@ Window {
         // settings
         ListView {
             id: list
-            visible: !win.picking && !win.helping
+            visible: !win.picking && !win.helping && !win.listing
             anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }
             clip: true
             model: win.rows.length
@@ -1280,6 +1387,60 @@ Window {
             }
         }
 
+        // the saved configurations, or the bans: a list to search
+        Column {
+            visible: !!win.listing && !win.picking
+            anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }
+            Line {
+                readonly property var ps: win.info.presets || []
+                text: win.span(win.listing === "bans" ? "ban> " : "find> ", win.accent) + win.span(win.listQuery, win.white) + win.span("█", win.white)
+                      + win.span("   " + (win.listing === "bans"
+                          ? (win.info.banned || []).length + " banned · " + win.listItems.length + "/" + (win.info.bannable || []).length
+                          : win.listItems.length + "/" + ps.length + " saved · "
+                            + (win.info.turn_all ? "all take turns" : ps.filter(p => p.turn).length + " take turns")), win.dim)
+            }
+            ListView {
+                id: cfgList
+                width: parent.width
+                height: parent.height - win.lineH * 2
+                clip: true
+                model: win.listItems.length
+                highlightMoveDuration: 0
+                delegate: Rectangle {
+                    required property int index
+                    readonly property var it: win.listItems[index] || {}
+                    readonly property bool sel: index === cfgList.currentIndex
+                    width: ListView.view.width
+                    height: win.lineH
+                    color: sel ? "#141414" : "transparent"
+                    Line {
+                        anchors.fill: parent
+                        text: (parent.sel ? win.span("▌ ", win.accent) : win.span("  ", win.dim))
+                              + (win.listing === "bans"
+                                 ? (parent.it.banned ? win.span("[x] ", win.accent) : win.span("[ ] ", win.dim))
+                                   + win.span(win.pad(parent.it.name || "", 22), parent.it.banned ? win.white : parent.sel ? win.white : win.grey)
+                                   + win.span(parent.it.group || "", win.dim)
+                                 : (parent.it.turn ? win.span("● ", win.accent) : win.info.turn_all ? win.span("○ ", win.dim) : win.span("  ", win.dim))
+                                   + win.span(win.pad(win.fit(parent.it.name || "", 20), 21), parent.sel ? win.white : win.grey)
+                                   + (parent.it.on ? win.span("kept ", win.accent)
+                                      : parent.it.name === win.info.turn_now && win.info.turns ? win.span("now  ", win.accent) : "")
+                                   + win.span(win.fit(parent.it.text || "", Math.max(8, win.cols - 30)), win.dim))
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (cfgList.currentIndex === index) win.listEnter();
+                            else cfgList.currentIndex = index;
+                        }
+                    }
+                }
+            }
+            Line {                                       // the one under the cursor, whole
+                visible: win.listing === "configs"
+                text: win.listCur() ? win.span(win.fit(win.listCur().text || "", win.cols - 2), win.grey) : ""
+            }
+        }
+
         // bottom: one line of keys, then the TV: a small terminal running your shell
         // (t or a click: type in it, esc: back to the menu). Its caption shows what the
         // menu just ran, as the short liv command, or what it answered.
@@ -1288,7 +1449,7 @@ Window {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 14; rightMargin: 14; bottomMargin: 12 }
             spacing: 6
             Column {                                         // i: what the line under the cursor does
-                visible: win.describing && !win.picking && !win.helping
+                visible: win.describing && !win.picking && !win.helping && !win.listing
                 width: parent.width
                 spacing: 2
                 Line {
@@ -1306,6 +1467,15 @@ Window {
                     elide: Text.ElideRight
                     text: win.aboutText(win.rows[list.currentIndex]) || "nothing to say about this line"
                 }
+            }
+            Line {                                           // the list's keys
+                visible: !!win.listing && !win.picking
+                text: win.listing === "bans"
+                    ? win.span("type", win.white) + win.span(" find   ", win.dim) + win.span("⏎ space", win.white) + win.span(" ban/allow   ", win.dim)
+                      + win.span("esc", win.white) + win.span(" back", win.dim)
+                    : win.span("⏎", win.white) + win.span(" on now  ", win.dim) + win.span("space", win.white) + win.span(" in turn  ", win.dim)
+                      + win.span("^k", win.white) + win.span(" keep  ", win.dim) + win.span("^r", win.white) + win.span(" rename  ", win.dim)
+                      + win.span("del", win.white) + win.span(" delete  ", win.dim) + win.span("esc", win.white) + win.span(" back", win.dim)
             }
             Line {
                 visible: win.picking                         // only while picking: how to filter, how to go back

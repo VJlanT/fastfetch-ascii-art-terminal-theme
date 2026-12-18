@@ -16,11 +16,20 @@ import sys
 import urllib.parse
 
 HOME = os.path.expanduser("~")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
 TRASH = os.path.join(HOME, ".local", "share", "Trash")
 INFO = os.path.join(TRASH, "info")
 FILES = os.path.join(TRASH, "files")
 LOGOS = os.path.join(HOME, ".config", "fastfetch", "logos")
-DONE = os.path.join(HOME, "Pictures", "logos-in", "done")
+DONE = os.path.join(SETTINGS.get("photos_in"), "done")
 KIND = {LOGOS: "logo", DONE: "photo"}
 
 

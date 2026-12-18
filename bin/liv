@@ -27,7 +27,9 @@ COMMANDS = [
      "liv mix on | off     a new mix at every picture / your own settings back\n"
      "liv mix mode MODE    auto (by the hour: balanced, evening 19h, night 22h-7h),\n"
      "                     vivid (many effects), balanced, focus (quiet, for working), night\n"
-     "liv mix bw on|off    black and white, with any mode"),
+     "liv mix bw on|off    black and white, with any mode\n"
+     "liv mix ban NAME     never in a mix (an effect, transition, colour mode...);\n"
+     "liv mix allow NAME   again; liv mix bans: what can be banned"),
     ("daily", "liv windows hide", "hw", "hide every window",
      "Minimize every window (not closed): only the picture and the sidebar."),
     ("daily", "liv windows show", "sw", "show them all again",
@@ -79,7 +81,10 @@ COMMANDS = [
      "liv config keep            keep the mix on now for every picture\n"
      "liv config random [all]    keep a saved one picked by chance\n"
      "                           (all: a random mix, kept for every picture)\n"
-     "liv config delete NAME"),
+     "liv config delete NAME\n"
+     "liv config turns on|off   saved ones taking turns, one per picture\n"
+     "liv config in NAME        takes turns (none marked: all do); out NAME\n"
+     "liv config rename NAME to NEW"),
     ("effects", "liv test", "", "try, then go back",
      "liv test on [FOLDER]   test mode: the desktop shows the pictures of FOLDER\n"
      "liv test next | prev   the next / previous test picture\n"
@@ -101,14 +106,22 @@ COMMANDS = [
     ("terminal", "liv logo palette", "", "a logo's 3 colours",
      "liv logo palette NAME     the 3 main colours of a logo (hex)"),
     ("phone", "liv inbox", "", "name phone pictures",
-     "liv inbox          fetch from Drive, let Claude name them, move them to logos-in\n"
+     "liv inbox          fetch from the phone inbox, let Claude name them, move them to logos-in\n"
      "                   (--yes: no questions, --model sonnet: another model)\n"
-     "liv inbox status   what waits in Drive"),
+     "liv inbox status   where it looks, what waits there"),
+    ("phone", "liv inbox setup", "", "where they come from",
+     "liv inbox setup         choose: Google Drive, Dropbox, OneDrive, Nextcloud, another cloud,\n"
+     "                        or a folder on this computer (Syncthing, KDE Connect); signs in once\n"
+     "liv inbox setup WHERE   at once: remote:folder (an rclone remote), a folder, or off"),
     ("sidebar", "liv sidebar go", "", "back in the sidebar",
      "liv sidebar go           back into the open sidebar (opens it if closed)\n"
      "liv sidebar key COMBO    its open / close shortcut, e.g. Meta+Shift+W\n"
      "liv sidebar go-key COMBO the 'go' shortcut, e.g. Meta+Ctrl+W\n"
      "liv sidebar shell PATH   the shell in its terminal (default: yours)"),
+    ("settings", "liv settings", "", "your folders, font",
+     "liv settings                 what differs from one computer to another, and its value\n"
+     "liv settings set KEY VALUE   change one (a folder: its pictures go along)\n"
+     "liv settings unset KEY       back to the default"),
     ("help", "liv help", "", "this list",
      "liv help            every command\n"
      "liv help COMMAND    one of them (or: liv COMMAND --help)"),
@@ -241,9 +254,13 @@ def main():
     if cmd == "inbox":
         if rest[:1] == ["status"]:
             return run(lib("logo-inbox"), "status")
+        if rest[:1] == ["setup"]:
+            return run(lib("logo-inbox"), "setup", *rest[1:])
         return run(lib("logo-inbox"), "name", *rest)
     if cmd == "sidebar":
         return wall("panel", *rest)
+    if cmd == "settings":
+        return run(lib("settings"), *rest)
     # internal: what the sidebar, the timers and the notifications use
     if cmd == "_wall":
         return wall(*rest)

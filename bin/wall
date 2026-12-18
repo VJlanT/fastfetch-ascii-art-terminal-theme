@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wall - control the desktop wallpaper slideshow of logo pictures (KDE Plasma).
 
-The pictures are in ~/Pictures/logo-wallpapers (made by logo-wallpapers).
+The pictures are in ~/Pictures/logo-wallpapers (made by logo-wallpapers; liv settings: wallpapers_dir).
 Shell logos use the logo-* commands; the desktop uses wall + a word:
 
   wall                    what is on screen, and when it changes next
@@ -83,7 +83,16 @@ import time
 import urllib.parse
 
 HOME = os.path.expanduser("~")
-PICS = os.path.join(HOME, "Pictures", "logo-wallpapers")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
+PICS = SETTINGS.get("wallpapers_dir")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "logo-wall")
 STATE = os.path.join(STATE_DIR, "state.json")
 SHELL_LOGO = os.path.join(HOME, ".cache", "fastfetch-logo-current-name")
@@ -94,9 +103,11 @@ LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-t
 LIVE_PLUGIN = "fastfetch.livingascii"
 LIVE_PATHS = [os.path.join(HOME, ".local", "share", "plasma", "wallpapers", LIVE_PLUGIN),
               os.path.join("/usr", "share", "plasma", "wallpapers", LIVE_PLUGIN)]
-TEST_DIR = os.path.join(HOME, "Pictures", "wall-size-test")
+TEST_DIR = os.path.join(SETTINGS.get("tests_dir"), "wall-size-test")
 DEFAULT = {"random": None, "calm": True, "mode": None, "bw": False, "test": None, "live": False, "on": False, "every": 300, "paused": False, "order": "random", "current": None,
-           "history": [], "queue": [], "changed": 0, "saved": None, "stopped": None}
+           "history": [], "queue": [], "changed": 0, "saved": None, "stopped": None,
+           # banned from the random mix; the saved configurations taking turns (None: off)
+           "banned": [], "rotation": None}
 
 
 # --- state -------------------------------------------------------------------
@@ -634,6 +645,68 @@ def preset_off(d, veiled=True, apply=True):
     return before or {}
 
 
+def look_keys():
+    """Every setting a look changes (the mix's and a configuration's): kept aside while
+    the mix or the turns are on, put back after."""
+    return sorted(set(preset_keys()) | set(RANDOM_KEYS))
+
+
+def turn_pool(d):
+    """The saved configurations that take turns: those marked (liv config in NAME), or
+    all of them when none is."""
+    marked = [p for p in d["presets"] if p.get("turn")]
+    return marked or d["presets"]
+
+
+def turn_next(st):
+    """The next configuration in turn, for a new picture: each of the pool once, in a
+    shuffled order, then again (never the same twice in a row). Its settings, or None."""
+    rot = st["rotation"]
+    d = presets_load()
+    pool = {p["name"]: p for p in turn_pool(d)}
+    if not pool:
+        return None
+    bag = [n for n in rot.get("bag", []) if n in pool]
+    if not bag:
+        bag = list(pool)
+        random.shuffle(bag)
+        if len(bag) > 1 and bag[0] == rot.get("last"):
+            bag.append(bag.pop(0))
+    name = bag.pop(0)
+    rot.update(bag=bag, last=name)
+    return dict(pool[name]["settings"])
+
+
+def turns_on(st):
+    """Saved configurations taking turns, one per picture (the mix steps aside: one or
+    the other). Your own settings are kept aside, put back when it stops."""
+    d = presets_load()
+    if not d["presets"]:
+        sys.exit("liv config turns: none saved yet (liv config save NAME)")
+    if not st["live"]:
+        sys.exit("liv config turns: the living wallpaper's settings: liv live on first")
+    if d["on"]:                                  # a checked configuration steps aside
+        preset_off(d, veiled=False)
+    if st["random"]:                             # the mix's own saved settings are the ones to put back
+        saved = st["random"]["saved"]
+        st["random"] = None
+    else:
+        vals = fx_read()
+        saved = {k: vals[k] for k in look_keys() if k in vals}
+    st["rotation"] = {"saved": saved, "bag": [], "last": None}
+    settings = turn_next(st)
+    save(st)
+    apply_veiled(settings)
+    return st["rotation"]["last"]
+
+
+def turns_off(st):
+    rot = st["rotation"]
+    st["rotation"] = None
+    save(st)
+    apply_veiled(rot["saved"])
+
+
 def preset_cmd(st, rest):
     sub = rest[0] if rest else "list"
     d = presets_load()
@@ -673,7 +746,7 @@ def preset_cmd(st, rest):
         print("liv config: kept mix, the mix on now for every picture  (" + preset_text(settings) + ")")
     elif sub == "random":                        # a random saved one, or (all) anything
         if rest[1:2] == ["all"]:
-            mix = black_white(st, random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)]))
+            mix = black_white(st, random_mix((d["on"] or {}).get("settings"), MOODS[mood_now(st)], st.get("banned") or ()))
             preset_on(st, d, "random", mix)
             print("liv config: random mix, drawn once for every picture  (" + preset_text(mix) + ")")
         else:
@@ -683,6 +756,53 @@ def preset_cmd(st, rest):
             p = random.choice(pool)
             preset_on(st, d, p["name"], p["settings"])
             print(f"liv config: {p['name']} checked  ({preset_text(p['settings'])})")
+    elif sub == "turns":                         # saved ones taking turns, one per picture
+        if rest[1:2] == ["on"]:
+            if st["rotation"]:
+                sys.exit("liv config turns: already on")
+            first = turns_on(st)
+            n = len(turn_pool(presets_load()))
+            print(f"liv config turns: on, {n} configuration{'s' if n > 1 else ''} taking turns, one per picture (now: {first})")
+        elif rest[1:2] == ["off"]:
+            if not st["rotation"]:
+                sys.exit("liv config turns: not on")
+            turns_off(st)
+            print("liv config turns: off, your own settings are back")
+        elif rest[1:2] == ["next"]:
+            if not st["rotation"]:
+                sys.exit("liv config turns: not on (liv config turns on)")
+            settings = turn_next(st)
+            save(st)
+            apply_veiled(settings)
+            print(f"liv config turns: {st['rotation']['last']} now")
+        else:
+            pool = turn_pool(d)
+            print(f"liv config turns: {'on' if st['rotation'] else 'off'}"
+                  + (f", now: {st['rotation']['last']}" if st["rotation"] else "")
+                  + f" · {len(pool)} taking turns" + ("" if any(p.get("turn") for p in d["presets"]) else " (all: none marked)"))
+            print("   liv config turns on|off|next · liv config in NAME / out NAME: which ones take turns")
+    elif sub in ("in", "out"):                   # which ones take turns
+        if not name:
+            sys.exit(f"liv config {sub} NAME")
+        p = preset_find(d, name)
+        p["turn"] = sub == "in"
+        presets_save(d)
+        if st["rotation"]:
+            st["rotation"]["bag"] = [n for n in st["rotation"].get("bag", []) if n != p["name"]]
+            save(st)
+        print(f"liv config: {p['name']} " + ("takes turns" if sub == "in" else "no longer takes turns"))
+    elif sub == "rename":
+        if len(rest) < 3 or " to " not in " ".join(rest[1:]):
+            sys.exit("liv config rename NAME to NEW")
+        old, new = (x.strip() for x in " ".join(rest[1:]).split(" to ", 1))
+        p = preset_find(d, old)
+        if any(q["name"].lower() == new.lower() for q in d["presets"] if q is not p):
+            sys.exit(f"liv config rename: {new} is already one")
+        if (d["on"] or {}).get("name") == p["name"]:
+            d["on"]["name"] = new
+        p["name"] = new
+        presets_save(d)
+        print(f"liv config: {old} is now {new}")
     elif sub in ("use", "check", "delete"):
         if not name:
             sys.exit(f"liv config {sub} NAME")
@@ -701,7 +821,8 @@ def preset_cmd(st, rest):
             print(f"liv config: {p['name']} checked: on now, and kept at the next pictures"
                   " (uncheck: your settings back)")
     else:
-        sys.exit("liv config: list | save NAME | check NAME | uncheck | random [all] | use NAME | delete NAME")
+        sys.exit("liv config: list | save NAME | check NAME | uncheck | random [all] | use NAME | delete NAME\n"
+                 "            turns on|off|next | in NAME | out NAME | rename NAME to NEW")
 
 
 # --- music pulse: how loud the sound is, for the living wallpaper -------------------
@@ -806,6 +927,34 @@ def pick(options):
     return random.choices([o for o, _ in options], [wt for _, wt in options])[0]
 
 
+# What you can ban from the random mix (liv mix ban NAME): it never comes in a mix again.
+# (id, group): an effect by its setting, a transition or colour mode by its value.
+BANNABLE = ([(f"transition {t}", "transitions") for t in ("morph", "typein", "fade", "focus")]
+            + [("transition-colour", "transitions")]
+            + [(fx_name(k), "effects") for k in ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep",
+                                                  "Sunlight", "Crt", "ColourSweep", "Cursor", "Dust", "Fireflies")]
+            + [(f"colours {c}", "colours") for c in ("original", "palette", "duo", "mono", "boosted")]
+            + [("cycling", "colours")]
+            + [(f"cycle {c}", "colours") for c in SOURCES if c not in ("picture", "custom")])
+BANNABLE_IDS = [b for b, _ in BANNABLE]
+
+
+def ban_id(word):
+    """The ban a word names: exact, or the only one it is part of."""
+    w = " ".join(word.lower().replace("_", "-").split())
+    if w in BANNABLE_IDS:
+        return w
+    hits = [b for b in BANNABLE_IDS if w in b]
+    if len(hits) != 1:
+        sys.exit(f"liv mix ban: no such thing as '{word}'" if not hits else f"liv mix ban: '{word}' could be " + ", ".join(hits))
+    return hits[0]
+
+
+def allowed(options, banned, prefix):
+    """The options of a family without the banned ones (None, "nothing", always stays)."""
+    return [(o, w) for o, w in options if o is None or f"{prefix}{fx_name(o) if not prefix else o}" not in banned]
+
+
 # Calmer by the hour: with `calm` on (liv mix calm), the mix follows the time of day.
 # Day: the mix above. Evening: fewer effects, softer colours, a little slower. Night:
 # one or two slow effects (dust, drift, shimmer), dark colour modes, dimmed, slower.
@@ -891,37 +1040,50 @@ def black_white(st, mix):
     return mix
 
 
-def random_mix(last=None, mood=None):
+def random_mix(last=None, mood=None, banned=()):
     """A mix of settings with the number of effects of its mood (3 or 4 by day), at
-    least 3 settings different from the last one, never the same transition twice."""
+    least 3 settings different from the last one, never the same transition twice.
+    Nothing banned comes in it (with too much banned, as many effects as are left)."""
     m = mood or MOODS["day"]
+    banned = set(banned)
+    ok = lambda k: fx_name(k) not in banned
+    trans = allowed(m["transitions"], banned, "transition ") or [("cut", 1)]
+    motions = allowed(m["motion"], banned, "") or [(None, 1)]
+    chars = allowed(m["characters"], banned, "") or [(None, 1)]
+    lights = allowed(m["light"], banned, "") or [(None, 1)]
+    colours = allowed(m["colours"], banned, "colours ") or [(c, 1) for c, _ in MIX_COLOURS if f"colours {c}" not in banned] \
+        or [("original", 1)]
+    sources = [x for x in SOURCES if x not in ("picture", "custom") and f"cycle {x}" not in banned]
+    extras = {"Cursor": m["cursor"], "Dust": m["dust"], "Fireflies": MIX_EXTRA.get(m.get("name", ""), 0.2)}
+    # how many effects there can be at most, with what is left
+    most = (any(o for o, _ in motions) + min(2 if m["two"] > 0 else 1, sum(1 for o, _ in chars if o))
+            + any(o for o, _ in lights) + sum(1 for k in ("Cursor", "Dust") if ok(k) and extras[k] > 0))
+    lo, hi = min(m["effects"][0], most), m["effects"][1]
     for _ in range(200):
         mix = {k: False for k in ("Breathe", "Drift", "Shimmer", "Ripple", "Decay", "Sweep", "Sunlight", "Crt", "ColourSweep")}
-        mix["Transition"] = pick(m["transitions"])
-        motion = None if mix["Transition"] == "focus" else pick(m["motion"])   # focus already zooms
+        mix["Transition"] = pick(trans)
+        motion = None if mix["Transition"] == "focus" else pick(motions)   # focus already zooms
         if motion:
             mix[motion] = True
-        first = pick(m["characters"])
+        first = pick(chars)
         if first:
             mix[first] = True
-            others = [o for o in m["characters"] if o[0] not in (None, first)]
+            others = [o for o in chars if o[0] not in (None, first)]
             if others and random.random() < m["two"]:
                 mix[pick(others)] = True
-        light = pick(m["light"])
+        light = pick(lights)
         if light:
             mix[light] = True
         mix.update({
-            "TransitionColour": random.random() < 0.5,
-            "ColourMode": pick(m["colours"]),
+            "TransitionColour": "transition-colour" not in banned and random.random() < 0.5,
+            "ColourMode": pick(colours),
             "Palette": random.choice(["main", "spread"]),
-            "Cycle": random.random() < m["cycle"],
+            "Cycle": "cycling" not in banned and random.random() < m["cycle"],
             # mostly the picture's own colours (your rule), now and then a preset
-            "CycleSource": "picture" if random.random() < 0.6 else random.choice([x for x in SOURCES if x not in ("picture", "custom")]),
-            "Cursor": random.random() < m["cursor"],
-            "Dust": random.random() < m["dust"],
-            "Fireflies": random.random() < MIX_EXTRA.get(m.get("name", ""), 0.2),
+            "CycleSource": "picture" if random.random() < 0.6 or not sources else random.choice(sources),
+            **{k: ok(k) and random.random() < p for k, p in extras.items()},
         })
-        if not m["effects"][0] <= sum(mix[k] for k in MIX_KEYS) <= m["effects"][1]:
+        if not lo <= sum(mix[k] for k in MIX_KEYS) <= hi:
             continue
         if not last or (sum(mix[k] != last.get(k) for k in mix) >= 3 and mix["Transition"] != last.get("Transition")):
             return mix
@@ -941,7 +1103,7 @@ def mood_mix(st):
     name = mood_now(st)
     mood = MOODS[name]
     last = r.get("last")
-    mix = random_mix(last if last and last.get("_mood") == name else None, mood)
+    mix = random_mix(last if last and last.get("_mood") == name else None, mood, st.get("banned") or ())
     mix["Speed"] = round(max(0.3, float(saved.get("Speed", 1.0)) * mood["speed"]), 2)
     mix["NightDim"] = True if mood["dim"] else bool(saved.get("NightDim", False))
     black_white(st, mix)
@@ -960,8 +1122,13 @@ def random_cmd(st, rest):
         d = presets_load()
         if d["on"]:                              # a checked configuration steps aside
             preset_off(d, veiled=False)
-        vals = fx_read()
-        st["random"] = {"saved": {k: vals[k] for k in RANDOM_KEYS}, "last": None}
+        if st["rotation"]:                       # one or the other: the turns stop, their saved settings go on
+            saved = st["rotation"]["saved"]
+            st["rotation"] = None
+        else:
+            vals = fx_read()
+            saved = {k: vals[k] for k in look_keys() if k in vals}
+        st["random"] = {"saved": saved, "last": None}
         mix = mood_mix(st)
         save(st)
         apply_veiled(mix)
@@ -1005,13 +1172,28 @@ def random_cmd(st, rest):
             apply_veiled(mix)
             print("   " + random_text(mix))
         save(st)
+    elif sub in ("ban", "allow"):                # what never comes in a mix
+        if len(rest) < 2:
+            sys.exit(f"liv mix {sub} NAME   (liv mix bans: what can be banned)")
+        b = ban_id(" ".join(rest[1:]))
+        banned = [x for x in st.get("banned") or [] if x != b] + ([b] if sub == "ban" else [])
+        st["banned"] = [x for x in BANNABLE_IDS if x in banned]
+        save(st)
+        print(f"liv mix: {b} " + ("banned: never in a mix" if sub == "ban" else "allowed again")
+              + (" (from the next mix)" if r else ""))
+    elif sub == "bans":
+        banned = st.get("banned") or []
+        for group in ("transitions", "effects", "colours"):
+            items = [b for b, g in BANNABLE if g == group]
+            print(f"  {group}: " + "  ".join(("[x] " if b in banned else "[ ] ") + b for b in items))
+        print("  [x]: banned, never in a mix (liv mix ban NAME / allow NAME)")
     elif sub == "status":
         mood = f" ({mood_label(mood_now(st))}{', black & white' if st.get('bw') else ''})" if r else ""
         print("liv mix: " + (("on" + mood + ", now: " + random_text(r["last"])) if r and r.get("last") else "on" if r else "off"))
         if r and presets_load()["on"]:
             print("   paused: a configuration is kept (liv config off, or liv mix: a new mix now)")
     else:
-        sys.exit("liv mix: on | now | off | mode auto|vivid|balanced|focus|night | bw on|off")
+        sys.exit("liv mix: on | now | off | mode auto|vivid|balanced|focus|night | bw on|off | ban NAME | allow NAME | bans")
 
 
 def random_text(mix):
@@ -1039,8 +1221,8 @@ def test_files(folder):
 
 
 def test_folders():
-    """The test folders: ~/Pictures/wall-*-test, and the one used last."""
-    pics = os.path.join(HOME, "Pictures")
+    """The test folders: wall-*-test in the tests folder (~/Pictures), and the one used last."""
+    pics = SETTINGS.get("tests_dir")
     found = [os.path.join(pics, f) for f in os.listdir(pics) if f.startswith("wall-") and f.endswith("-test")] if os.path.isdir(pics) else []
     return sorted(f for f in found if test_files(f))
 
@@ -1094,6 +1276,7 @@ def test_show(st):
             sys.exit(f"liv test: {os.path.basename(path)} is not a sample ({e})")
         settings = {k: False for k in SAMPLE_OFF}
         settings.update(DarkEdges="keep", DustThrough="off")   # the levels, back to none
+        settings.update(ColourMode="original", Cycle=False)    # the colours as the picture's (a sample may change them)
         settings.update(sample.get("settings", {}))
         plasma(f"""
 const settings = {js(settings)};
@@ -1186,9 +1369,9 @@ def test_cmd(st, rest):
 def go(st, name, remember=True):
     mix = None
     if st["live"]:
-        # a checked configuration stays; otherwise the random mix, if on
-        if st["random"] and not presets_load()["on"]:
-            mix = mood_mix(st)
+        # a checked configuration stays; otherwise the saved ones in turn, or the random mix
+        if (st["rotation"] or st["random"]) and not presets_load()["on"]:
+            mix = turn_next(st) if st["rotation"] else mood_mix(st)
     show(name, mix)
     if remember and st["current"] and st["current"] != name:
         st["history"] = (st["history"] + [st["current"]])[-100:]
@@ -1351,7 +1534,7 @@ def need_on(st):
         sys.exit("liv: the slideshow is off. Start it with: liv slideshow on")
 
 
-INBOX = os.path.expanduser("~/Downloads/To_name")
+INBOX = SETTINGS.get("inbox_to")
 
 def commands():
     """Every command, as liv lists them (bin/liv): (group, command, shortcut, what it does)."""
@@ -1361,7 +1544,7 @@ def commands():
 
 
 def inbox_waiting():
-    """How many phone pictures wait in ~/Downloads/To_name to be named."""
+    """How many phone pictures wait in the inbox folder (~/Downloads/To_name) to be named."""
     try:
         return sum(1 for f in os.listdir(INBOX)
                    if os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".gif", ".png", ".webp"))
@@ -1411,15 +1594,13 @@ print("{token} " + n);""")
 
 def in_terminal(cmd):
     """Run a command in a new terminal window that stays open (for the sidebar)."""
-    term = next((t for t in ("konsole", "kitty", "alacritty", "foot", "xterm")
-                 if subprocess.run(["sh", "-c", f"command -v {t}"], capture_output=True).returncode == 0), None)
-    if not term:
-        sys.exit("liv: no terminal found to open (konsole, kitty, alacritty, foot, xterm)")
-    hold = {"konsole": ["konsole", "--hold", "-e"], "kitty": ["kitty", "--hold"],
-            "alacritty": ["alacritty", "--hold", "-e"], "foot": ["foot", "--hold"], "xterm": ["xterm", "-hold", "-e"]}[term]
-    subprocess.Popen(hold + cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    line = SETTINGS.terminal(cmd)
+    if not line:
+        sys.exit("liv: no terminal found to open (konsole, kitty, alacritty, foot, gnome-terminal, xterm; "
+                 "or yours: liv settings set terminal NAME)")
+    subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
-    print("opened in " + term)
+    print("opened in " + os.path.basename(line[0]))
 
 
 def main():
@@ -1633,8 +1814,12 @@ def main():
             # interval is over (tick takes it 5 s early)
             "next_at": (math.ceil((st["changed"] + st["every"] - 5) / 60) * 60
                         if st["on"] and not st["paused"] and not st["test"] else None),
-            "presets": [{"name": p["name"], "on": p["name"] == (pd["on"] or {}).get("name"), "text": preset_text(p["settings"])}
-                        for p in pd["presets"]],
+            "presets": [{"name": p["name"], "on": p["name"] == (pd["on"] or {}).get("name"), "text": preset_text(p["settings"]),
+                         "turn": bool(p.get("turn"))} for p in pd["presets"]],
+            # each picture: the mix, the saved ones in turn (which one now), the bans
+            "turns": bool(st["rotation"]), "turn_now": (st["rotation"] or {}).get("last"),
+            "turn_all": not any(p.get("turn") for p in pd["presets"]),
+            "banned": st.get("banned") or [], "bannable": [{"id": b, "group": g} for b, g in BANNABLE],
             "preset_random": preset_text(pd["on"]["settings"]) if (pd["on"] or {}).get("name") in SPECIAL else None,
             "preset_on": preset_label((pd["on"] or {}).get("name")),
             "order": st["order"], "current": st["current"], "pal": pal or [],
@@ -1646,7 +1831,7 @@ def main():
                     if st["test"] else {"on": False, "folder": test_folder(st),
                                         "count": len(test_files(test_folder(st))), "folders": test_folders()},
             "pictures": pictures(),
-            "inbox": inbox_waiting(),
+            "inbox": inbox_waiting(), "font": SETTINGS.get("font"),
             "fx": [{"section": section, "items": [
                 {"key": k, "name": fx_name(k), "label": label, "type": kind, "value": vals[k],
                  "choices": extra if kind == "choice" else None,

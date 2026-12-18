@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
 """Bring the pictures you send from your phone into this computer.
 
-On the phone: Share -> Drive -> the folder logos-inbox. Here, logo-inbox (run at login
-and every 10 minutes by logo-inbox.timer, while online) moves them out of that Drive
-folder into ~/Downloads/To_name, where they wait to be named, then into
+The phone sends them to a folder: in a cloud (Google Drive, Dropbox, OneDrive, Nextcloud,
+anything rclone reaches) or on this computer itself (a folder Syncthing or KDE Connect
+fills). Here, logo-inbox (run at login and every 10 minutes by logo-inbox.timer) moves
+them out of it into ~/Downloads/To_name, where they wait to be named, then into
 ~/Pictures/logos-in as usual. A notification says how many came in. Pictures that are
 not JPEG or GIF (a PNG screenshot, WebP, HEIC...) are turned into JPEG on the way,
 since the converter reads JPEG and GIF. Nothing is lost while the computer is away:
-the pictures wait in Drive.
+the pictures wait in the cloud.
 
-Uses rclone, linked once to your Google account:
-    sudo pacman -S rclone
-    rclone config create gdrive drive scope=drive     (a Google sign-in page opens)
-    rclone mkdir gdrive:logos-inbox
-
+  liv inbox setup     choose where they come from (asks; signs in to the cloud once)
+  liv inbox setup WHERE   the same, said at once: remote:folder (an rclone remote
+                      already set up), a folder on this computer, or off
   logo-inbox          fetch what is waiting, now
-  liv inbox     fetch, then name what waits in To_name and move it to logos-in:
+  liv inbox           fetch, then name what waits in To_name and move it to logos-in:
                       Claude (the claude command) looks at each picture and proposes a
                       name in the style of yours; you check the list (Enter: all,
                       r: one by one, n: no). --yes: no questions. --model M: another model.
-  liv inbox status   where it looks, and what is waiting there
+  liv inbox status    where it looks, and what is waiting there
 
-Settings in ~/.config/logo-convert.conf (optional):
-    inbox = gdrive:logos-inbox          # rclone remote:folder
-    inbox_to = ~/Downloads/To_name      # where the pictures go
+Settings (liv settings): inbox (where from, set by liv inbox setup), inbox_to (where to).
 """
 import hashlib
 import importlib.machinery
@@ -34,13 +31,23 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HOME = os.path.expanduser("~")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
 CONF = os.path.join(HOME, ".config", "logo-convert.conf")
 STAGE = os.path.join(HOME, ".cache", "fastfetch-ascii-art-terminal-theme", "inbox")
-REMOTE = "gdrive:logos-inbox"
-DEST = os.path.join(HOME, "Downloads", "To_name")
-IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
+REMOTE = ""                    # where from (where()): "" off, remote:folder, or /a/folder
+DEST = SETTINGS.get("inbox_to")
+IN_DIR = SETTINGS.get("photos_in")
 DONE_DIR = os.path.join(IN_DIR, "done")
 LOGO_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
 BATCH = 12                     # pictures per question to Claude
@@ -58,29 +65,59 @@ def cost_text(cost):
     return f"about ${cost:.2f} of usage, included in your Claude plan, nothing to pay"
 
 
+OLD_DEFAULT = "gdrive:logos-inbox"     # before the setting: Google Drive, always
+
+
+def remotes():
+    """{name: type} of the rclone remotes set up here ({} without rclone)."""
+    if not shutil.which("rclone"):
+        return {}
+    r = subprocess.run(["rclone", "listremotes", "--long"], capture_output=True, text=True)
+    out = {}
+    for line in r.stdout.splitlines():
+        if ":" in line:
+            name, kind = line.split(":", 1)
+            out[name.strip()] = kind.strip()
+    return out
+
+
+def is_local(where):
+    return where.startswith(("/", "~"))
+
+
 def load_settings():
-    global REMOTE, DEST
-    if not os.path.isfile(CONF):
-        return
-    for line in open(CONF, encoding="utf-8"):
-        line = line.split("#", 1)[0].strip()
-        if "=" not in line:
-            continue
-        key, value = (x.strip() for x in line.split("=", 1))
-        if key.lower() == "inbox" and ":" in value:
-            REMOTE = value
-        elif key.lower() == "inbox_to" and value:
-            DEST = os.path.expanduser(value)
+    """Where the pictures come from: the setting inbox; not set at all, the old default
+    (a Google Drive remote called gdrive), when there is one."""
+    global REMOTE
+    if SETTINGS.is_set("inbox"):
+        REMOTE = SETTINGS.get("inbox").strip()
+        if REMOTE.lower() in ("off", "none", "no"):
+            REMOTE = ""
+    elif remotes().get("gdrive") == "drive":
+        REMOTE = OLD_DEFAULT
+    if is_local(REMOTE):
+        REMOTE = os.path.abspath(os.path.expanduser(REMOTE))
+
+
+def where_name():
+    """The inbox said simply: Google Drive, the folder ~/Sync/phone..."""
+    if is_local(REMOTE):
+        return REMOTE.replace(HOME, "~", 1)
+    kind = remotes().get(REMOTE.split(":", 1)[0], "")
+    return {"drive": "Google Drive", "dropbox": "Dropbox", "onedrive": "OneDrive", "pcloud": "pCloud",
+            "box": "Box", "webdav": "the cloud"}.get(kind, REMOTE.split(":", 1)[0] or "the cloud")
 
 
 def ready():
-    """None when rclone and its remote are there, else what is missing."""
+    """None when the inbox can be read, else what is missing."""
+    if not REMOTE:
+        return "no inbox chosen yet (liv inbox setup)"
+    if is_local(REMOTE):
+        return None if os.path.isdir(REMOTE) else f"the folder {REMOTE} is not there (liv inbox setup)"
     if not shutil.which("rclone"):
-        return "rclone is not installed (sudo pacman -S rclone)"
-    remote = REMOTE.split(":", 1)[0] + ":"
-    have = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
-    if remote not in have:
-        return f"rclone has no remote {remote} yet (rclone config create {remote[:-1]} drive scope=drive)"
+        return f"rclone is not installed ({SETTINGS.install_hint('rclone')})"
+    if REMOTE.split(":", 1)[0] not in remotes():
+        return f"rclone has no remote {REMOTE.split(':', 1)[0]}: yet (liv inbox setup)"
     return None
 
 
@@ -173,9 +210,10 @@ def notify(names, skipped=0):
     # Name them: a terminal with liv inbox running (you check the names there)
     script = ('a=$(notify-send -a Logos -i folder-pictures --action=name="Name them" --action=open="Open the folder" '
               '--wait "$1" "$2"); '
-              'if [ "$a" = name ]; then konsole --hold -e "$HOME/.local/bin/liv" inbox; '
+              'if [ "$a" = name ]; then shift 3; "$@"; '
               'elif [ "$a" = open ]; then xdg-open "$3"; fi')
-    cmd = ["sh", "-c", script, "sh", title, body, DEST]
+    term = SETTINGS.terminal([os.path.join(HOME, ".local", "bin", "liv"), "inbox"]) or ["true"]
+    cmd = ["sh", "-c", script, "sh", title, body, DEST] + term
     if shutil.which("systemd-run"):
         cmd = ["systemd-run", "--user", "--quiet", "--collect"] + cmd
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -188,15 +226,18 @@ def fetch():
         return 0
     os.makedirs(STAGE, exist_ok=True)
     os.makedirs(DEST, exist_ok=True)
-    # move, not copy: the Drive folder empties itself. Offline: rclone fails, nothing moved.
-    pattern = "*.{" + ",".join(e[1:] for e in IMAGES) + "}"
-    r = subprocess.run(["rclone", "move", REMOTE, STAGE, "--include", pattern, "--ignore-case",
-                        "--drive-skip-gdocs", "--retries", "3"],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        last = (r.stderr.strip().splitlines() or ["no answer"])[-1]
-        print(f"liv inbox: Drive answered with errors (offline, or too many requests): {last}"
-              " -- what came in is below; the rest stays in Drive for the next run")
+    # move, not copy: the inbox empties itself. Offline: rclone fails, nothing moved.
+    if is_local(REMOTE):
+        take_local()
+    else:
+        pattern = "*.{" + ",".join(e[1:] for e in IMAGES) + "}"
+        extra = ["--drive-skip-gdocs"] if remotes().get(REMOTE.split(":", 1)[0]) == "drive" else []
+        r = subprocess.run(["rclone", "move", REMOTE, STAGE, "--include", pattern, "--ignore-case",
+                            "--retries", "3"] + extra, capture_output=True, text=True)
+        if r.returncode != 0:
+            last = (r.stderr.strip().splitlines() or ["no answer"])[-1]
+            print(f"liv inbox: {where_name()} answered with errors (offline, or too many requests): {last}"
+                  f" -- what came in is below; the rest stays there for the next run")
     names, skipped = [], 0
     staged = sorted(f for f in os.listdir(STAGE) if f.lower().endswith(IMAGES))   # also an earlier run's
     known = known_photos((DONE_DIR, IN_DIR, DEST)) if staged else {}
@@ -388,19 +429,145 @@ def name_cmd(args):
     return 0
 
 
+def take_local():
+    """The pictures of the inbox folder (one on this computer) into STAGE. One changed in
+    the last seconds may still be arriving (Syncthing, KDE Connect): next time."""
+    now = time.time()
+    for f in sorted(os.listdir(REMOTE)):
+        path = os.path.join(REMOTE, f)
+        if f.lower().endswith(IMAGES) and os.path.isfile(path) and now - os.path.getmtime(path) > 5:
+            shutil.move(path, os.path.join(STAGE, free_name(STAGE, f)))
+
+
+# --- setup -------------------------------------------------------------------------
+# (shown, rclone type, remote name, rclone options, on the phone)
+CLOUDS = [("Google Drive", "drive", "gdrive", ["scope=drive"], "Share → Drive → the folder {f} → Upload"),
+          ("Dropbox", "dropbox", "dropbox", [], "Share → Dropbox → the folder {f}"),
+          ("OneDrive", "onedrive", "onedrive", [], "Share → OneDrive → the folder {f} → Upload"),
+          ("pCloud", "pcloud", "pcloud", [], "Share → pCloud → the folder {f}"),
+          ("Box", "box", "box", [], "Share → Box → the folder {f}")]
+PHONE_LOCAL = ("On the phone: Syncthing (share a folder of the phone with this one: what you put in it "
+               "comes here), or KDE Connect (in its settings on this computer, received files go to this "
+               "folder; on the phone: Share → KDE Connect).")
+
+
+def say_saved(where, phone):
+    SETTINGS.put("inbox", where)
+    if shutil.which("systemctl"):
+        on = where != "off"
+        subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "logo-inbox.timer"],
+                       capture_output=True)
+    print(f"inbox = {where}" + ("" if where == "off" else "   (looked at every 10 minutes; liv inbox status)"))
+    if phone:
+        print(phone)
+    return 0
+
+
+def setup_local(folder):
+    folder = os.path.abspath(os.path.expanduser(folder))
+    own = {HOME, SETTINGS.PICTURES, SETTINGS.DOWNLOADS, os.path.join(HOME, "Desktop"), SETTINGS.get("photos_in"),
+           SETTINGS.get("inbox_to"), SETTINGS.get("wallpapers_dir"), "/"}
+    if folder in own:
+        sys.exit(f"liv inbox: {folder}: a folder of its own, please: every picture put in it is taken away")
+    if os.path.isdir(folder):
+        other = [f for f in os.listdir(folder) if not f.startswith(".") and not f.lower().endswith(IMAGES)]
+        if other:
+            sys.exit(f"liv inbox: {folder} holds other things ({', '.join(other[:3])}...): every picture put in "
+                     "it is taken away, so a folder of its own, please")
+    os.makedirs(folder, exist_ok=True)
+    return say_saved(folder.replace(HOME, "~", 1), PHONE_LOCAL)
+
+
+def setup_remote(where, phone=None):
+    if not shutil.which("rclone"):
+        sys.exit(f"liv inbox: rclone is not installed: {SETTINGS.install_hint('rclone')}")
+    name, _, folder = where.partition(":")
+    if name not in remotes():
+        sys.exit(f"liv inbox: rclone has no remote {name}: (rclone listremotes: the ones there are)")
+    if not folder:
+        sys.exit("liv inbox: which folder? remote:folder (gdrive:logos-inbox)")
+    r = subprocess.run(["rclone", "mkdir", where], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"liv inbox: could not make {where}: {(r.stderr.strip().splitlines() or [''])[-1]}")
+    return say_saved(where, phone)
+
+
+def ask(question, default=""):
+    try:
+        got = input(question + (f" [{default}]" if default else "") + ": ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        sys.exit(1)
+    return got or default
+
+
+def setup(args):
+    if args:                                         # said at once
+        where = " ".join(args)
+        if where.lower() in ("off", "none", "no"):
+            return say_saved("off", None)
+        return setup_local(where) if is_local(where) else setup_remote(where)
+    print("Where will your phone send the pictures?")
+    for i, c in enumerate(CLOUDS, 1):
+        print(f"  {i}  {c[0]}")
+    n = len(CLOUDS)
+    print(f"  {n + 1}  Nextcloud, ownCloud, or another cloud rclone knows (it asks its own questions)")
+    print(f"  {n + 2}  an rclone remote you already set up" + (f" ({', '.join(remotes())})" if remotes() else ""))
+    print(f"  {n + 3}  a folder on this computer (Syncthing, KDE Connect: no cloud)")
+    print(f"  0  none: no phone inbox")
+    pick = ask("Choose", "1")
+    if not pick.isdigit() or int(pick) > n + 3:
+        sys.exit("liv inbox: nothing changed")
+    pick = int(pick)
+    if pick == 0:
+        return say_saved("off", None)
+    if pick == n + 3:
+        return setup_local(ask("The folder", "~/Phone-inbox"))
+    if not shutil.which("rclone"):
+        sys.exit(f"liv inbox: first install rclone: {SETTINGS.install_hint('rclone')}, then liv inbox setup again")
+    if pick == n + 2:
+        if not remotes():
+            sys.exit("liv inbox: no rclone remote set up yet: choose your cloud instead")
+        name = ask("Which remote", next(iter(remotes())))
+        return setup_remote(f"{name}:{ask('Which folder in it', 'logos-inbox')}")
+    folder = ask("The folder the phone sends to", "logos-inbox")
+    if pick == n + 1:
+        name = ask("A name for it in rclone", "cloud")
+        if name not in remotes():
+            print(f"rclone asks its questions now: answer n (new remote), name it {name}, choose your cloud.")
+            subprocess.run(["rclone", "config"])
+        return setup_remote(f"{name}:{folder}", f"On the phone: send the pictures to the folder {folder} of your cloud.")
+    shown, kind, name, opts, phone = CLOUDS[pick - 1]
+    have = [r for r, t in remotes().items() if t == kind]
+    if have:
+        name = have[0]
+        print(f"rclone is linked to your {shown} already (remote {name}).")
+    else:
+        print(f"A {shown} sign-in page opens in the browser: allow rclone. (It only ever reads and moves the "
+              f"folder {folder}.)")
+        r = subprocess.run(["rclone", "config", "create", name, kind] + opts)
+        if r.returncode != 0 or name not in remotes():
+            sys.exit(f"liv inbox: the link to {shown} was not made; try again, or set it up with: rclone config")
+    return setup_remote(f"{name}:{folder}", "On the phone: " + phone.format(f=folder))
+
+
 def status():
     missing = ready()
-    print(f"from : {REMOTE}")
-    print(f"to   : {DEST}  (then named, then ~/Pictures/logos-in)")
+    print(f"from : {REMOTE or '(nothing: liv inbox setup)'}" + (f"  ({where_name()})" if REMOTE and not is_local(REMOTE) else "")
+          + ("  (the old default: liv inbox setup to choose)" if REMOTE == OLD_DEFAULT and not SETTINGS.is_set("inbox") else ""))
+    print(f"to   : {DEST}  (then named, then {IN_DIR})")
     if missing:
         print(f"not ready: {missing}")
         return 1
-    r = subprocess.run(["rclone", "lsf", REMOTE], capture_output=True, text=True)
-    if r.returncode != 0:
-        print(f"could not reach {REMOTE}: {r.stderr.strip().splitlines()[-1:] or ''}")
-        return 1
-    waiting = [f for f in r.stdout.split("\n") if f.lower().endswith(IMAGES)]
-    print(f"waiting in Drive: {len(waiting)}" + (" (" + ", ".join(waiting[:6]) + (" ...)" if len(waiting) > 6 else ")") if waiting else ""))
+    if is_local(REMOTE):
+        waiting = sorted(f for f in os.listdir(REMOTE) if f.lower().endswith(IMAGES))
+    else:
+        r = subprocess.run(["rclone", "lsf", REMOTE], capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"could not reach {REMOTE}: {r.stderr.strip().splitlines()[-1:] or ''}")
+            return 1
+        waiting = [f for f in r.stdout.split("\n") if f.lower().endswith(IMAGES)]
+    print(f"waiting in {where_name()}: {len(waiting)}" + (" (" + ", ".join(waiting[:6]) + (" ...)" if len(waiting) > 6 else ")") if waiting else ""))
     return 0
 
 
@@ -412,6 +579,11 @@ def main():
         return 0
     if args and args[0] == "status":
         return status()
+    if args and args[0] == "setup":
+        return setup(args[1:])
+    if args == ["where"]:                            # (install.sh) where from; nothing: none chosen
+        print(REMOTE)
+        return 0
     if args and args[0] == "name":
         return name_cmd(args[1:])
     return fetch()

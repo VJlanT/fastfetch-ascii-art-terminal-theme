@@ -302,6 +302,57 @@ scripts.clear()
 check(run("preset", "use", "Calm")[0] == 0 and '"fade"' in scripts[-1] and '"Picture"' not in scripts[-1]
       and w.presets_load()["on"] is None, "wall preset use: put on now, nothing kept aside")
 
+# bans: what never comes in a mix; with nearly everything banned, still a mix (what is left)
+st = w.load(); st["banned"] = ["breathe", "drift", "transition morph", "colours duo", "cycling", "fireflies"]; w.save(st)
+mixes = [w.random_mix(None, m, st["banned"]) for m in w.MOODS.values() for _ in range(60)]
+check(not any(m["Breathe"] or m["Drift"] or m["Cycle"] or m["Fireflies"] or m["Transition"] == "morph" or m["ColourMode"] == "duo"
+              for m in mixes), "wall mix ban: nothing banned ever comes in a mix, in any mode")
+every = [b for b in w.BANNABLE_IDS if b != "transition fade"]
+mixes = [w.random_mix(None, w.MOODS["vivid"], every) for _ in range(20)]
+check(all(m["Transition"] == "fade" and not any(m[k] for k in w.MIX_KEYS) and m["ColourMode"] == "original" for m in mixes),
+      "wall mix ban: all but one transition banned: still a mix, with what is left")
+st["banned"] = []; w.save(st)
+check(run("random", "ban", "ripple")[0] == 0 and run("random", "ban", "transition type")[0] == 0
+      and w.load()["banned"] == ["transition typein", "ripple"], "wall mix ban: by name or part of it, in the list's order")
+check(run("random", "ban", "c")[0] != 0 and run("random", "ban", "nothing")[0] != 0, "wall mix ban: a word that names several, or none, refused")
+run("random", "allow", "ripple")
+check(w.load()["banned"] == ["transition typein"] and "[x] transition typein" in run("random", "bans")[1],
+      "wall mix allow: back in the mix; bans lists them")
+check(json.loads(run("json")[1])["banned"] == ["transition typein"], "wall json: the bans, for the sidebar")
+st = w.load(); st["banned"] = []; w.save(st)
+
+# saved configurations taking turns: one per picture, each once before any comes again
+mine.update(Transition="typein", Dust=False, Ripple=True); run("preset", "save", "Lively")
+mine.update(Transition="morph", Shimmer=True); run("preset", "save", "Third")
+mine.update(Transition="cut", Shimmer=False, Ripple=False)
+run("random", "on")
+scripts.clear()
+code, out = run("preset", "turns", "on")
+st = w.load()
+check(code == 0 and st["random"] is None and st["rotation"]["saved"]["Transition"] == "cut"
+      and st["rotation"]["last"] in ("Calm", "Lively", "Third"), "wall config turns on: the mix steps aside, your settings kept aside")
+seen = [st["rotation"]["last"]]
+for _ in range(5):
+    scripts.clear(); run("next")
+    seen.append(w.load()["rotation"]["last"])
+    if not ('"Transition"' in scripts[-1] and scripts[-1].index('"Transition"') < scripts[-1].index('"Picture"')):
+        break
+check(len(seen) == 6 and sorted(seen[:3]) == sorted(seen[3:]) == ["Calm", "Lively", "Third"]
+      and all(a != b for a, b in zip(seen, seen[1:])), "wall config turns: one per picture, each once in a round, never twice in a row")
+run("preset", "in", "calm"); run("preset", "in", "third")
+for _ in range(6): run("next")
+check(w.load()["rotation"]["last"] in ("Calm", "Third") and json.loads(run("json")[1])["turn_all"] is False,
+      "wall config in: only the marked ones take turns")
+run("preset", "out", "calm"); run("preset", "out", "third")
+check(json.loads(run("json")[1])["turn_all"] is True, "wall config out: none marked, all take turns")
+run("random", "on")
+check(w.load()["rotation"] is None and w.load()["random"]["saved"]["Transition"] == "cut", "wall mix on: the turns stop (one or the other)")
+run("random", "off"); run("preset", "turns", "on")
+scripts.clear(); run("preset", "turns", "off")
+check(w.load()["rotation"] is None and '"cut"' in scripts[-1], "wall config turns off: your own settings back")
+check(run("preset", "rename", "Third", "to", "Last")[0] == 0 and [p["name"] for p in w.presets_load()["presets"]] == ["Calm", "Lively", "Last"]
+      and run("preset", "rename", "Last", "to", "calm")[0] != 0, "wall config rename: a new name (not one already taken)")
+
 # wall audio: the sound level for the music pulse (no sound card needed: made-up samples)
 import array as _array, math as _math
 quiet = [_array.array("h", [0] * 512).tobytes()] * 10
@@ -360,6 +411,8 @@ last = scripts[-1]
 check(code == 0 and "fastfetch.livingascii" in last and '"Drift":true' in last.replace(" ", "") and '"Ripple":false' in last.replace(" ", "")
       and "Gamma.jpg" in last and last.index('"Drift"') < last.index('"Picture"'),
       "wall test (sample): the living wallpaper gets the sample's settings (other effects off), then its picture")
+check('"ColourMode":"original"' in last.replace(" ", "") and '"Cycle":false' in last.replace(" ", ""),
+      "wall test (sample): the colours as the picture's, unless the sample changes them (a cycling one does not stay)")
 run("test", "next")
 check("org.kde.image" in scripts[-1], "wall test (sample): still pictures and samples in one folder")
 scripts.clear()

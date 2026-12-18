@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Convert photos (JPEG, or animated GIF) dropped in ~/Pictures/logos-in into coloured 80-column ASCII logos
-for fastfetch, then move each photo into ~/Pictures/logos-in/done.
+for fastfetch, then move each photo into ~/Pictures/logos-in/done. (Another folder, or ~/Images in French:
+liv settings set photos_in FOLDER; the folders named here are the defaults.)
 Photos that cannot be read (or never finish copying within 30 s) go to
 ~/Pictures/logos-in/failed.
 
@@ -46,7 +47,16 @@ RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$
 EXTS = (".jpg", ".jpeg", ".gif")
 
 HOME = os.path.expanduser("~")
-IN_DIR = os.path.join(HOME, "Pictures", "logos-in")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
+IN_DIR = SETTINGS.get("photos_in")
 DONE_DIR = os.path.join(IN_DIR, "done")
 FAILED_DIR = os.path.join(IN_DIR, "failed")
 OUT_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")

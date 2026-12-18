@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Remove living-ascii. Your logos (~/.config/fastfetch/logos), photos
-# (~/Pictures/logos-in) and the backups made by install.sh
-# (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept, and so is
-# ~/Pictures/logo-wallpapers.
+# (~/Pictures/logos-in, or the folder liv settings names) and the backups made by
+# install.sh (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept, and
+# so are the wallpapers (~/Pictures/logo-wallpapers).
 #
 #   ./uninstall.sh           remove the programs, the plugin, the sidebar, the services,
 #                            and what extending pictures needs (its Python environment and models)
@@ -34,6 +34,8 @@ if systemctl --user show-environment >/dev/null 2>&1; then
   fi
   systemctl --user disable --now logo-convert.path logo-wallpapers.path wall.timer logo-inbox.timer >/dev/null 2>&1 || true
   for f in "$REPO"/systemd/*; do remove "$f" "$HOME/.config/systemd/user/$(basename "$f")"; done
+  rm -f "$HOME/.config/systemd/user/logo-convert.path.d/folder.conf"   # (liv settings: another photos folder)
+  rmdir "$HOME/.config/systemd/user/logo-convert.path.d" 2>/dev/null || true
   systemctl --user daemon-reload || true
 fi
 for f in "$REPO"/bin/*; do

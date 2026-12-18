@@ -36,6 +36,15 @@ backup() {  # move (or copy, with "keep") a file into the backup folder, same re
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 
+# how to install a package here: pkg ARCH-NAME [DEBIAN-NAME] [FEDORA-NAME]
+pkg() {
+  if   command -v pacman >/dev/null; then echo "sudo pacman -S $1"
+  elif command -v apt    >/dev/null; then echo "sudo apt install ${2:-$1}"
+  elif command -v dnf    >/dev/null; then echo "sudo dnf install ${3:-${2:-$1}}"
+  elif command -v zypper >/dev/null; then echo "sudo zypper install ${3:-${2:-$1}}"
+  else echo "your package manager: $1"; fi
+}
+
 # --- 1. dependencies ------------------------------------------------------------
 step "Checking dependencies"
 missing=()
@@ -54,18 +63,18 @@ say "Required tools found: fish fastfetch python3 ffmpeg"
 for c in starship eza gio rclone; do
   command -v "$c" >/dev/null 2>&1 && say "Optional: $c found" || say "Optional: $c not found ($( case $c in
       starship) echo "prompt colours need it";; eza) echo "ls colours need it";; gio) echo "liv remove needs it to use the Trash";;
-      rclone) echo "the phone inbox needs it: sudo pacman -S rclone";; esac))"
+      rclone) echo "a phone inbox in the cloud needs it: $(pkg rclone)";; esac))"
 done
 # the desktop part: wallpapers, the living wallpaper, the sidebar and its terminal
 QT_QML=$(qmake6 -query QT_INSTALL_QML 2>/dev/null || echo /usr/lib/qt6/qml)
 python3 -c 'import cairo' 2>/dev/null && say "Desktop: pycairo found" \
-  || say "Desktop: pycairo not found (the wallpapers need it: sudo pacman -S python-cairo)"
+  || say "Desktop: pycairo not found (the wallpapers need it: $(pkg python-cairo python3-cairo))"
 { command -v qml6 >/dev/null || [ -x /usr/lib/qt6/bin/qml ]; } && say "Desktop: qml6 found" \
-  || say "Desktop: qml6 not found (the sidebar needs it: sudo pacman -S qt6-declarative)"
+  || say "Desktop: qml6 not found (the sidebar needs it: $(pkg qt6-declarative qml6-module-qtquick qt6-qtdeclarative))"
 [ -d "$QT_QML/org/kde/layershell" ] && say "Desktop: KDE layer-shell found" \
-  || say "Desktop: KDE layer-shell not found (the sidebar needs it: sudo pacman -S layer-shell-qt)"
+  || say "Desktop: KDE layer-shell not found (the sidebar needs it: $(pkg layer-shell-qt liblayershellqtinterface6 layer-shell-qt))"
 [ -d "$QT_QML/QMLTermWidget" ] && say "Desktop: qmltermwidget found" \
-  || say "Desktop: qmltermwidget not found (the sidebar's terminal needs it: sudo pacman -S qmltermwidget)"
+  || say "Desktop: qmltermwidget not found (the sidebar's terminal needs it: $(pkg qmltermwidget))"
 
 # --- 2. files -------------------------------------------------------------------
 place() {  # place SOURCE TARGET [copy]
@@ -115,7 +124,10 @@ if [ "$MODE" = copy ]; then
   mkdir -p "$HOME/.local/share/fastfetch-ascii-art-terminal-theme"
   cp -r "$REPO/panel" "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/panel"; say "copied   sidebar"
 fi
-mkdir -p "$HOME/.config/fastfetch/logos" "$HOME/Pictures/logos-in/done" "$HOME/.cache"
+# the folders that differ from one computer to another (liv settings; ~/Images in French)
+PHOTOS_IN=$(python3 "$REPO/bin/settings" get photos_in)
+WALLS=$(python3 "$REPO/bin/settings" get wallpapers_dir)
+mkdir -p "$HOME/.config/fastfetch/logos" "$PHOTOS_IN/done" "$HOME/.cache"
 
 # load fastfetch-ascii-art-terminal-theme from config.fish (once)
 CONFIG="$HOME/.config/fish/config.fish"
@@ -147,7 +159,7 @@ if [ "$LOGOS" = 1 ]; then
   if [ -d "$REPO/photos" ]; then
     for f in "$REPO"/photos/*; do
       [ -f "$f" ] || continue
-      t="$HOME/Pictures/logos-in/done/$(basename "$f")"
+      t="$PHOTOS_IN/done/$(basename "$f")"
       [ -e "$t" ] || { cp "$f" "$t"; m=$((m+1)); }
     done
   fi
@@ -160,26 +172,31 @@ step "Photo watcher"
 if [ "$SERVICE" = 1 ] && systemctl --user show-environment >/dev/null 2>&1; then
   for f in "$REPO"/systemd/*; do place "$f" "$HOME/.config/systemd/user/$(basename "$f")" copy; done
   systemctl --user daemon-reload
+  python3 "$REPO/bin/settings" apply                    # the watcher looks in photos_in
   systemctl --user enable --now logo-convert.path >/dev/null 2>&1
-  systemctl --user is-active --quiet logo-convert.path && say "watching ~/Pictures/logos-in" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
-  systemctl --user enable --now logo-inbox.timer >/dev/null 2>&1
-  command -v rclone >/dev/null && say "phone inbox: looking in Drive every 10 min (liv inbox status)" \
-    || say "phone inbox: needs rclone (sudo pacman -S rclone; see docs/phone-inbox.md)"
+  systemctl --user is-active --quiet logo-convert.path && say "watching $PHOTOS_IN" || say "WARNING: watcher did not start (systemctl --user status logo-convert.path)"
+  INBOX=$(python3 "$REPO/bin/logo-inbox" where 2>/dev/null || true)
+  if [ -n "$INBOX" ]; then
+    systemctl --user enable --now logo-inbox.timer >/dev/null 2>&1
+    say "phone inbox: looking in $INBOX every 10 min (liv inbox status)"
+  else
+    say "phone inbox: not set up. To send pictures from your phone: liv inbox setup (see docs/phone-inbox.md)"
+  fi
   systemctl --user enable --now wall.timer >/dev/null 2>&1
   systemctl --user is-active --quiet wall.timer && say "desktop slideshow ready (start it with: liv slideshow on, then liv live on)" || say "WARNING: wall.timer did not start"
   if python3 -c 'import cairo' 2>/dev/null; then
     systemctl --user enable --now logo-wallpapers.path >/dev/null 2>&1
     systemctl --user start --no-block logo-wallpapers.service >/dev/null 2>&1 || true   # in the background
-    systemctl --user is-active --quiet logo-wallpapers.path && say "wallpapers kept in ~/Pictures/logo-wallpapers" || say "WARNING: wallpaper watcher did not start"
+    systemctl --user is-active --quiet logo-wallpapers.path && say "wallpapers kept in $WALLS" || say "WARNING: wallpaper watcher did not start"
     # (counted so that a folder not made yet counts 0, without stopping the installer)
-    n=$( { find "$HOME/Pictures/logo-wallpapers" -maxdepth 1 -name '*.png' 2>/dev/null || true; } | wc -l)
+    n=$( { find "$WALLS" -maxdepth 1 -name '*.png' 2>/dev/null || true; } | wc -l)
     live=$( { find "$HOME/.local/share/fastfetch-ascii-art-terminal-theme/live" -maxdepth 1 -name '*.json' 2>/dev/null || true; } | wc -l)
     if [ "$n" -gt "$live" ]; then
       say "living wallpaper: preparing $((n - live)) pictures in the background (about $(( (n - live) / 150 + 1 )) min);"
       say "                  until then they show as still pictures (progress: journalctl --user -u logo-wallpapers -f)"
     fi
   else
-    say "wallpapers skipped: needs pycairo (Arch: sudo pacman -S python-cairo), then run ./install.sh again"
+    say "wallpapers skipped: needs pycairo ($(pkg python-cairo python3-cairo)), then run ./install.sh again"
   fi
 else
   say "skipped (convert photos by hand with: ~/.local/lib/living-ascii/logo-convert photo.jpg)"
@@ -228,6 +245,7 @@ fi
 
 step "Done"
 say "Open a new fish terminal to see a logo."
-say "Add photos by dropping .jpg files into ~/Pictures/logos-in"
+say "Add photos by dropping .jpg files into $PHOTOS_IN"
+say "Your folders, terminal, font, phone inbox: liv settings"
 say "Start the desktop: liv slideshow on, then liv live on.  Meta+Shift+W: the sidebar."
 say "Every command: liv help"

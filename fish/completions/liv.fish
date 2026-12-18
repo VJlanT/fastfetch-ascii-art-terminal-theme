@@ -1,6 +1,6 @@
 # Tab completion for liv (living-ascii in one command)
 complete -c liv -f
-set -l top next prev mix stop start status show list browse slideshow live set config test extend remove undo restore logo inbox windows sidebar help n p r hw sw
+set -l top next prev mix stop start status show list browse slideshow live set config test extend remove undo restore logo inbox settings windows sidebar help n p r hw sw
 set -l first "not __fish_seen_subcommand_from $top"
 complete -c liv -n $first -a next -d 'next picture (n)'
 complete -c liv -n $first -a prev -d 'previous picture (p)'
@@ -23,10 +23,11 @@ complete -c liv -n $first -a undo -d 'undo the last removal'
 complete -c liv -n $first -a restore -d 'bring one back from the Trash'
 complete -c liv -n $first -a logo -d 'the terminal logo: next, prev, name, compare, palette'
 complete -c liv -n $first -a inbox -d 'name the pictures from your phone'
+complete -c liv -n $first -a settings -d 'folders, phone inbox, terminal, font'
 complete -c liv -n $first -a sidebar -d 'go, key, go-key, shell'
 complete -c liv -n $first -a help -d 'every command (help COMMAND: one)'
 
-set -l walls '(path basename -E ~/Pictures/logo-wallpapers/*.png)'
+set -l walls '(path basename -E (~/.local/lib/living-ascii/settings get wallpapers_dir)/*.png)'
 set -l logos '(path basename -E ~/.config/fastfetch/logos/*.txt)'
 complete -c liv -n '__fish_seen_subcommand_from show remove' -a "$walls"
 complete -c liv -n '__fish_seen_subcommand_from remove' -l desktop -d 'the wallpaper only'
@@ -35,7 +36,8 @@ complete -c liv -n '__fish_seen_subcommand_from restore' -a "(~/.local/lib/livin
 complete -c liv -n '__fish_seen_subcommand_from browse' -l logos -d 'the terminal logos'
 complete -c liv -n '__fish_seen_subcommand_from browse' -l since -x -a '30m 2h 1d yesterday' -d 'added since'
 complete -c liv -n '__fish_seen_subcommand_from browse' -l last -x -d 'the N newest'
-complete -c liv -n '__fish_seen_subcommand_from mix; and not __fish_seen_subcommand_from on off mode bw' -a 'on off mode bw'
+complete -c liv -n '__fish_seen_subcommand_from mix; and not __fish_seen_subcommand_from on off mode bw ban allow bans' -a 'on off mode bw ban allow bans'
+complete -c liv -n '__fish_seen_subcommand_from mix; and __fish_seen_subcommand_from ban allow' -a "(~/.local/lib/living-ascii/wall json 2>/dev/null | python3 -c 'import json,sys; [print(b[\"id\"]) for b in json.load(sys.stdin)[\"bannable\"]]' 2>/dev/null)"
 complete -c liv -n '__fish_seen_subcommand_from mix; and __fish_seen_subcommand_from mode' -a 'auto vivid balanced focus night'
 complete -c liv -n '__fish_seen_subcommand_from mix; and __fish_seen_subcommand_from bw' -a 'on off'
 complete -c liv -n '__fish_seen_subcommand_from live' -a 'on off'
@@ -43,15 +45,19 @@ complete -c liv -n '__fish_seen_subcommand_from windows; and not __fish_seen_sub
 complete -c liv -n '__fish_seen_subcommand_from slideshow; and not __fish_seen_subcommand_from on off pause resume every order' -a 'on off pause resume every order'
 complete -c liv -n '__fish_seen_subcommand_from every' -a '1m 5m 10m 30m 1h 6h 1d'
 complete -c liv -n '__fish_seen_subcommand_from order' -a 'random name'
-complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from save on off random delete use keep' -a 'save on off keep random delete'
-complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from on delete use' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
+complete -c liv -n '__fish_seen_subcommand_from config; and not __fish_seen_subcommand_from save on off random delete use keep turns in out rename' -a 'save on off keep random delete turns in out rename'
+complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from turns' -a 'on off next'
+complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from on delete use in out rename' -a "(python3 -c 'import json,os; [print(p[\"name\"]) for p in json.load(open(os.path.expanduser(\"~/.config/logo-wall-presets.json\")))[\"presets\"]]' 2>/dev/null)"
 complete -c liv -n '__fish_seen_subcommand_from config; and __fish_seen_subcommand_from random' -a all -d 'a random mix, kept for every picture'
 complete -c liv -n '__fish_seen_subcommand_from test; and not __fish_seen_subcommand_from on off next prev set folder' -a 'on off next prev'
 complete -c liv -n '__fish_seen_subcommand_from extend; and test (count (commandline -opc)) -eq 2' -a 'setup list off on'
 complete -c liv -n '__fish_seen_subcommand_from logo; and not __fish_seen_subcommand_from next prev name compare palette' -a 'next prev name compare palette'
 complete -c liv -n '__fish_seen_subcommand_from compare palette' -a "$logos"
-complete -c liv -n '__fish_seen_subcommand_from inbox; and not __fish_seen_subcommand_from status' -a status -d 'what waits in Drive'
+complete -c liv -n '__fish_seen_subcommand_from inbox; and not __fish_seen_subcommand_from status setup' -a status -d 'where it looks, what waits there'
+complete -c liv -n '__fish_seen_subcommand_from inbox; and not __fish_seen_subcommand_from status setup' -a setup -d 'where the pictures come from'
+complete -c liv -n '__fish_seen_subcommand_from settings; and not __fish_seen_subcommand_from get set unset' -a 'get set unset' -d 'a setting'
+complete -c liv -n '__fish_seen_subcommand_from settings; and __fish_seen_subcommand_from get set unset' -a 'photos_in wallpapers_dir tests_dir inbox_to terminal font'
 complete -c liv -n '__fish_seen_subcommand_from inbox' -l yes -d 'no questions'
 complete -c liv -n '__fish_seen_subcommand_from sidebar; and not __fish_seen_subcommand_from go key go-key shell' -a 'go key go-key shell'
 complete -c liv -n '__fish_seen_subcommand_from set; and test (count (commandline -opc)) -eq 2' -a 'transition transition-colour speed columns breathe shimmer sweep night-dim colour-mode colour-by-hour cycle cycle-source cycle-period colour-sweep extend puddle unfold fps'
-complete -c liv -n '__fish_seen_subcommand_from help' -a 'next prev mix windows stop start status show list browse slideshow live set config test extend remove undo restore logo inbox sidebar'
+complete -c liv -n '__fish_seen_subcommand_from help' -a 'next prev mix windows stop start status show list browse slideshow live set config test extend remove undo restore logo inbox settings sidebar'

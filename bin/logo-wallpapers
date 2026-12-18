@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Turn every logo in ~/.config/fastfetch/logos into a wallpaper: the coloured ASCII
 art on a black background, centred, in a monospace font, saved as
-~/Pictures/logo-wallpapers/<name>.png. Point the Plasma slideshow at that folder.
+~/Pictures/logo-wallpapers/<name>.png (liv settings: wallpapers_dir). Point the Plasma slideshow at that folder.
 
 A screen has much more room than a terminal, so when the logo's photo is in
-~/Pictures/logos-in/done the wallpaper is drawn again from the photo with more
+photos_in/done (~/Pictures/logos-in/done) the wallpaper is drawn again from the photo with more
 columns (same characters, contrast and colours as the logo, just finer), with its
 empty borders removed. Logos without a photo use the logo itself.
 
@@ -60,11 +60,21 @@ import urllib.parse
 try:
     import cairo
 except ImportError:
-    sys.exit("logo-wallpapers needs pycairo (Arch: sudo pacman -S python-cairo)")
+    sys.exit("logo-wallpapers needs pycairo (Arch: sudo pacman -S python-cairo; Debian, Ubuntu: "
+             "sudo apt install python3-cairo; Fedora: sudo dnf install python3-cairo)")
 
 HOME = os.path.expanduser("~")
+
+def _settings():
+    """settings, beside this program: where things are on this computer (liv settings)."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    return importlib.machinery.SourceFileLoader("liv_settings", os.path.join(here, "settings")).load_module()
+
+
+SETTINGS = _settings()
 LOGO_DIR = os.path.join(HOME, ".config", "fastfetch", "logos")
-OUT_DIR = os.path.join(HOME, "Pictures", "logo-wallpapers")
+OUT_DIR = SETTINGS.get("wallpapers_dir")
 CONF = os.path.join(HOME, ".config", "logo-convert.conf")
 SIZE = (1920, 1080)
 FONT = "CaskaydiaMono Nerd Font Mono"
@@ -73,7 +83,7 @@ COLS = None                    # None: by format (FORMATS); a number: the same f
 BASE = 150                     # columns used to find the empty borders (same crop at any size)
 # format name, largest height / width, columns
 FORMATS = [["wide", 0.65, 300], ["landscape", 0.9, 250], ["square", 1.12, 200], ["portrait", float("inf"), 150]]
-DONE_DIR = os.path.join(HOME, "Pictures", "logos-in", "done")
+DONE_DIR = os.path.join(SETTINGS.get("photos_in"), "done")
 LIVE_DIR = os.path.join(HOME, ".local", "share", "fastfetch-ascii-art-terminal-theme", "live")
 LIVE_VERSION = 4              # raise when the description changes: every one is redone
 LIVE_MAX = 2048                # wider crops are scaled down for the living wallpaper
@@ -514,7 +524,9 @@ def setting_wanted(key):
 # original untouched in the middle, the puddle around it), its edge map (dark edges) and
 # NAME.puddle.json, what the wallpaper needs to show it. The picture itself stays exactly
 # as it is without the puddle: same place, size and shape on screen.
-PUDDLE_V = 2                   # raise when the puddle changes: every one is made again
+PUDDLE_V = 3                   # raise when the puddle changes: every one is made again
+PUDDLE_JOIN = 3.0              # characters over which the puddle starts as the picture's own edge
+PUDDLE_EXT_V = 2               # the same, for the extensions' puddles only
 PUDDLE_DARK = (40, 95)         # the border's strongest colour: no puddle under the first, all of it over the second
 PUDDLE_REACH = 0.105           # how far it may go: this much of the screen's height
 PUDDLE_BLUR = [0, 1, 2, 4, 8, 16]   # blur levels (characters), more and more with distance
@@ -542,9 +554,23 @@ def raw_rgb(args, size, stdin=None):
     return r
 
 
-def puddle_make(name, data, out_dir):
+def without_edge_lines(photo, out):
+    """photo, or (when it has thin dark lines at its edges) a copy without them at out."""
+    import importlib.machinery
+    here = os.path.dirname(os.path.realpath(__file__))
+    el = importlib.machinery.SourceFileLoader("edge_lines", os.path.join(here, "edge-lines")).load_module()
+    try:
+        return el.fixed(photo, out)[0]
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return photo
+
+
+def puddle_make(name, data, out_dir, core=None):
     """Make NAME's puddle in out_dir; its description (for the wallpaper), or None when the
-    picture has no room around it."""
+    picture has no room around it. core: an extension, the share of its width the picture
+    itself takes, in the middle; its sides fade into the black (extend-pictures' step 7).
+    The puddle is made on it as if not faded, then faded the same way: as wide as the
+    extension, going out as its sides do (not a band over the picture alone)."""
     photo = urllib.parse.unquote(data["photo"][len("file://"):])
     bw, bh = convert.image_size(photo)
     cols, rows = data["cols"], data["rows"]
@@ -557,9 +583,25 @@ def puddle_make(name, data, out_dir):
     my = int(max(0, min(want, ay, sh - ay - ah)) // ch)    # within the screen
     if mx < 2 and my < 2:
         return None
+    # its thin dark edge lines (a crop's leftover) would draw a line between it and its
+    # puddle: both made from the photo without them (edge-lines; a clean one: as it is)
+    photo = without_edge_lines(photo, os.path.join(out_dir, name + ".clean.jpg"))
     # work at a point per character: the photo, mirrored out into the margins
     W, H = cols, rows
     small = raw_rgb(["-i", photo, "-vf", f"scale={W}:{H}:flags=area"], W * H * 3)
+    fade = [1.0] * W                           # each column's fade (an extension's sides)
+    if core:
+        for x in range(W):
+            d = max(0.0, abs((x + 0.5) / W - 0.5) - core / 2) / max(1e-6, (1 - core) / 2)
+            fade[x] = max(0.0, 1 - d) ** 1.6
+        small = bytearray(small)
+        for y in range(H):
+            for x in range(W):
+                if fade[x] < 1:                # undone (not past 4 times: only noise there)
+                    o, k = (y * W + x) * 3, 1 / max(fade[x], 0.25)
+                    for j in range(3):
+                        small[o + j] = min(255, int(small[o + j] * k))
+        small = bytes(small)
     GW, GH = W + 2 * mx, H + 2 * my
 
     def refl(i, n):
@@ -602,10 +644,21 @@ def puddle_make(name, data, out_dir):
         dy = max(my - y, y - (my + H - 1), 0) * (ch / cw)   # distances in character widths
         for x in range(GW):
             dx = max(mx - x, x - (mx + W - 1), 0)
-            if dx == 0 and dy == 0:
-                continue                       # the photo itself goes there
+            if dx == 0 and dy == 0:            # the photo itself goes there (put over it after); here
+                o = (y * GW + x) * 3           # its own colour, so enlarging blends into it, not black
+                f = fade[x - mx]               # (an extension's: as faded as it is)
+                for j in range(3):
+                    halo[o + j] = int(levels[0][o + j] * f)
+                continue
             dist = math.hypot(dx, dy)
             far = min(1.0, dist / R)
+            # next to the picture it is its edge itself, then the puddle (no seam: one
+            # breathing or moving over it would draw a line of thin characters there)
+            # Where it starts fading varies from place to place: a fade at the same distance
+            # all along would line up the ramp's thin characters ( | [ { ) into a ring
+            start = PUDDLE_JOIN * (0.3 + 1.4 * blob(x * 3.1 % GW, y * 2.3 % GH) ** 2) + 1.5 * rnd.random()
+            join = min(1.0, max(0.0, (dist - start) / PUDDLE_JOIN))
+            join = join * join * (3 - 2 * join)
             want_r = min(PUDDLE_BLUR[-1], 1 + 0.5 * dist)
             i0 = max(i for i, r in enumerate(PUDDLE_BLUR[:-1]) if r <= want_r)
             t = (want_r - PUDDLE_BLUR[i0]) / (PUDDLE_BLUR[i0 + 1] - PUDDLE_BLUR[i0])
@@ -621,13 +674,16 @@ def puddle_make(name, data, out_dir):
             lit = lit * lit * (3 - 2 * lit)
             lum = .299 * c[0] + .587 * c[1] + .114 * c[2]
             reach = (1 - 0.35 * min(1.0, lum / 220)) * (0.6 + 0.55 * blob(x, y))   # bright: less far
+            fd = fade[min(max(x, mx), mx + W - 1) - mx]    # an extension: its fade, above and below
+            reach *= 0.4 + 0.6 * fd                         # (closer as it fades: rounded off)
             f = max(0.0, 1 - far / reach)
             k = f ** 1.5 * (1 - 0.3 * (1 - f))             # fading all along, a soft end
             end = max(0.0, 1 - f / 0.25) if f > 0 else 0.0
             if rnd.random() < 0.5 * end:                    # a few drops where it ends
                 k *= 0.2
             g = 0.2 + 0.4 * far                             # grain: no stripes of one character
-            k *= max(0.0, 1 - g + 2 * g * rnd.random()) * lit
+            k *= max(0.0, 1 - g + 2 * g * rnd.random()) * lit * fd
+            k = (1 - join) * fd * min(1.0, 3 * lit) + join * k   # (a faded side: as faded; dark: none)
             for j in range(3):
                 halo[o + j] = min(255, int(c[j] * k))
     # full size: the puddle scaled up, the photo itself put back over it, untouched
@@ -641,6 +697,8 @@ def puddle_make(name, data, out_dir):
     os.replace(tmp, out)
     edge = os.path.join(out_dir, name + ".puddle.edge.png")
     puddle_edge_map(data, photo, halo, W, H, mx, my, edge)
+    if photo.endswith(".clean.jpg"):
+        os.remove(photo)
     nw, nh = fw * sx, fh * sy                  # its area: the same stretch as the photo's
     url = lambda p: "file://" + urllib.parse.quote(p)
     return {"photo": url(out), "bw": fw, "bh": fh, "ratio": fh / fw, "cols": round(cols * nw / aw),
@@ -686,6 +744,12 @@ def ext_view(data):
     return view
 
 
+def ext_core(data):
+    """The share of its extension's width the picture itself takes (in the middle)."""
+    e = data["ext"]
+    return min(1.0, data["bw"] * e["bh"] / data["bh"] / e["bw"])
+
+
 def ext_puddle(pud, data):
     """An extension's puddle as the wallpaper takes it: its growth counted from the picture
     itself (the extension's own times the puddle's)."""
@@ -708,6 +772,8 @@ def puddle_done(name, data):
     except (OSError, ValueError):
         return None
     if side.get("v") != PUDDLE_V or side.get("key") != puddle_key(data):
+        return None
+    if name.endswith(".ext") and side.get("xv") != PUDDLE_EXT_V:
         return None
     pud = side.get("puddle")
     if pud and not os.path.exists(urllib.parse.unquote(pud["photo"][len("file://"):])):
@@ -772,12 +838,12 @@ def make_puddles(quiet=True):
             if puddle_done(nm, view) is not None:
                 continue
             try:
-                pud = puddle_make(nm, view, LIVE_DIR)
+                pud = puddle_make(nm, view, LIVE_DIR, core=ext_core(data) if nm.endswith(".ext") else None)
             except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
                 continue
             side = os.path.join(LIVE_DIR, nm + ".puddle.json")
             with open(side + ".tmp", "w", encoding="utf-8") as fh:
-                json.dump({"v": PUDDLE_V, "key": puddle_key(view), "puddle": pud}, fh)
+                json.dump({"v": PUDDLE_V, "xv": PUDDLE_EXT_V, "key": puddle_key(view), "puddle": pud}, fh)
             os.replace(side + ".tmp", side)
             made += 1
         if made % 10 == 0:
@@ -900,7 +966,8 @@ def sync(redo, new=None):
             write_live(name, logo, lines, used)
         except (FileNotFoundError, subprocess.CalledProcessError):   # removed while drawing
             pass
-    for f in os.listdir(OUT_DIR):
+    tidy = SETTINGS.ours(OUT_DIR)                # (a folder of someone's own: their PNGs stay)
+    for f in os.listdir(OUT_DIR) if tidy else ():
         if f.endswith(".png") and f[:-4] not in logos:
             os.remove(os.path.join(OUT_DIR, f))
             removed += 1

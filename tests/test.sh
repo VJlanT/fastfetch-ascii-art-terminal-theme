@@ -8,7 +8,10 @@
 # and puts back the rotation position and last-drop record afterwards.
 # Test photos are generated with ffmpeg, so this runs on any machine where
 # fastfetch-ascii-art-terminal-theme is installed (run ./install.sh first).
-IN=~/Pictures/logos-in
+# the folders as this computer has them (liv settings; ~/Images in French...)
+SET=~/.local/lib/living-ascii/settings
+IN=$($SET get photos_in)
+export WALLS=$($SET get wallpapers_dir)
 DONE=$IN/done
 FAILED=$IN/failed
 OUT=~/.config/fastfetch/logos
@@ -48,10 +51,10 @@ for s in fastfetch-logo-index fastfetch-logo-current-name logo-last-drop; do
   [ -f ~/.cache/$s ] && cp ~/.cache/$s "$SAVE/$s"
 done
 cleanup(){
-  rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-* ~/Pictures/logo-wallpapers/zz-t-*
+  rm -f "$IN"/zz-t-* "$DONE"/zz-t-* "$FAILED"/zz-t-* "$OUT"/zz-t-* "$WALLS"/zz-t-*
   rmdir "$FAILED" 2>/dev/null
   # the wallpaper watcher may still be drawing a test logo: let it finish, then tidy
-  sleep 2; rm -f ~/Pictures/logo-wallpapers/zz-t-* ~/.local/share/fastfetch-ascii-art-terminal-theme/live/zz-t-*
+  sleep 2; rm -f "$WALLS"/zz-t-* ~/.local/share/fastfetch-ascii-art-terminal-theme/live/zz-t-*
   python3 -c 'import json,os,sys; p=os.path.expanduser("~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json")
 if os.path.exists(p):
     d=json.load(open(p)); d={k:{n:t for n,t in v.items() if not n.startswith("zz-t-")} for k,v in d.items()}; json.dump(d,open(p,"w"),indent=1,sort_keys=True)' 
@@ -118,7 +121,7 @@ gc, gr = f.get("grid", [0, 0])
 ok = \
      (len(f.get("dur", [])) == 12 and gc * gr >= 12 and w == gc * d["bw"] and h == gr * d["bh"]
       and d["photo"].endswith("zz-t-anim.frames.jpg") and d["still"].endswith("zz-t-anim.jpg")
-      and os.path.exists(os.path.expanduser("~/Pictures/logo-wallpapers/zz-t-anim.png")))
+      and os.path.exists(os.path.join(os.environ["WALLS"], "zz-t-anim.png")))
 sys.exit(0 if ok else 1)
 EOF
   else bad "GIF live data" "no frames after 60 s"; fi
@@ -197,13 +200,18 @@ while read -r line; do
   case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
 done < <(python3 -I "$HERE/inbox.py" 2>&1)
 
+echo "== settings (liv settings), in a throwaway home"
+while read -r line; do
+  case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
+done < <(python3 -I "$HERE/settings.py" 2>&1)
+
 echo "== fitting: empty borders and tall photos"
 while read -r line; do
   case "$line" in PASS*) ok "${line#PASS  }";; FAIL*) bad "${line#FAIL  }" "see above";; *) echo "      $line";; esac
 done < <(python3 -I "$HERE/fitting.py" "$FIX" "$SQUARE" 2>&1)
 
 echo "== wallpapers"
-WP=~/Pictures/logo-wallpapers
+WP=$WALLS
 if python3 -c 'import cairo' 2>/dev/null; then
   python3 -I - "$COLOURED_LOGO" "$FIX/wall.png" <<'EOF' && ok "wallpaper: 1920x1080, black background, art centred in the logo's own colours" || bad "wallpaper picture" "see above"
 import importlib.machinery, os, re, struct, subprocess, sys
@@ -242,7 +250,7 @@ os.remove(ref)
 sys.exit(0 if same else 1)
 EOF
   }
-  png="$HOME/Pictures/logo-wallpapers/zz-t-pipe.png"
+  png="$WALLS/zz-t-pipe.png"
   cp "$SQUARE" "$IN/zz-t-pipe.jpg"
   waitfor "[ -f $DONE/zz-t-pipe.jpg ] && [ -f $png ]" 60; sleep 3
   [ "$(strip "$OUT/zz-t-pipe.txt" | awk '{ print length }' | sort -n | tail -1)" = 80 ] && same150 zz-t-pipe \
@@ -419,6 +427,88 @@ w = q["bw"]; ox = (w - 720) // 2
 side = [out[(y * w + x) * 3] for y in range(0, q["bh"], 5) for x in range(0, ox - 2)]
 assert max(side) < 12, ("a puddle around a dark border", max(side))
 EOF
+  python3 -I - <<'EOF' && ok "edge-lines: a thin dark line at an edge found and taken away; clean pictures, frames, half lines and dark pictures left alone" || bad "edge-lines" "see above"
+import importlib.machinery, os
+el = importlib.machinery.SourceFileLoader("el", os.path.expanduser("~/.local/lib/living-ascii/edge-lines")).load_module()
+W, H = 60, 40
+def pic(f):                       # f(x, y) -> grey level
+    return bytes(v for y in range(H) for x in range(W) for v in (f(x, y),) * 3)
+at = lambda rgb, x, y: rgb[(y * W + x) * 3]
+clean = pic(lambda x, y: 100 + (x * 7 + y * 3) % 40)
+assert el.clean(clean, W, H) is clean and not any(el.find(clean, W, H).values()), "a clean picture changed"
+right = pic(lambda x, y: 10 if x == W - 1 else 120)
+assert el.find(right, W, H) == {"left": 0, "right": 1, "top": 0, "bottom": 0}, el.find(right, W, H)
+out = el.clean(right, W, H)
+assert all(at(out, W - 1, y) == 120 for y in range(H)) and all(at(out, x, y) == at(right, x, y) for x in range(W - 1) for y in range(H)), "more than the line"
+top = pic(lambda x, y: 15 if y < 2 else 130)
+assert el.find(top, W, H)["top"] == 2 and all(at(el.clean(top, W, H), x, 0) == 130 for x in range(W)), "top"
+frame = pic(lambda x, y: 10 if x < 6 else 120)
+assert not any(el.find(frame, W, H).values()), "a frame (a wide dark band) taken for a line"
+half = pic(lambda x, y: 10 if x == 0 and y < H // 2 else 120)
+assert not any(el.find(half, W, H).values()), "a line along half the side only"
+dark = pic(lambda x, y: 4 if x == 0 else 15)
+assert not any(el.find(dark, W, H).values()), "a dark picture"
+EOF
+  python3 -I - <<'EOF' && ok "puddle: a photo with a crop line at its edge: no dark line between it and its puddle" || bad "puddle: a crop line" "see above"
+import importlib.machinery, os, subprocess, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); ph = os.path.join(d, "lined.png")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0xc09030:s=720x890", "-vf",
+                "drawbox=x=718:y=0:w=2:h=890:color=0x101010:t=fill", "-frames:v", "1", ph], check=True)
+data = {"name": "zz-t-line", "photo": "file://" + ph, "bw": 720, "bh": 890, "size": [1920, 1080],
+        "area": [740, 84, 440, 912], "cols": 150, "rows": 90}
+p = m.puddle_make("zz-t-line", data, d)
+w, h = p["bw"], p["bh"]; ox, oy = (w - 720) // 2, (h - 890) // 2
+out = m.raw_rgb(["-i", os.path.join(d, "zz-t-line.puddle.jpg")], w * h * 3)
+lum = lambda x, y: sum(out[(y * w + x) * 3 + k] for k in range(3)) / 3
+row = [sum(lum(x, y) for y in range(oy + 100, oy + 790, 5)) / 138 for x in range(ox + 712, ox + 728)]
+assert min(row) > 0.85 * row[0], ("a dark line at the picture's right edge", [round(v) for v in row])
+assert not os.path.exists(os.path.join(d, "zz-t-line.clean.jpg")), "its cleaned copy left behind"
+EOF
+  python3 -I - <<'EOF' && ok "puddle: no seam: next to the picture it is its edge itself, then fades (no darker line there)" || bad "puddle: a seam" "see above"
+import importlib.machinery, os, subprocess, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); flat = os.path.join(d, "flat.jpg")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0xc09030:s=720x890", "-frames:v", "1", flat], check=True)
+data = {"name": "zz-t-seam", "photo": "file://" + flat, "bw": 720, "bh": 890, "size": [1920, 1080],
+        "area": [740, 84, 440, 912], "cols": 150, "rows": 90}
+p = m.puddle_make("zz-t-seam", data, d)
+w, h = p["bw"], p["bh"]; ox, oy = (w - 720) // 2, (h - 890) // 2
+out = m.raw_rgb(["-i", os.path.join(d, "zz-t-seam.puddle.jpg")], w * h * 3)
+lum = lambda x, y: sum(out[(y * w + x) * 3 + k] for k in range(3)) / 3
+edge = sum(lum(ox, y) for y in range(oy + 100, oy + 790, 5)) / 138
+col = [sum(lum(ox - i, y) for y in range(oy + 100, oy + 790, 5)) / 138 for i in range(1, 12)]
+assert col[0] > 0.9 * edge, ("darker right next to the picture", edge, col)
+assert all(col[i + 1] <= col[i] + 3 for i in range(len(col) - 1)), ("a darker line, then lighter", col)
+EOF
+  python3 -I - <<'EOF' && ok "puddle of an extension: as wide as it, fading out as its sides do (not a band over the picture alone)" || bad "puddle: an extension" "see above"
+import importlib.machinery, os, subprocess, tempfile
+m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
+d = tempfile.mkdtemp(); ext = os.path.join(d, "ext.jpg")
+# an extension as extend-pictures makes it: the picture in the middle half, the sides fading to black
+core = 0.5
+fade = "pow(max(0,1-max(0,abs((X+0.5)/W-0.5)-0.25)/0.25),1.6)"
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x785028:s=1440x890", "-vf",
+                f"geq=r='r(X,Y)*{fade}':g='g(X,Y)*{fade}':b='b(X,Y)*{fade}'", "-frames:v", "1", ext], check=True)
+data = {"name": "zz-t-ext", "photo": "file://" + ext, "bw": 1440, "bh": 890, "size": [1920, 1080],
+        "area": [300, 84, 1320, 912], "cols": 300, "rows": 90}
+def band(c):
+    p = m.puddle_make("zz-t-ext", data, tempfile.mkdtemp() if c is None else d, core=c)
+    w, h = p["bw"], p["bh"]; oy = (h - 890) // 2
+    out = m.raw_rgb(["-i", os.path.join(d if c else os.path.dirname(urllib_path(p["photo"])), "zz-t-ext.puddle.jpg")], w * h * 3)
+    ox = (w - 1440) // 2
+    # just above the picture: how bright, across the extension (in tenths of it)
+    row = lambda x: sum(out[((oy - y) * w + ox + x) * 3] for y in range(2, 6)) / 4
+    return [round(sum(row(x) for x in range(i * 144, (i + 1) * 144, 6)) / 24) for i in range(10)]
+import urllib.parse
+urllib_path = lambda u: urllib.parse.unquote(u[len("file://"):])
+old, new = band(None), band(core)
+assert new[0] < 6 and new[-1] < 6, ("not out at the ends", new)
+assert new[4] > 25 and new[5] > 25, ("nothing over the picture", new)
+# (the picture: the middle half, tenths 2.5 to 7.5; the sides fade over the rest)
+assert new[1] > old[1] + 8 and new[8] > old[8] + 8, ("a band over the picture alone", old, new)
+assert new[0] < new[1] < new[2] and new[9] < new[8] < new[7], ("not fading as the sides", new)
+EOF
   python3 -I - <<'EOF' && ok "puddle: put back after a sync while it fits; taken out when the picture changed, made again; only photos; the extension's own" || bad "puddle: after a sync" "see above"
 import importlib.machinery, json, os, tempfile
 m = importlib.machinery.SourceFileLoader("lw", os.path.expanduser("~/.local/lib/living-ascii/logo-wallpapers")).load_module()
@@ -448,6 +538,8 @@ assert view["area"] == ext["area"] and view["cols"] == 330 and view["rows"] == 9
 ejpg = os.path.join(d, "zz-t-p.ext.puddle.jpg"); open(ejpg, "wb").write(b"x")
 epud = {"photo": "file://" + ejpg, "bw": 1600, "bh": 1000, "area": [400, 40, 1130, 1000], "cols": 355, "rows": 99, "grow": 1.1}
 put("zz-t-p.ext.puddle.json", {"v": m.PUDDLE_V, "key": m.puddle_key(view), "puddle": epud})
+assert m.puddle_done("zz-t-p.ext", view) is None, "an extension's puddle made the old way kept"
+put("zz-t-p.ext.puddle.json", {"v": m.PUDDLE_V, "xv": m.PUDDLE_EXT_V, "key": m.puddle_key(view), "puddle": epud})
 assert m.live_pictures() == ["zz-t-p.json"], m.live_pictures()
 m.add_puddles(); got = get().get("extpuddle")
 assert got and abs(got["grow"] - 2.2 * 1.1) < 1e-9 and got["area"] == epud["area"], got
@@ -477,6 +569,21 @@ subprocess.run([ep, "on", "zz-t-n"], env=env, check=True, capture_output=True)
 m.add_extensions(); assert json.load(open(L + "/zz-t-n.json")).get("ext") == ext, "not put back once on"
 EOF
   rm -rf "$NX"
+  if [ -x ~/.local/share/living-ascii/rembg-venv/bin/python ]; then
+    ~/.local/share/living-ascii/rembg-venv/bin/python -I - <<'EOF' && ok "extend: a thin dark line at the photo's edge (a crop's leftover) is not extended: the side starts as the picture" || bad "extend: an edge line" "see above"
+import importlib.machinery, os, numpy as np
+m = importlib.machinery.SourceFileLoader("ep", os.path.expanduser("~/.local/lib/living-ascii/extend-pictures")).load_module()
+P = np.full((50, 40, 3), 120, np.uint8)
+line = P.copy(); line[:, -1] = 10; line[:, -2] = 60                    # a 2-pixel dark line on the right
+Q = m.Extender.without_edge_lines(line)
+assert (Q[:, -2:] == 120).all() and (Q[:, :-2] == line[:, :-2]).all(), "not taken away, or more changed"
+assert (m.Extender.without_edge_lines(P) == P).all(), "a picture without one changed"
+frame = P.copy(); frame[:, -6:] = 10                                    # a wide dark border: a frame, kept
+assert (m.Extender.without_edge_lines(frame) == frame).all(), "a frame taken for a line"
+left = P.copy(); left[:, 0] = 5
+assert (m.Extender.without_edge_lines(left)[:, 0] == 120).all(), "the left edge"
+EOF
+  fi
   if [ -x ~/.local/share/living-ascii/rembg-venv/bin/python ] && [ -f ~/.local/share/living-ascii/models/lama_fp32.onnx ]; then
     ELIVE=$(mktemp -d)
     python3 -I - "$TALL" "$ELIVE" <<'EOF'
@@ -525,14 +632,14 @@ systemctl --user is-active --quiet wall.timer && ok "wall.timer active" || bad "
 echo "== liv (one command), against stand-ins that only say what they would run"
 L=$(mktemp -d)
 cp "$HERE/../bin/liv" "$L/liv"
-for p in wall art-drop logo-undo logo-restore logo-compare logo-palette logo-inbox; do
+for p in wall art-drop logo-undo logo-restore logo-compare logo-palette logo-inbox settings; do
   printf '#!/bin/sh\n[ "%s $*" = "wall name" ] && { echo Cur; exit 0; }\necho "%s $*"\n' "$p" "$p" > "$L/$p"; chmod +x "$L/$p"
 done
 got=$(cd "$L" && for c in "" "n" "p" "r" "mix on" "mix calm off" "hw" "sw" "status" "show Gho" "show" "list" "browse" \
   "slideshow pause" "slideshow every 10m" "slideshow order random" "live on" "set speed 2" "config" "config on Calm" "config off" \
   "config random all" "config keep" "test next" "remove" "remove X --desktop" "remove --terminal" "undo" "restore X" "logo palette X" \
-  "logo compare X" "inbox" "inbox status" "sidebar go"; do ./liv $c 2>&1; done | tr '\n' '|')
-want="wall panel|wall next|wall prev|wall random now|wall random on|wall random calm off|wall windows hide|wall windows show|wall status|wall set Gho|wall shell|wall list|wall browse|wall pause|wall every 10m|wall order random|wall live on|wall fx speed 2|wall preset list|wall preset check Calm|wall preset uncheck|wall preset random all|wall preset keep|wall test next|art-drop both Cur|art-drop desk X|art-drop shell|logo-undo |logo-restore X|logo-palette X|logo-compare X|logo-inbox name|logo-inbox status|wall panel go|"
+  "logo compare X" "inbox" "inbox status" "inbox setup gdrive:x" "settings set font F" "sidebar go"; do ./liv $c 2>&1; done | tr '\n' '|')
+want="wall panel|wall next|wall prev|wall random now|wall random on|wall random calm off|wall windows hide|wall windows show|wall status|wall set Gho|wall shell|wall list|wall browse|wall pause|wall every 10m|wall order random|wall live on|wall fx speed 2|wall preset list|wall preset check Calm|wall preset uncheck|wall preset random all|wall preset keep|wall test next|art-drop both Cur|art-drop desk X|art-drop shell|logo-undo |logo-restore X|logo-palette X|logo-compare X|logo-inbox name|logo-inbox status|logo-inbox setup gdrive:x|settings set font F|wall panel go|"
 [ "$got" = "$want" ] && ok "liv: every command (and n p r hw sw) runs the right program" || bad "liv commands" "got: $got"
 "$L/liv" nope >/dev/null 2>&1 && bad "liv" "an unknown command is accepted" || ok "liv: an unknown command is refused"
 missing=$(for w in $("$L/liv" help | awk '/^  liv /{split(substr($0, 3, 21), u, " "); if (u[2] != "") print u[2]}' | sort -u); do "$L/liv" help "$w" >/dev/null 2>&1 || echo "$w"; done)
@@ -554,15 +661,23 @@ echo "== sidebar (wall panel), against a stand-in wall that only records"
 if command -v qml6 >/dev/null && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   T=$(mktemp -d)
   # json as the real one, but never in test mode (you may be in the middle of one)
-  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; d[\\"preset_on\\"]=None; print(json.dumps(d))" ;;\n  preview|commands) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
+  printf '#!/bin/sh\necho "$*" >> %s/log\ncase "$1" in\n  json) "%s" json | python3 -c "import json,sys; d=json.load(sys.stdin); d[\\"test\\"]={\\"on\\": False, \\"count\\": 0, \\"folder\\": \\"/x\\"}; d[\\"live\\"]=d[\\"on\\"]=True; d[\\"next_at\\"]=__import__(\\"time\\").time()+100; d[\\"random\\"]=False; d[\\"turns\\"]=False; d[\\"turn_all\\"]=True; d[\\"banned\\"]=[]; d[\\"presets\\"]=[{\\"name\\": \\"T\\", \\"on\\": False, \\"turn\\": False, \\"text\\": \\"fade\\"}]; d[\\"preset_random\\"]=None; d[\\"preset_on\\"]=None; print(json.dumps(d))" ;;\n  preview|commands) exec "%s" "$@" ;;\n  *) echo "ok: $*" ;;\nesac\n' "$T" "$HOME/.local/lib/living-ascii/wall" "$HOME/.local/lib/living-ascii/wall" > "$T/wall"
   chmod +x "$T/wall"
-  # (living mode, slideshow on) open appearance, check T; open transitions, next transition, colour version on; find a picture by name, Enter; n does nothing
-  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=jjjjjj\njjljjj\njljl/AdamC\nn" --shot="$T/shot.png" >/dev/null 2>&1
+  # (living mode, slideshow on) open look: each picture -> random mix; saved: the list, T takes
+  # turns (space), on now (Enter), back (esc); open effects, next transition, colour version on;
+  # find a picture by name, Enter; n does nothing
+  timeout 60 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall" --test "--keys=\\njlj\\n \\n\\ejjj\\njjljl/AdamC\\nn" --shot="$T/shot.png" >/dev/null 2>&1
   got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
   case "$got" in
-    "preset check T|fx transition "*"|fx transition-colour "*"|set "*"|") ok "sidebar: keys check a configuration, change settings, pick a picture; n does nothing ($got)";;
+    "random on|preset in T|preset use T|fx transition "*"|fx transition-colour "*"|set "*"|") ok "sidebar: look: each picture, the saved list (in turn, on now); effects; a picture by name; n does nothing ($got)";;
     *) bad "sidebar keys" "recorded: ${got:-nothing}";;
   esac
+  # the mix's bans: the list, typed to find one, space bans it
+  : > "$T/log"
+  sed 's/d\[\\"random\\"\]=False;/d[\\"random\\"]=True;/' "$T/wall" > "$T/wall3"; chmod +x "$T/wall3"
+  timeout 40 qml6 "$HERE/../panel/wall-panel.qml" -- "$T/wall3" --test "--keys=\\njjjjj\\ndrift \\e" --shot="$T/bans.png" >/dev/null 2>&1
+  got=$(grep -v '^json\|^preview\|^commands\|^panel cursor' "$T/log" 2>/dev/null | tr '\n' '|')
+  [ "$got" = "random ban drift|" ] && ok "sidebar: banned: the list, find one by typing, space bans it ($got)" || bad "sidebar bans" "ran: ${got:-nothing}"
   [ -s "$T/shot.png" ] && ok "sidebar: draws (screenshot saved)" || bad "sidebar" "no screenshot"
   # only the sections act: the letters that used to (n p r d u i c b m M) do nothing by accident
   : > "$T/log"
@@ -840,10 +955,10 @@ got=$(printf 'q\n' | ffish "__liv_logo_browse --last 3 ZZ-T-BR3" 2>&1 | sed 's/\
 out=$(ffish "__liv_logo_browse zz-t-br" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q 'matches 3 logos' && ok "__liv_logo_browse NAME: several matches are listed" || bad "__liv_logo_browse ambiguous" "$out"
 out=$(ffish "__liv_logo_browse zz-t-none" 2>&1); [ $? -ne 0 ] && printf '%s' "$out" | grep -q "no logo called 'zz-t-none'" && ok "__liv_logo_browse NAME: unknown name says so" || bad "__liv_logo_browse unknown" "$out"
 got=$(seq3 'b\nq\n')
-[ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
+[ ! -e "$OUT/zz-t-br3.txt" ] && [ ! -e "$DONE/zz-t-br3.jpg" ] && [ ! -e "$WALLS"/zz-t-br3.png ] && [ "$got" = "[1/3] zz-t-br3 [1/2] zz-t-br2 " ] \
   && ok "__liv_logo_browse: b removes from both, then shows the next one" || bad "__liv_logo_browse b" "got '$got'"
 got=$(seq3 'd\nq\n' 2)
-[ ! -e "$OUT/zz-t-br2.txt" ] && [ -e ~/Pictures/logo-wallpapers/zz-t-br2.png ] && [ "$got" = "[1/2] zz-t-br2 [1/1] zz-t-br1 " ] \
+[ ! -e "$OUT/zz-t-br2.txt" ] && [ -e "$WALLS"/zz-t-br2.png ] && [ "$got" = "[1/2] zz-t-br2 [1/1] zz-t-br1 " ] \
   && ok "__liv_logo_browse: d removes from the terminal only" || bad "__liv_logo_browse d" "got '$got'"
 ffish "wall drop zz-t-br2" >/dev/null 2>&1
 
@@ -863,15 +978,15 @@ printf '%s' "$out" | grep -q $'\e_Ga=T,f=100' && ok "wall browse: o = original p
 printf 'r\nq\n' | wall browse --desktop-only --last 1 >/dev/null 2>&1
 [ -e "$OUT/zz-t-wb1.txt" ] && ok "wall browse: r puts it back in the terminal" || bad "wall browse r" "logo not back"
 printf 'd\nq\n' | wall browse --last 3 >/dev/null 2>&1
-[ -e "$OUT/zz-t-wb3.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb3.png ] && ok "wall browse: d removes from the desktop only" || bad "wall browse d" "wrong files"
+[ -e "$OUT/zz-t-wb3.txt" ] && [ ! -e "$WALLS"/zz-t-wb3.png ] && ok "wall browse: d removes from the desktop only" || bad "wall browse d" "wrong files"
 printf 'b\nq\n' | wall browse --last 3 >/dev/null 2>&1
-[ ! -e "$OUT/zz-t-wb2.txt" ] && [ ! -e ~/Pictures/logo-wallpapers/zz-t-wb2.png ] && [ ! -e "$DONE/zz-t-wb2.jpg" ] && ok "wall browse: b removes from both" || bad "wall browse b" "wrong files"
+[ ! -e "$OUT/zz-t-wb2.txt" ] && [ ! -e "$WALLS"/zz-t-wb2.png ] && [ ! -e "$DONE/zz-t-wb2.jpg" ] && ok "wall browse: b removes from both" || bad "wall browse b" "wrong files"
 ffish "__liv_drop_both zz-t-wb1" >/dev/null 2>&1; ffish "__liv_drop_both zz-t-wb3" >/dev/null 2>&1
 rm -f "$OUT"/zz-t-wb*.txt "$DONE"/zz-t-wb*.jpg
 rm -f "$OUT"/zz-t-br*.txt "$DONE"/zz-t-br*.jpg; logo-wallpapers >/dev/null
 
 echo "== drop: terminal only, desktop only, both; undo, restore"
-PICS=~/Pictures/logo-wallpapers
+PICS=$WALLS
 DESKJ=~/.local/share/fastfetch-ascii-art-terminal-theme/desktop.json
 cp "$COLOURED_LOGO" "$OUT/zz-t-a.txt"; cp "$SQUARE" "$DONE/zz-t-a.jpg"; cp "$SQUARE" "$DONE/zz-t-a-1.jpg"
 cp "$SQUARE" "$DONE/zz-t-ab.jpg"   # similar name, must not be touched

@@ -143,6 +143,24 @@ grain all along (a smooth gradient becomes stripes of one character in ASCII), a
 bright edges reach less far (a white background must not light the whole screen). A
 picture with no room around it gets none.
 
+There is no seam between the two: next to the picture the puddle is its edge itself,
+and only a few characters out does it start fading (enlarged with the picture's own
+colours under it, not black). Where it starts fading varies from row to row: a fade at
+the same distance all along would line up the ramp's thin characters ( | [ { ) into a
+ring, a thin dark line between the picture and its puddle that breathing (or anything
+that changes the columns) makes move.
+
+Some photos have such a line of their own: 1 to 3 pixels of near black along a side, a
+crop's leftover. On the black of the screen it does not show; between a picture and its
+puddle or extension it does, and an extension made from it starts dark (the picture
+seems to stop there, in a straight line). `edge-lines` finds them, and the puddle and
+the extension are made from the photo without them: each of their pixels becomes the
+first one inside it, on its row. It leaves clean pictures alone (they come out the same,
+byte for byte): a side counts only when its line is much darker than just inside it on
+nearly every row, not on average, and the picture is normal right after it. A wider dark
+band is a frame, part of the picture: kept. To see which pictures have one:
+`~/.local/lib/living-ascii/edge-lines ~/.local/share/fastfetch-ascii-art-terminal-theme/live/NAME.jpg`.
+
 Only a coloured border goes on: where the picture's border is dark (it already melts
 into the black, all the more with dark edges), there is no puddle, so no ring is drawn
 around it; between a dark stretch and a coloured one, the puddle comes in gradually.
@@ -154,7 +172,10 @@ It is kept beside the picture (`live/NAME.puddle.jpg`, its edge map for dark edg
 picture is the same. Switching the setting changes the picture on screen at once, with
 a transition. An extended picture (`liv set extend on`) gets its own puddle, made around
 the extension (`NAME.ext.puddle.*`): its sides already fade into the black, so it shows
-above and below.
+above and below. It is made on the extension as if its sides were not faded, then faded
+the same way: as wide as the extension and going out with its sides, in one soft shape
+(made on the faded sides, it was a band over the picture alone, a step where the
+extension began).
 
 
 ## Unfold now and then
@@ -204,7 +225,7 @@ kept in `/tmp/liv-smooth-pops` to look at.
 
 ## Random mix
 
-`liv mix on` (or *mix each picture* in the sidebar) gives every new picture its own mix.
+`liv mix on` (or *each picture: random mix* in the sidebar's *look*) gives every new picture its own mix.
 While a configuration is checked (below) it waits: the sidebar says *paused*.
 Don't like the mix on screen? `liv r` (or *another mix* under it in the sidebar) draws
 a new one at once; the next picture still gets its own.
@@ -220,7 +241,7 @@ rare:
 | Colour mode | original 35 % · palette 20 % · duotone 18 % · mono 15 % · boosted 12 % |
 | Extras | cycling 40 % (the picture's own colours 60 % of the time) · dust 51 % · cursor 39 % · fireflies 24 % (vivid and night more, focus almost never; the pointer trail never: it is yours) · main or spread palette, colour version of the transition: even |
 
-**Modes** (`liv mix mode MODE`, or *mode* under *mix each picture* in the sidebar):
+**Modes** (`liv mix mode MODE`, or *mode* under *each picture* in the sidebar):
 how much the mix changes.
 
 | Mode | The mix |
@@ -253,6 +274,19 @@ row differ in at least 3 settings. The chances are the `MIX_*` lists in `bin/wal
 `liv mix` (`r` in the sidebar) picks a new mix without changing the picture;
 `liv mix off` puts your own settings back exactly.
 
+**Bans**: what you do not like never comes in a mix again, in any mode:
+
+```sh
+liv mix bans                 # what can be banned, [x] on the banned ones
+liv mix ban breathe          # an effect (part of the name is enough: "breath")
+liv mix ban transition typein
+liv mix ban colours mono     # a colour mode; "cycling", or one cycle's colours: "cycle fire"
+liv mix allow breathe        # back in the mix
+```
+
+With so much banned that a mood cannot have its number of effects, a mix has as many as
+are left. In the sidebar: *banned*, under *each picture*, opens the list.
+
 Palette cycling holds each colour, then glides into the next, so a palette with two
 close colours and a far one changes smoothly instead of flashing.
 
@@ -269,7 +303,22 @@ liv config random              # keep a saved one, picked by chance
 liv config keep                # keep the mix on now for every picture
 liv config random all          # or a random mix, kept for every picture
 liv config delete calm
+liv config rename calm to "Calm sea"
 ```
+
+**In turn**: your saved configurations one per picture, instead of the mix:
+
+```sh
+liv config turns on            # one per picture: each once (shuffled), then again
+liv config in calm             # only the marked ones take turns (none marked: all of them)
+liv config out calm
+liv config turns next          # the next one now
+liv config turns off           # your own settings back
+```
+
+The mix and the turns are one or the other: turning one on stops the other, and your own
+settings, kept aside by the first, come back when the last one stops. A configuration
+checked (kept for every picture) pauses both.
 
 A configuration is the look: transitions, effects and colours, not the frames per
 second. Checking one puts it on with a transition (the wallpaper fades down, changes,
@@ -282,10 +331,12 @@ picture gets its own mix again. The sidebar's bottom line names the configuratio
 each command put on or took off.
 `liv config use NAME` puts one on without keeping your settings aside.
 
-In the sidebar they are under *configurations*, in the **appearance** section: `Enter` (or `Space`, `h`, `l`)
-checks or unchecks one, *keep one of these* and *keep this mix* do
-the same as `random` and `keep`, `x` deletes one (after `y`), and *save the current one as…* asks
-for a name. They are kept in `~/.config/logo-wall-presets.json`.
+In the sidebar they are in the **look** section: *each picture* chooses the mix, the saved
+ones in turn or the same look; *saved* opens them in a list to search (made for hundreds,
+like the pictures'): `Enter` puts one on now, `Space` puts it in or out of the turns,
+`ctrl+k` keeps it, `ctrl+r` renames it, `Del` deletes it (after `y`). *keep this one* is
+`liv config keep`, *save as* asks for a name. They are kept in
+`~/.config/logo-wall-presets.json`.
 
 ## Test mode
 

@@ -4,7 +4,7 @@
 your terminal.**
 
 Drop a photo (or an animated GIF) into `~/Pictures/logos-in`, or send it from your
-phone, and it becomes:
+phone (through your cloud, or straight to the computer), and it becomes:
 
 - **a living wallpaper**: the picture redrawn as coloured characters, live, with
   transitions and effects (breathing, drift, ripples, sunlight with the hours, dust,
@@ -39,12 +39,31 @@ Recommended: `starship` (prompt colours), `eza` (`ls` colours), `gio` (Trash for
 logos), `python-cairo` (desktop wallpapers), `qmltermwidget` (the sidebar's terminal).
 On Arch / CachyOS:
 `sudo pacman -S --needed fish fastfetch python ffmpeg starship eza python-cairo qmltermwidget`
+(the installer says what is missing, with the command for your distribution).
 
 The installer links the files to this folder, so `git pull` updates them
 (`./install.sh --copy` copies them instead). It is safe to run again; any file it
 replaces is moved to `~/.local/share/fastfetch-ascii-art-terminal-theme/backups/<date>/`.
 It also sets the sidebar's shortcuts, `Meta+Shift+W` and `Meta+Ctrl+W` (`--no-keys`: not).
 Open a new terminal after installing, then start the desktop: `liv slideshow on`, `liv live on`.
+
+### Your own setup
+
+What differs from one computer to another is a setting, seen and changed with
+`liv settings` (in `~/.config/logo-convert.conf`):
+
+| | |
+|---|---|
+| `liv inbox setup` | where your phone sends pictures: Google Drive, Dropbox, OneDrive, Nextcloud, another cloud, or a folder on this computer (Syncthing, KDE Connect); see [From your phone](docs/phone-inbox.md) |
+| `liv settings set photos_in FOLDER` | the folder you drop photos in (its photos go along) |
+| `liv settings set wallpapers_dir FOLDER` | where the wallpapers are made (an empty folder: what is not a wallpaper is taken out of it) |
+| `liv settings set inbox_to FOLDER` | where phone pictures wait to be named |
+| `liv settings set terminal NAME` | the terminal opened by notifications and the sidebar (`kitty`, or a command line such as `wezterm start --`) |
+| `liv settings set font NAME` | the sidebar's font, a monospaced one (not installed: the system's monospace) |
+
+The folders start in your system's own Pictures and Downloads folders (`~/Images` and
+`~/Téléchargements` on a French system, for instance). `liv settings unset KEY` goes back
+to the default.
 
 ## Every day
 
@@ -58,13 +77,15 @@ a desktop wallpaper. Then:
 | `liv n` / `liv p` | next / previous wallpaper |
 | `liv r` | a new random mix of effects, faded in (one at each picture while `liv mix on`) |
 | `liv config keep` | keep the mix on now for every picture (`liv config off`: a new one each time again) |
+| `liv config turns on` | your saved configurations in turn, one per picture, instead of the mix |
+| `liv mix ban NAME` | never in a mix again: an effect, a transition, a colour mode (`liv mix bans`: the list) |
 | `liv set fireflies on` | any effect on or off (`trail`, `dust`, `dark-edges dark`...; `liv set` lists them) |
 | `liv set extend on` | narrow pictures shown extended: their background continued, fading into the black (`liv extend setup` first) |
 | `liv set puddle on` | a puddle of colour around each picture: its edge colours running a little way into the black |
 | `liv set unfold on` | now and then the picture switches to its extended look, with a transition, and later back |
 | `liv stop` / `liv start` | a black screen with nothing running / everything back as it was |
 | `liv hw` / `liv sw` | hide every window (only the picture) / show them all again |
-| `liv inbox` | name the pictures sent from your phone |
+| `liv inbox` | name the pictures sent from your phone (`liv inbox setup`: where they come from) |
 | `liv browse` | look through the wallpapers (`--logos`: the terminal logos) |
 | `liv help` | every command (`liv help COMMAND`: one of them) |
 
@@ -75,7 +96,7 @@ In the sidebar, `?` lists its keys; its last section, *help*, lists every comman
 - [The sidebar](docs/sidebar.md): its sections and keys, the terminal and its looks, errors, performance
 - [The living wallpaper](docs/living-wallpaper.md): effects, dark edges, extended pictures, puddles of colour, the random mix and its modes, how it stays smooth, saved configurations, test mode, GIFs
 - [Photos, logos and wallpapers](docs/terminal-logos.md): adding photos, browsing, removing, settings, wallpaper formats
-- [From your phone](docs/phone-inbox.md): sending pictures through Google Drive, naming them
+- [From your phone](docs/phone-inbox.md): sending pictures through your cloud or straight to the computer, naming them
 - [Commands](docs/commands.md): every `liv` command, in full
 - [How it works](docs/how-it-works.md): what each part does, where things are, tests
 

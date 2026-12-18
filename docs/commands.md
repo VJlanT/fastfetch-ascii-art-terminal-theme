@@ -81,8 +81,10 @@ See [the living wallpaper](living-wallpaper.md) for every setting and effect.
 
 | | |
 |---|---|
-| `liv inbox` | fetch from Drive, let Claude name them, move them to `logos-in` (`--yes`, `--model sonnet`) |
-| `liv inbox status` | what waits in Drive |
+| `liv inbox` | fetch from the phone inbox, let Claude name them, move them to `logos-in` (`--yes`, `--model sonnet`) |
+| `liv inbox status` | where it looks, what waits there |
+| `liv inbox setup [WHERE]` | where the phone pictures come from: a cloud (asks, signs in once), `remote:folder`, a folder here, or `off` |
+| `liv settings` | the settings of this computer: folders, terminal, font (`set KEY VALUE`, `unset KEY`, `get KEY`) |
 
 ## The sidebar
 

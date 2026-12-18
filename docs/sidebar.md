@@ -30,9 +30,9 @@ sections, by what you are looking for:
 
 | Section | What is in it |
 |---|---|
+| **look** | what each new picture gets: *each picture* is a *random mix*, your *saved* configurations *in turn*, or *the same*; with the mix, *another mix*, its *mode*, *black & white* and what is *banned*; with the turns, the *next one*; your *saved* ones (a list), *keep this one*, *save as* |
 | **wallpaper** | the picture, the slideshow (changing, with the time left before the next picture; every, order, live or still) |
-| **appearance** | how it looks overall, by itself: *mix each picture* with *another mix*, its *mode* and *black & white*; the *configurations* that keep a look |
-| **transitions**, **motion**, **characters**, **light**, **extras**, **colours** | every effect by hand, by family |
+| **effects** | every effect by hand, by family (transitions, motion, characters, light, extras, colours: one open at a time) |
 | **actions** | windows, the terminal's logo on the desktop, phone inbox, compare, browse, remove, *no extension* (for the picture on screen), undo |
 | **system** | performance: the wallpaper's frames per second; the sidebar: which screen it opens on (laptop, other, both, mouse), in background |
 | **tests** | test mode and its folder (on top, open, while the tests run) |
@@ -58,6 +58,32 @@ open in a new Konsole window. The last section, *help*, lists every command of l
 group (the same list as `liv help`), each with its `liv` letters; `Enter` on one copies it,
 ready to paste in a terminal.
 
+### Looks: the mix, your saved ones in turn, bans
+
+Most of the time a look runs by itself, one per picture: the *look* section is on top
+for that. *each picture* says which: a **random mix** (a new mix of effects each time,
+in its *mode*: by the hour, vivid, balanced, focus or night), your **saved in turn**
+(each of your saved configurations once, in a shuffled order, then again; never the same
+twice in a row), or **the same** (nothing changes from one picture to the next). *keep
+this one* keeps the look on screen for every picture until you let it go.
+
+**banned** opens what can be banned from the mix: each transition, the transition's
+colour, each effect, each colour mode, cycling, each cycle's colours. Banned, it never
+comes in a mix again, in any mode (with nearly everything banned, a mix is made of what
+is left). `liv mix ban NAME` / `liv mix allow NAME` do the same in a terminal.
+
+**saved** opens your saved configurations in a list like the pictures', made to hold
+hundreds: type to find one by name (or by what is in it), ↑ ↓ to move.
+
+| Key in the list | |
+|---|---|
+| `Enter` | put it on now |
+| `Space` | it takes turns, or not (`●`; when none is marked, all of them take turns: `○`) |
+| `ctrl+k` | keep it for every picture |
+| `ctrl+r` | rename it |
+| `Del` | delete it (`Enter` or `y` to confirm) |
+| `Esc` | back |
+
 The keys only move around and open things to look at; whatever acts (next picture, new
 mix, remove, windows...) is a line in a section, done with `Enter`, so a stray key press
 launches nothing.
@@ -69,7 +95,8 @@ launches nothing.
 | `h` | what the line under the cursor does, in a box above the terminal; `h` again: hide it |
 | `Enter` / `Space` | toggle, open or close a section, or type a colour on *my colour 1-3* |
 | `/` | find a setting, an action, a value or a picture by name: type to filter, ↑ ↓, `Enter` goes to it |
-| `x` | on a configuration: delete it (`Enter` or `y` to confirm) |
+| `Enter` on *saved* | the list of your saved configurations (below) |
+| `Enter` on *banned* | the list of what can be banned from the mix: type to find, `Enter` or `Space` bans or allows |
 | `e` | the last error, whole (over the terminal) |
 | `g` `G` | top / bottom |
 | `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of living-ascii |
