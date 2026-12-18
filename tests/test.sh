@@ -35,7 +35,7 @@ open(sys.argv[2], "w", encoding="utf-8").write("\n".join(m.convert(sys.argv[1]))
 EOF
 # liv stop turns off the watchers these tests rely on (a new photo converted by itself...)
 if python3 -c 'import json,os,sys; sys.exit(0 if json.load(open(os.path.expanduser("~/.local/state/logo-wall/state.json"))).get("stopped") else 1)' 2>/dev/null; then
-  echo "living-ascii is stopped (liv stop): the tests need it running. liv start, then run them again."
+  echo "liv-ascii is stopped (liv stop): the tests need it running. liv start, then run them again."
   exit 1
 fi
 PASS=0; FAIL=0

@@ -492,7 +492,7 @@ Window {
             r.push(...sidebarRows());
         }
         if (!t.on && head(r, "tests", "tests", all)) testRows(r, t);
-        // every command of living-ascii, by group (⏎ copies one)
+        // every command of liv-ascii, by group (⏎ copies one)
         if (commands.length && head(r, "help", "help", all)) {
             let g = null;
             for (const c of commands) {
@@ -934,7 +934,7 @@ Window {
     // ---- typing a colour -----------------------------------------------------------
     property var ask: null
     // ---- ? : every key, and the liv letter that does the same in a terminal ----------
-    property int helping: 0            // 1: the keys, 2: every command of living-ascii
+    property int helping: 0            // 1: the keys, 2: every command of liv-ascii
     // h (or i): a few lines on what the line under the cursor does, above the terminal (again: gone)
     property bool describing: false
     readonly property var about: ({
@@ -1045,7 +1045,7 @@ Window {
         effects: "Every effect by hand, by family: one family open at a time.",
         actions: "One-off actions: windows, the phone inbox, removing a picture.",
         system: "How smoothly the wallpaper runs, and how the sidebar closes.",
-        help: "Every living-ascii command: ⏎ copies one, to paste in a terminal."
+        help: "Every liv-ascii command: ⏎ copies one, to paste in a terminal."
     })
     function aboutText(r) {
         if (!r) return "";
@@ -1287,7 +1287,7 @@ Window {
             Line { text: win.span("?", win.white) + win.span(" again: every command   ", win.dim) + win.span("any other key", win.white) + win.span(": back", win.dim) }
         }
 
-        // ? ? : every command of living-ascii, for the terminal
+        // ? ? : every command of liv-ascii, for the terminal
         Column {
             visible: win.helping === 2
             anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: foot.top; leftMargin: 14; rightMargin: 14 }

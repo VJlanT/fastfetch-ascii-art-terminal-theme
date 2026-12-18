@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install living-ascii for the current user.
+# Install liv-ascii for the current user.
 #
 #   ./install.sh              install (files are linked to this folder, so `git pull` updates them)
 #   ./install.sh --copy       copy the files instead of linking them

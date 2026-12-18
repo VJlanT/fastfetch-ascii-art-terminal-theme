@@ -1,4 +1,4 @@
-# living-ascii
+# liv-ascii
 
 **Turn your photos into coloured ASCII art, alive on your KDE Plasma desktop and in
 your terminal.**
@@ -29,8 +29,8 @@ part works with any truecolor terminal.
 ## Install
 
 ```sh
-git clone https://github.com/VJlanT/living-ascii.git ~/living-ascii
-cd ~/living-ascii
+git clone https://github.com/VJlanT/liv-ascii.git ~/liv-ascii
+cd ~/liv-ascii
 ./install.sh            # add --konsole to make Konsole start fish
 ```
 

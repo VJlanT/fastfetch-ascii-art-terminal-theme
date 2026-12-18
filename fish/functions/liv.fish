@@ -1,4 +1,4 @@
-function liv --description 'living-ascii in one command: liv help for the list'
+function liv --description 'liv-ascii in one command: liv help for the list'
     # The liv program does everything (bin/liv). Here only what has to happen in this
     # very shell: the terminal logo (next / prev show it here and recolour the prompt,
     # name reads this terminal's), and browsing the logos.

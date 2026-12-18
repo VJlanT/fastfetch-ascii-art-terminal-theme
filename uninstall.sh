@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Remove living-ascii. Your logos (~/.config/fastfetch/logos), photos
+# Remove liv-ascii. Your logos (~/.config/fastfetch/logos), photos
 # (~/Pictures/logos-in, or the folder liv settings names) and the backups made by
 # install.sh (~/.local/share/fastfetch-ascii-art-terminal-theme/backups) are kept, and
 # so are the wallpapers (~/Pictures/logo-wallpapers).

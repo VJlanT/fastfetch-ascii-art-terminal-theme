@@ -54,7 +54,7 @@ does what each change did (so the letters come by themselves), and the keys for 
 under the cursor. The *actions* section does what would otherwise need a terminal:
 hide every window to see only the picture (and show them all again), name the phone pictures (it says how many wait), compare the logo and the wallpaper,
 browse, remove this wallpaper (it asks first) and undo; the ones that need a terminal
-open in a new Konsole window. The last section, *help*, lists every command of living-ascii by
+open in a new Konsole window. The last section, *help*, lists every command of liv-ascii by
 group (the same list as `liv help`), each with its `liv` letters; `Enter` on one copies it,
 ready to paste in a terminal.
 
@@ -99,7 +99,7 @@ launches nothing.
 | `Enter` on *banned* | the list of what can be banned from the mix: type to find, `Enter` or `Space` bans or allows |
 | `e` | the last error, whole (over the terminal) |
 | `g` `G` | top / bottom |
-| `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of living-ascii |
+| `?` | every key, with the `liv` letter that does the same in a terminal; `?` again: every command of liv-ascii |
 | `t` | open the terminal at the bottom and type in it (`Esc`: back to the menu, the terminal folds away) |
 | `v` `V` | the terminal's look: classic, tv, retro |
 | `q` `Esc` | close (it slides away, as it came) |

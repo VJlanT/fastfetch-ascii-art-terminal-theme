@@ -1,4 +1,4 @@
-# Tab completion for liv (living-ascii in one command)
+# Tab completion for liv (liv-ascii in one command)
 complete -c liv -f
 set -l top next prev mix stop start status show list browse slideshow live set config test extend remove undo restore logo inbox settings windows sidebar help n p r hw sw
 set -l first "not __fish_seen_subcommand_from $top"

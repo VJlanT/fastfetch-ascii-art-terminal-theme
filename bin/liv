@@ -144,7 +144,7 @@ def wall(*args):
 
 
 def overview():
-    out, group = ["liv: living-ascii in one command     (liv alone: open or close the sidebar)"], None
+    out, group = ["liv: liv-ascii in one command     (liv alone: open or close the sidebar)"], None
     for g, usage, alias, text, _ in COMMANDS:
         if g != group:
             out.append("\n" + g)
